@@ -1,6 +1,6 @@
 # Reflexes
 
-Nine categories, swept in this order, then the judgment-only list. `rule` names are scanner rule ids; `designscan.py rules` prints the tier each one ships with. Tiers: **S** fix on one sighting; **M** fix unless a keep reason applies; **W** read each hit and fix the ones nothing chose.
+Ten categories, swept in this order, then the judgment-only list. `rule` names are scanner rule ids; `designscan.py rules` prints the tier each one ships with. Tiers: **S** fix on one sighting; **M** fix unless a keep reason applies; **W** read each hit and fix the ones nothing chose.
 
 Each rule says what it matches, why it reads as a reflex, the keep reasons that usually apply, and the fix direction. A fix moves the page toward its subject: swapping one reflex for the next one on the list (purple gradient to teal gradient, Inter to Geist) is not a fix.
 
@@ -79,6 +79,14 @@ Counted across every file of one scan, so pass all the files of a feature togeth
 - `repeated-class-string`: the same class string of six or more tokens three or more times. The copy-paste a generated codebase grows instead of a component. Fix: one component, a `cva` variant or a shared class, used everywhere.
 - `duplicate-css-block`: the same three or more declarations under two or more selectors. Fix: one class, or a shared selector list.
 - `untokened-colour`: one literal hex colour used five or more times outside a custom property. Fix: a named token (custom property or Tailwind theme colour), referenced everywhere.
+- `role-split`: where the design system has no component for a role, one role (text field, action, container, status label) given different radii or focus rings in different files of one project: a square input on one page, a pill on the next. The audit summary counts each value. Keep: `brief` when the pages show a real variant. Fix: one component in the shared folder, its value chosen with the user (PLAN.md), used everywhere.
+
+## 10. system
+
+Each file is compared with the nearest design system above it: the project's shared component folder (`designscan.py system` prints it). Files inside that folder are the system itself and are never flagged.
+
+- `bypass`: a raw `<input>`, `<textarea>`, `<select>`, `<button>` or button-styled link given its own radius, height, border or focus ring where the system has the component for it. Each page then grows its own controls. Keep: `vendor` for third-party or embedded markup. Fix: the component the hit names, with the element's attributes and handlers.
+- `role-drift`: a system component given a radius, height, border or focus value that none of its variants declares (`<Input className="rounded-full">` when the input is `rounded-md`), or a stylesheet rule for a role's selector whose value the system's own CSS never declares. Keep: `vendor`. Fix: the system's value; a deliberate difference becomes a variant of the component, asked with options first, since every surface then shares it.
 
 ## Judgment-only
 

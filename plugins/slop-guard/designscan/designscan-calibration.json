@@ -1,0 +1,690 @@
+{
+ "method": "ADR 0011: tier from judged precision; rates and slop-cop label agreement are context",
+ "sizes": {
+  "ai_fetched": 96,
+  "ai_usable": 59,
+  "human_fetched": 205,
+  "human_usable": 136
+ },
+ "rules": {
+  "purple-gradient": {
+   "tier": "M",
+   "designed": "M",
+   "precision": [
+    7,
+    8
+   ],
+   "human_rate": 0.0074,
+   "human_upper": 0.0405,
+   "ai_rate": 0.1356,
+   "labels": {
+    "gradients": [
+     7,
+     21,
+     0,
+     1
+    ],
+    "purple_accent": [
+     1,
+     4,
+     1,
+     3
+    ]
+   }
+  },
+  "stock-swatch": {
+   "tier": "W",
+   "designed": "W",
+   "precision": [
+    0,
+    0
+   ],
+   "human_rate": 0.0,
+   "human_upper": 0.0275,
+   "ai_rate": 0.0678,
+   "labels": {
+    "purple_accent": [
+     1,
+     4,
+     1,
+     3
+    ]
+   }
+  },
+  "cream-clay": {
+   "tier": "W",
+   "designed": "W",
+   "precision": [
+    0,
+    0
+   ],
+   "human_rate": 0.0,
+   "human_upper": 0.0275,
+   "ai_rate": 0.0,
+   "labels": {}
+  },
+  "pure-black-white": {
+   "tier": "W",
+   "designed": "W",
+   "precision": [
+    0,
+    0
+   ],
+   "human_rate": 0.7721,
+   "human_upper": 0.8345,
+   "ai_rate": 0.6271,
+   "labels": {}
+  },
+  "near-black": {
+   "tier": "W",
+   "designed": "W",
+   "precision": [
+    0,
+    0
+   ],
+   "human_rate": 0.1912,
+   "human_upper": 0.2654,
+   "ai_rate": 0.2542,
+   "labels": {}
+  },
+  "low-contrast": {
+   "tier": "S",
+   "designed": "M",
+   "precision": [
+    26,
+    27
+   ],
+   "human_rate": 0.4559,
+   "human_upper": 0.5397,
+   "ai_rate": 0.2034,
+   "labels": {}
+  },
+  "reflex-font": {
+   "tier": "W",
+   "designed": "W",
+   "precision": [
+    0,
+    0
+   ],
+   "human_rate": 0.3162,
+   "human_upper": 0.3985,
+   "ai_rate": 0.4576,
+   "labels": {
+    "slop_fonts": [
+     8,
+     12,
+     1,
+     1
+    ]
+   }
+  },
+  "accent-word-heading": {
+   "tier": "W",
+   "designed": "W",
+   "precision": [
+    0,
+    0
+   ],
+   "human_rate": 0.0588,
+   "human_upper": 0.1118,
+   "ai_rate": 0.1525,
+   "labels": {}
+  },
+  "eyebrow": {
+   "tier": "M",
+   "designed": "W",
+   "precision": [
+    7,
+    8
+   ],
+   "human_rate": 0.0,
+   "human_upper": 0.0275,
+   "ai_rate": 0.1695,
+   "labels": {
+    "hero_eyebrow_pill": [
+     5,
+     12,
+     0,
+     0
+    ],
+    "all_caps_headings": [
+     2,
+     6,
+     2,
+     2
+    ]
+   }
+  },
+  "tracked-caps": {
+   "tier": "W",
+   "designed": "W",
+   "precision": [
+    0,
+    0
+   ],
+   "human_rate": 0.0,
+   "human_upper": 0.0275,
+   "ai_rate": 0.3051,
+   "labels": {
+    "all_caps_headings": [
+     2,
+     6,
+     2,
+     2
+    ]
+   }
+  },
+  "mono-label": {
+   "tier": "W",
+   "designed": "W",
+   "precision": [
+    0,
+    0
+   ],
+   "human_rate": 0.0,
+   "human_upper": 0.0275,
+   "ai_rate": 0.1356,
+   "labels": {}
+  },
+  "gradient-text": {
+   "tier": "S",
+   "designed": "M",
+   "precision": [
+    8,
+    8
+   ],
+   "human_rate": 0.0147,
+   "human_upper": 0.052,
+   "ai_rate": 0.2542,
+   "labels": {}
+  },
+  "glass-card": {
+   "tier": "W",
+   "designed": "W",
+   "precision": [
+    0,
+    0
+   ],
+   "human_rate": 0.0221,
+   "human_upper": 0.0628,
+   "ai_rate": 0.2373,
+   "labels": {
+    "glassmorphism": [
+     4,
+     8,
+     0,
+     2
+    ]
+   }
+  },
+  "coloured-glow": {
+   "tier": "W",
+   "designed": "W",
+   "precision": [
+    0,
+    0
+   ],
+   "human_rate": 0.1471,
+   "human_upper": 0.2163,
+   "ai_rate": 0.2542,
+   "labels": {
+    "colored_glows": [
+     2,
+     4,
+     0,
+     1
+    ]
+   }
+  },
+  "accent-stripe": {
+   "tier": "S",
+   "designed": "M",
+   "precision": [
+    8,
+    8
+   ],
+   "human_rate": 0.0441,
+   "human_upper": 0.0929,
+   "ai_rate": 0.0847,
+   "labels": {
+    "accent_stripe": [
+     2,
+     10,
+     1,
+     4
+    ]
+   }
+  },
+  "shadcn-card": {
+   "tier": "W",
+   "designed": "W",
+   "precision": [
+    0,
+    0
+   ],
+   "human_rate": 0.0,
+   "human_upper": 0.0275,
+   "ai_rate": 0.0169,
+   "labels": {
+    "shadcn_signature": [
+     1,
+     11,
+     0,
+     1
+    ]
+   }
+  },
+  "uniform-radius": {
+   "tier": "W",
+   "designed": "W",
+   "precision": [
+    0,
+    0
+   ],
+   "human_rate": 0.0662,
+   "human_upper": 0.121,
+   "ai_rate": 0.0678,
+   "labels": {}
+  },
+  "soft-shadow": {
+   "tier": "W",
+   "designed": "W",
+   "precision": [
+    0,
+    0
+   ],
+   "human_rate": 0.0147,
+   "human_upper": 0.052,
+   "ai_rate": 0.0169,
+   "labels": {}
+  },
+  "icon-card-grid": {
+   "tier": "W",
+   "designed": "W",
+   "precision": [
+    0,
+    0
+   ],
+   "human_rate": 0.0,
+   "human_upper": 0.0275,
+   "ai_rate": 0.0339,
+   "labels": {
+    "icon_card_grid": [
+     2,
+     22,
+     0,
+     2
+    ]
+   }
+  },
+  "numbered-markers": {
+   "tier": "W",
+   "designed": "W",
+   "precision": [
+    0,
+    0
+   ],
+   "human_rate": 0.0294,
+   "human_upper": 0.0732,
+   "ai_rate": 0.1356,
+   "labels": {
+    "numbered_steps": [
+     5,
+     11,
+     0,
+     0
+    ]
+   }
+  },
+  "stat-banner": {
+   "tier": "W",
+   "designed": "W",
+   "precision": [
+    0,
+    0
+   ],
+   "human_rate": 0.0221,
+   "human_upper": 0.0628,
+   "ai_rate": 0.1356,
+   "labels": {
+    "stat_banner_row": [
+     2,
+     6,
+     0,
+     3
+    ]
+   }
+  },
+  "vh-hero": {
+   "tier": "W",
+   "designed": "W",
+   "precision": [
+    0,
+    0
+   ],
+   "human_rate": 0.0074,
+   "human_upper": 0.0405,
+   "ai_rate": 0.0678,
+   "labels": {}
+  },
+  "faux-chrome": {
+   "tier": "S",
+   "designed": "M",
+   "precision": [
+    8,
+    8
+   ],
+   "human_rate": 0.0294,
+   "human_upper": 0.0732,
+   "ai_rate": 0.0847,
+   "labels": {}
+  },
+  "emoji-icon": {
+   "tier": "S",
+   "designed": "M",
+   "precision": [
+    8,
+    8
+   ],
+   "human_rate": 0.0221,
+   "human_upper": 0.0628,
+   "ai_rate": 0.2203,
+   "labels": {
+    "sidebar_emoji": [
+     1,
+     1,
+     0,
+     2
+    ]
+   }
+  },
+  "middot-meta": {
+   "tier": "S",
+   "designed": "W",
+   "precision": [
+    8,
+    8
+   ],
+   "human_rate": 0.0074,
+   "human_upper": 0.0405,
+   "ai_rate": 0.3051,
+   "labels": {}
+  },
+  "glued-arrow": {
+   "tier": "S",
+   "designed": "W",
+   "precision": [
+    8,
+    8
+   ],
+   "human_rate": 0.0147,
+   "human_upper": 0.052,
+   "ai_rate": 0.2203,
+   "labels": {}
+  },
+  "word-dash-label": {
+   "tier": "W",
+   "designed": "W",
+   "precision": [
+    0,
+    0
+   ],
+   "human_rate": 0.0221,
+   "human_upper": 0.0628,
+   "ai_rate": 0.0169,
+   "labels": {}
+  },
+  "pulsing-dot": {
+   "tier": "W",
+   "designed": "W",
+   "precision": [
+    0,
+    0
+   ],
+   "human_rate": 0.0,
+   "human_upper": 0.0275,
+   "ai_rate": 0.1017,
+   "labels": {}
+  },
+  "transition-all": {
+   "tier": "S",
+   "designed": "M",
+   "precision": [
+    8,
+    8
+   ],
+   "human_rate": 0.4191,
+   "human_upper": 0.5032,
+   "ai_rate": 0.5763,
+   "labels": {}
+  },
+  "reveal-every-section": {
+   "tier": "W",
+   "designed": "W",
+   "precision": [
+    0,
+    0
+   ],
+   "human_rate": 0.0,
+   "human_upper": 0.0275,
+   "ai_rate": 0.0339,
+   "labels": {}
+  },
+  "bounce-easing": {
+   "tier": "W",
+   "designed": "W",
+   "precision": [
+    0,
+    0
+   ],
+   "human_rate": 0.0441,
+   "human_upper": 0.0929,
+   "ai_rate": 0.1017,
+   "labels": {}
+  },
+  "hover-scale": {
+   "tier": "W",
+   "designed": "W",
+   "precision": [
+    0,
+    0
+   ],
+   "human_rate": 0.0,
+   "human_upper": 0.0275,
+   "ai_rate": 0.0847,
+   "labels": {}
+  },
+  "no-reduced-motion": {
+   "tier": "W",
+   "designed": "W",
+   "precision": [
+    0,
+    0
+   ],
+   "human_rate": 0.3529,
+   "human_upper": 0.4363,
+   "ai_rate": 0.5254,
+   "labels": {}
+  },
+  "placeholder-name": {
+   "tier": "W",
+   "designed": "M",
+   "precision": [
+    4,
+    4
+   ],
+   "human_rate": 0.0074,
+   "human_upper": 0.0405,
+   "ai_rate": 0.0508,
+   "labels": {}
+  },
+  "placeholder-phone": {
+   "tier": "W",
+   "designed": "M",
+   "precision": [
+    1,
+    1
+   ],
+   "human_rate": 0.0074,
+   "human_upper": 0.0405,
+   "ai_rate": 0.0,
+   "labels": {}
+  },
+  "dead-link": {
+   "tier": "S",
+   "designed": "M",
+   "precision": [
+    8,
+    8
+   ],
+   "human_rate": 0.5221,
+   "human_upper": 0.6042,
+   "ai_rate": 0.1017,
+   "labels": {}
+  },
+  "missing-viewport": {
+   "tier": "S",
+   "designed": "M",
+   "precision": [
+    8,
+    8
+   ],
+   "human_rate": 0.1618,
+   "human_upper": 0.2328,
+   "ai_rate": 0.0,
+   "labels": {}
+  },
+  "fixed-width": {
+   "tier": "W",
+   "designed": "W",
+   "precision": [
+    0,
+    0
+   ],
+   "human_rate": 0.3309,
+   "human_upper": 0.4137,
+   "ai_rate": 0.2542,
+   "labels": {}
+  },
+  "unprefixed-grid": {
+   "tier": "W",
+   "designed": "W",
+   "precision": [
+    0,
+    0
+   ],
+   "human_rate": 0.0,
+   "human_upper": 0.0275,
+   "ai_rate": 0.0339,
+   "labels": {}
+  },
+  "hover-only": {
+   "tier": "W",
+   "designed": "W",
+   "precision": [
+    0,
+    0
+   ],
+   "human_rate": 0.3382,
+   "human_upper": 0.4212,
+   "ai_rate": 0.3559,
+   "labels": {}
+  },
+  "tiny-text": {
+   "tier": "W",
+   "designed": "W",
+   "precision": [
+    0,
+    0
+   ],
+   "human_rate": 0.4338,
+   "human_upper": 0.5178,
+   "ai_rate": 0.6102,
+   "labels": {}
+  },
+  "viewport-width": {
+   "tier": "W",
+   "designed": "W",
+   "precision": [
+    0,
+    0
+   ],
+   "human_rate": 0.1397,
+   "human_upper": 0.2079,
+   "ai_rate": 0.0508,
+   "labels": {}
+  },
+  "bypass": {
+   "tier": "M",
+   "designed": "M",
+   "precision": [
+    0,
+    0
+   ],
+   "human_rate": 0.0,
+   "human_upper": 0.0275,
+   "ai_rate": 0.0,
+   "labels": {}
+  },
+  "role-drift": {
+   "tier": "M",
+   "designed": "M",
+   "precision": [
+    0,
+    0
+   ],
+   "human_rate": 0.0,
+   "human_upper": 0.0275,
+   "ai_rate": 0.0,
+   "labels": {}
+  },
+  "repeated-class-string": {
+   "tier": "W",
+   "designed": "W",
+   "precision": [
+    0,
+    0
+   ],
+   "human_rate": 0.1324,
+   "human_upper": 0.1995,
+   "ai_rate": 0.339,
+   "labels": {}
+  },
+  "duplicate-css-block": {
+   "tier": "W",
+   "designed": "W",
+   "precision": [
+    0,
+    0
+   ],
+   "human_rate": 0.5441,
+   "human_upper": 0.6255,
+   "ai_rate": 0.5593,
+   "labels": {}
+  },
+  "untokened-colour": {
+   "tier": "W",
+   "designed": "W",
+   "precision": [
+    0,
+    0
+   ],
+   "human_rate": 0.5809,
+   "human_upper": 0.6605,
+   "ai_rate": 0.3559,
+   "labels": {}
+  },
+  "role-split": {
+   "tier": "W",
+   "designed": "W",
+   "precision": [
+    0,
+    0
+   ],
+   "human_rate": 0.0,
+   "human_upper": 0.0275,
+   "ai_rate": 0.0,
+   "labels": {}
+  }
+ }
+}

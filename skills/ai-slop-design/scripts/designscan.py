@@ -24,6 +24,11 @@
       The summary again, or one unit's results as JSON without its duplication hits. A route
       unit is found without its leading slash too (pricing for /pricing), and through Git Bash's
       rewrite of /pricing into C:/Program Files/Git/pricing.
+  designscan.py system [PATH] [--json]
+      The design system PATH is compared with: the nearest shared component folder above it
+      (components.json's ui alias, else components/ui and its usual places), each role's components
+      (text field, action, container, status label) and the radius, height, border and focus values
+      each declares. Exit 1 when there is none. bypass and role-drift compare files with it (ADR 0021).
   designscan.py reconcile FINDINGS HITS [--keep FILE] [--json] [--write]
       Compare a fresh hits file with the ledger's findings.md and keep file: each finding is
       fixed (its hit is gone), open (still there) or resolved (kept since), with the status it
@@ -882,6 +887,265 @@ def r_viewport_width(src):
         yield pos, m.group(0)
 
 
+# --- design system ------------------------------------------------------------------------
+# The project's shared components give each role one look (ADR 0021). A file is compared with the
+# nearest system above it: a raw element styled in place where the system has the component for its
+# role is a bypass, and a role value that no variant of the component holds is drift. Files inside
+# the system are the system changing, never drift.
+
+SYSTEM_DIRS = ("components/ui", "src/components/ui", "src/lib/components/ui", "app/components/ui",
+               "lib/components/ui")
+ROLES = {"input": "text field", "textarea": "text field", "select": "text field", "textfield": "text field",
+         "button": "action", "card": "container", "badge": "status label", "chip": "status label",
+         "tag": "status label"}
+NOT_TEXT_INPUT = {"checkbox", "radio", "hidden", "range", "file", "color", "image", "submit", "button", "reset"}
+PLAIN_PREFIX = re.compile(r"^(?:dark|sm|md|lg|xl|2xl|(?:max|min)-\w+)$")
+CSS_PROPS = {"border-radius": "radius", "height": "height", "min-height": "height", "border": "border",
+             "border-width": "border", "border-color": "border"}
+CSS_ROLE = re.compile(r"(?:^|[\s,>+~])(?:(input|textarea|select|button)\b|\.(input|btn|button|card|badge|chip)\b)")
+CSS_ROLE_OF = {"input": "input", "textarea": "textarea", "select": "select", "button": "button",
+               "btn": "button", "card": "card", "badge": "badge", "chip": "chip"}
+_SYSTEMS = {}
+
+
+def role_prop(token):
+    """(property, token) when a Tailwind class sets a role property (radius, height, border, focus ring)."""
+    *prefixes, base = token.lstrip("!").split(":")
+    if any(p.startswith("focus") for p in prefixes):
+        return ("focus", token) if re.match(r"^(?:ring|outline|border)(?:-|$)", base) else None
+    if not all(PLAIN_PREFIX.match(p) for p in prefixes):
+        return None  # hover:, disabled:, data-[…]: and the like style a state, not the role's look
+    if re.match(r"^rounded(?:-(?:none|sm|md|lg|xl|2xl|3xl|full|\[[^\]]+\]))?$", base):
+        return "radius", token
+    if re.match(r"^(?:h|py)-(?:\d+(?:\.\d+)?|px|\[[^\]]+\])$", base):
+        return "height", token
+    if re.match(r"^border(?:-(?:0|2|4|8|\[\d+px\]))?$", base) or re.match(
+            r"^border-(?!(?:t|b|l|r|x|y|s|e|solid|dashed|dotted|double|hidden|none|collapse|separate|spacing)"
+            r"(?:-|$))[a-z]+(?:-\d{2,3})?(?:/\d+)?$", base):
+        return "border", token
+    return None
+
+
+def css_role_props(selector, body):
+    """(property, `name: value`) for the role properties a CSS block declares; outline and box-shadow under :focus."""
+    for decl in body.split(";"):
+        name, _, value = decl.partition(":")
+        name, value = name.strip().lower(), " ".join(value.split()).lower()
+        if not value:
+            continue
+        prop = CSS_PROPS.get(name) or ("focus" if ":focus" in selector and name in ("outline", "box-shadow") else None)
+        if prop:
+            yield prop, "%s: %s" % (name, value)
+
+
+def pascal(stem):
+    return "".join(part.capitalize() for part in re.split(r"[-_]", stem) if part)
+
+
+def system_dir(folder):
+    """The shared component folder declared in folder (components.json's `ui` alias, else a conventional path)."""
+    config = os.path.join(folder, "components.json")
+    if os.path.isfile(config):
+        try:
+            with open(config, encoding="utf-8") as f:
+                aliases = json.load(f).get("aliases", {})
+        except (OSError, ValueError, AttributeError):
+            aliases = {}
+        alias = aliases.get("ui") or (aliases["components"].rstrip("/") + "/ui" if aliases.get("components") else "")
+        for prefix, targets in ALIASES:
+            if alias.startswith(prefix):
+                for target in targets:
+                    candidate = os.path.join(folder, target + alias[len(prefix):])
+                    if os.path.isdir(candidate):
+                        return candidate
+    for rel in SYSTEM_DIRS:
+        if os.path.isdir(os.path.join(folder, rel)):
+            return os.path.join(folder, rel)
+    return None
+
+
+def project_root(folder):
+    """The nearest folder at or above folder with a package.json or a .git, for paths a person recognises."""
+    top = folder
+    while True:
+        if os.path.isfile(os.path.join(top, "package.json")) or os.path.exists(os.path.join(top, ".git")):
+            return top
+        parent = os.path.dirname(top)
+        if parent == top:
+            return folder
+        top = parent
+
+
+def load_system(root, folder):
+    """{dir, root, roles: {role: {names: {name: kind}, kinds: {kind: (component, file)}, classes: {kind: {prop: set}},
+    css: {prop: set}}}}: what each kind of component (input, select, button…) declares, by role."""
+    system = {"dir": os.path.normcase(os.path.abspath(folder)), "root": root, "roles": {}}
+    for top, dirs, files in os.walk(folder):
+        dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
+        for name in sorted(files):
+            path = os.path.join(top, name)
+            if os.path.splitext(name)[1].lower() not in EXTS:
+                continue
+            first = os.path.relpath(path, folder).replace("\\", "/").split("/")[0]
+            stem = os.path.splitext(first)[0]
+            kind = stem.replace("-", "").replace("_", "").lower()
+            role = ROLES.get(kind)
+            if not role:
+                continue
+            try:
+                src = Source(read(path), path)
+            except OSError:
+                continue
+            entry = system["roles"].setdefault(role, {"names": {}, "kinds": {}, "classes": {}, "css": {}})
+            for base in {pascal(stem), pascal(stem) + "Trigger"}:
+                entry["names"].update({base: kind, "Ui" + base: kind})
+            declared = entry["classes"].setdefault(kind, {})
+            entry["kinds"].setdefault(kind, (pascal(stem), os.path.relpath(path, project_root(root)).replace("\\", "/")))
+            # every string literal: a component keeps its classes in cva(), variables and concatenations too
+            for value in [v for _, v in src.classes] + [next(g for g in m.groups() if g is not None)
+                                                        for m in STRING.finditer(src.text)]:
+                for t in value.split():
+                    found = role_prop(t)
+                    if found:
+                        declared.setdefault(found[0], set()).add(found[1])
+            for _, selector, body in css_blocks(src):
+                for prop, decl in css_role_props(selector, body):
+                    entry["css"].setdefault(prop, set()).add(decl)
+    return system
+
+
+def nearest_system(path):
+    """The system of the closest folder above path that has one, up to the repository root; None without."""
+    folder = os.path.dirname(os.path.abspath(path))
+    seen = []
+    while True:
+        if folder in _SYSTEMS:
+            found = _SYSTEMS[folder]
+            break
+        seen.append(folder)
+        ui = system_dir(folder)
+        if ui:
+            found = load_system(folder, ui)
+            break
+        parent = os.path.dirname(folder)
+        if os.path.exists(os.path.join(folder, ".git")) or parent == folder:
+            found = None
+            break
+        folder = parent
+    for f in seen:
+        _SYSTEMS[f] = found
+    return found
+
+
+def scope_of(path, system):
+    """Where a role's values are counted together: the system's root, else the nearest package.json folder."""
+    if system:
+        return system["root"]
+    folder = os.path.dirname(os.path.abspath(path))
+    while True:
+        parent = os.path.dirname(folder)
+        if os.path.isfile(os.path.join(folder, "package.json")) or os.path.exists(os.path.join(folder, ".git")) \
+                or parent == folder:
+            return folder
+        folder = parent
+
+
+def in_system(path, system):
+    return bool(system) and os.path.normcase(os.path.abspath(path)).startswith(system["dir"] + os.sep)
+
+
+def element_at(src, pos):
+    """(tag name, opening tag text) of the element whose opening tag holds pos, or None."""
+    start = src.text.rfind("<", 0, pos)
+    if start < 0 or ">" in src.text[start:pos].replace("=>", ""):
+        return None
+    m = re.match(r"<([A-Za-z][\w.:-]*)", src.text[start:])
+    if not m:
+        return None
+    end = re.search(r"(?<!=)>", src.text[pos:pos + 1500])
+    return m.group(1), src.text[start:pos + (end.end() if end else 0)]
+
+
+def raw_role(name, tag, value):
+    """The kind of system component a raw element stands for (input, textarea, select, button), or None."""
+    lower = name.lower()
+    if lower == "input":
+        kind = re.search(r"""\btype\s*=\s*["']?(\w+)""", tag)
+        kind = kind.group(1).lower() if kind else "text"
+        return "button" if kind in ("submit", "button", "reset") else None if kind in NOT_TEXT_INPUT else "input"
+    if lower in ("textarea", "select"):
+        return lower
+    if lower == "button" or re.search(r"""\brole\s*=\s*["']button""", tag):
+        return "button"
+    if lower == "a":
+        t = value.split()
+        if any(re.match(r"^bg-(?!transparent\b|none\b)", x) for x in t) and any(x.startswith("px-") for x in t) \
+                and any(re.match(r"^rounded", x) for x in t):
+            return "button"
+    return None
+
+
+def role_uses(src, system):
+    """(pos, role, component name or None, kind or None, props {prop: [tokens]}) for every class string on a
+    role's element: a system component, or a raw element (input, textarea, select, button)."""
+    names = {n: (role, kind) for role, e in (system or {}).get("roles", {}).items() for n, kind in e["names"].items()}
+    for pos, value in src.classes:
+        found = element_at(src, pos)
+        if not found:
+            continue
+        name, tag = found
+        props = {}
+        for t in value.split():
+            hit = role_prop(t)
+            if hit:
+                props.setdefault(hit[0], []).append(hit[1])
+        if name in names:
+            yield pos, names[name][0], name, names[name][1], props
+            continue
+        raw = raw_role(name, tag, value)
+        if raw:
+            yield pos, ROLES[raw], None, raw, props
+
+
+def short(values, n=3):
+    values = sorted(values)
+    return " ".join(values[:n]) + (" …" if len(values) > n else "")
+
+
+@rule("system", "M")
+def r_bypass(src):
+    system = nearest_system(src.path)
+    if not system or in_system(src.path, system):
+        return
+    for pos, role, name, kind, props in role_uses(src, system):
+        component = system["roles"].get(role, {}).get("kinds", {}).get(kind)
+        if component and props and not name:
+            styled = " ".join(t for p in sorted(props) for t in props[p])
+            yield pos, "<%s> → %s (%s): %s" % (element_at(src, pos)[0], component[0], component[1], styled)
+
+
+@rule("system", "M")
+def r_role_drift(src):
+    system = nearest_system(src.path)
+    if not system or in_system(src.path, system):
+        return
+    for pos, role, component, kind, props in role_uses(src, system):
+        legal = system["roles"].get(role, {}).get("classes", {}).get(kind, {})
+        if not component:
+            continue
+        for prop in sorted(props):
+            off = [t for t in props[prop] if legal.get(prop) and t not in legal[prop]]
+            if off:
+                yield pos, "%s %s %s (system: %s)" % (component, prop, " ".join(off), short(legal[prop]))
+    # a stylesheet rule for a role's selector, against the values the system's own CSS declares
+    for pos, selector, body in css_blocks(src):
+        m = CSS_ROLE.search(selector)
+        entry = system["roles"].get(ROLES[CSS_ROLE_OF[m.group(1) or m.group(2)]]) if m else None
+        if not entry or not entry["css"]:
+            continue
+        for prop, decl in css_role_props(selector, body):
+            if entry["css"].get(prop) and decl not in entry["css"][prop]:
+                yield pos, "%s %s %s (system: %s)" % (selector.strip(), prop, decl, short(entry["css"][prop]))
 
 
 # --- duplication across the files of one run ----------------------------------------------
@@ -891,15 +1155,42 @@ MIN_TOKENS, MIN_REPEATS, MIN_DECLARATIONS, MIN_COLOUR_USES = 6, 3, 3, 5
 RULES["repeated-class-string"] = ("duplication", "W", None)
 RULES["duplicate-css-block"] = ("duplication", "W", None)
 RULES["untokened-colour"] = ("duplication", "W", None)
+RULES["role-split"] = ("duplication", "W", None)
 
 
-def first_per_file(occurrences, rule, match):
+def first_per_file(occurrences, rule, match, detail=None):
     """One hit per file, at the first occurrence there."""
     done = set()
     for src, pos in sorted(occurrences, key=lambda o: (o[0].path, o[1])):
         if src.path not in done:
             done.add(src.path)
-            yield src, pos, rule, match
+            yield src, pos, rule, match, detail
+
+
+SPLIT_PROPS = ("radius", "focus")  # the shape and the focus ring; border colours and heights vary by variant
+
+
+def role_splits(sources):
+    """A role with no component in its system, given different radii or focus rings in different files of one
+    scope: (occurrences, match naming the role, property and values, detail with each value's count)."""
+    groups = {}
+    for src in sources:
+        system = nearest_system(src.path)
+        if in_system(src.path, system):
+            continue
+        scope = scope_of(src.path, system)
+        for pos, role, component, kind, props in role_uses(src, system):
+            if component or (system and kind in system["roles"].get(role, {}).get("kinds", {})):
+                continue  # a component instance, or a bypass: the system already decides this value
+            for prop, toks in props.items():
+                if prop not in SPLIT_PROPS:
+                    continue
+                groups.setdefault((scope, role, prop), {}).setdefault(" ".join(sorted(toks)), []).append((src, pos))
+    for (_, role, prop), values in sorted(groups.items()):
+        occ = [o for v in values.values() for o in v]
+        if len(values) >= 2 and len({s.path for s, _ in occ}) >= 2:
+            ranked = sorted(values.items(), key=lambda kv: (-len(kv[1]), kv[0]))
+            yield occ, "%s %s: %s" % (role, prop, " · ".join(sorted(values))),                 "%s %s: %s" % (role, prop, " · ".join("%s %d" % (v, len(o)) for v, o in ranked))
 
 
 def run_hits(sources):
@@ -928,6 +1219,8 @@ def run_hits(sources):
     for key, occ in colours.items():
         if len(occ) >= MIN_COLOUR_USES:
             yield from first_per_file(occ, "untokened-colour", key)
+    for occ, match, detail in role_splits(sources):
+        yield from first_per_file(occ, "role-split", match, detail)
 
 
 # --- scanning -----------------------------------------------------------------------------
@@ -947,21 +1240,24 @@ def scan_many(files, keep=None, model=None):
             continue
         src = Source(text, path)
         sources.append(src)
-        raw[path] = [(pos, name, match) for name, (_, _, check) in RULES.items() if check
+        raw[path] = [(pos, name, match, None) for name, (_, _, check) in RULES.items() if check
                      for pos, match in check(src)]
-    for src, pos, rule, match in run_hits(sources):
-        raw[src.path].append((pos, rule, match))
+    for src, pos, rule, match, detail in run_hits(sources):
+        raw[src.path].append((pos, rule, match, detail))
     by_path = {s.path: s for s in sources}
     for result in results:
         src, seen = by_path.get(result["file"]), set()
         if src is None:
             continue
-        for line, _, rule, match in sorted((src.line_of(p), p, r, " ".join(m.split())[:120]) for p, r, m in raw[src.path]):
+        for line, _, rule, match, detail in sorted(((src.line_of(p), p, r, " ".join(m.split())[:120], d)
+                                                    for p, r, m, d in raw[src.path]), key=lambda x: x[:4]):
             if (rule, line, match) in seen:
                 continue
             seen.add((rule, line, match))
             hit = {"line": line, "rule": rule, "category": RULES[rule][0], "tier": tier_of(rule),
                    "match": match, "context": src.context(line), "kept": keep.get((rule, match))}
+            if detail:
+                hit["detail"] = detail
             if model:
                 hit["tier"], learned = learn.apply(model, hit, learn.NO_LANG)
                 hit["kept"] = hit["kept"] or learned
@@ -1385,7 +1681,7 @@ def hits_summary(data, path):
         for r in u["files"]:
             for h in r["hits"]:
                 if h["category"] == "duplication":
-                    dup.setdefault((h["rule"], h["match"]), set()).add(r["file"])
+                    dup.setdefault((h["rule"], h["match"], h.get("detail")), set()).add(r["file"])
     lines = ["%s: %d units, %d files, %d hits, %d open, scanned at %s" % (
         path, len(rows), sum(r[3] for r in rows), sum(r[0] for r in rows), sum(r[4] for r in rows),
         data.get("commit") or "no commit"), "| unit | kind | files | hits | open |", "|---|---|---|---|---|"]
@@ -1404,7 +1700,8 @@ def hits_summary(data, path):
     lines += ["not UTF-8, read as %s: %s" % (enc, ", ".join(files)) for enc, files in sorted(read_as.items())]
     if dup:
         lines.append("duplication across units (%d groups):" % len(dup))
-        lines += ["  %s  %d files  %s" % (rule, len(files), match[:80]) for (rule, match), files in sorted(dup.items())]
+        lines += ["  %s  %d files  %s" % (rule, len(files), (detail or match)[:100])
+                  for (rule, match, detail), files in sorted(dup.items(), key=lambda kv: kv[0][:2])]
     return "\n".join(lines)
 
 
@@ -1442,6 +1739,41 @@ def cmd_hits(argv):
         return 2
     results = [dict(r, hits=[h for h in r["hits"] if h["category"] != "duplication"]) for r in unit["files"]]
     print(json.dumps(results, ensure_ascii=False, indent=1))
+    return 0
+
+
+# --- design system ------------------------------------------------------------------------
+
+def cmd_system(argv):
+    p = argparse.ArgumentParser(prog="designscan.py system", description="the design system a path is compared with")
+    p.add_argument("path", nargs="?", default=".")
+    p.add_argument("--json", action="store_true")
+    a = p.parse_args(argv)
+    probe = os.path.join(a.path, "_") if os.path.isdir(a.path) else a.path
+    system = nearest_system(probe)
+    if not system:
+        print("no design system above %s: no components.json ui alias and no %s" % (a.path, ", ".join(SYSTEM_DIRS)))
+        return 1
+    top = project_root(system["root"])
+    out = {"dir": os.path.relpath(system["dir"], top).replace("\\", "/"), "project": top.replace("\\", "/"),
+           "roles": {role: {"components": {k: list(v) for k, v in sorted(e["kinds"].items())},
+                            "classes": {k: {prop: sorted(v) for prop, v in sorted(c.items())}
+                                        for k, c in sorted(e["classes"].items())},
+                            "css": {prop: sorted(v) for prop, v in sorted(e["css"].items())}}
+                     for role, e in sorted(system["roles"].items())}}
+    if a.json:
+        print(json.dumps(out, ensure_ascii=False, indent=1))
+        return 0
+    print("design system: %s (project %s)" % (out["dir"], out["project"]))
+    for role, e in out["roles"].items():
+        for kind, (name, path) in e["components"].items():
+            values = "; ".join("%s %s" % (prop, " ".join(v)) for prop, v in e["classes"].get(kind, {}).items())
+            print("  %s: %s (%s)%s" % (role, name, path, ": " + values if values else ""))
+        if e["css"]:
+            print("  %s CSS: %s" % (role, "; ".join("%s" % " | ".join(v) for v in e["css"].values())))
+    missing = sorted(set(ROLES.values()) - set(out["roles"]))
+    if missing:
+        print("  no component for: %s" % ", ".join(missing))
     return 0
 
 
@@ -1750,6 +2082,8 @@ def main():
         return cmd_surfaces(sys.argv[2:])
     if sys.argv[1:2] == ["hits"]:
         return cmd_hits(sys.argv[2:])
+    if sys.argv[1:2] == ["system"]:
+        return cmd_system(sys.argv[2:])
     if sys.argv[1:2] == ["reconcile"]:
         return cmd_reconcile(sys.argv[2:])
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)

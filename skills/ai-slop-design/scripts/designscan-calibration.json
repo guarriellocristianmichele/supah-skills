@@ -614,6 +614,30 @@
    "ai_rate": 0.0508,
    "labels": {}
   },
+  "bypass": {
+   "tier": "M",
+   "designed": "M",
+   "precision": [
+    0,
+    0
+   ],
+   "human_rate": 0.0,
+   "human_upper": 0.0275,
+   "ai_rate": 0.0,
+   "labels": {}
+  },
+  "role-drift": {
+   "tier": "M",
+   "designed": "M",
+   "precision": [
+    0,
+    0
+   ],
+   "human_rate": 0.0,
+   "human_upper": 0.0275,
+   "ai_rate": 0.0,
+   "labels": {}
+  },
   "repeated-class-string": {
    "tier": "W",
    "designed": "W",
@@ -648,6 +672,18 @@
    "human_rate": 0.5809,
    "human_upper": 0.6605,
    "ai_rate": 0.3559,
+   "labels": {}
+  },
+  "role-split": {
+   "tier": "W",
+   "designed": "W",
+   "precision": [
+    0,
+    0
+   ],
+   "human_rate": 0.0,
+   "human_upper": 0.0275,
+   "ai_rate": 0.0,
    "labels": {}
   }
  }

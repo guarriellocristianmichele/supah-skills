@@ -277,9 +277,12 @@ PRECISION = {
 S_PRECISION, M_PRECISION, MIN_JUDGED_S, MIN_JUDGED_M = 0.9, 0.7, 8, 8
 
 
-def precision_tier(real, judged, designed):
-    if judged < MIN_JUDGED_M:  # ADR 0011: no rule ships at S or M unmeasured
-        return "W"
+def precision_tier(real, judged, designed, category=None):
+    if judged < MIN_JUDGED_M:
+        # ADR 0011: no rule ships at S or M unmeasured. ADR 0021: a system rule compares a file with the project's
+        # own components, which single archived pages never carry, so it ships at its designed tier until
+        # judged hits exist, and the user's verdicts move it (ADR 0018).
+        return designed if category == "system" else "W"
     share = real / judged
     return "S" if share >= S_PRECISION and judged >= MIN_JUDGED_S else "M" if share >= M_PRECISION else "W"
 
@@ -315,7 +318,7 @@ def cmd_report(args):
         a = sum(1 for d in ai if d["rules"].get(rule))
         _, h_up = calibrate.wilson(h, len(human))
         real, judged = PRECISION.get(rule, (0, 0))
-        tier = precision_tier(real, judged, designed)
+        tier = precision_tier(real, judged, designed, cat)
         agree = agreement(ai, rule)
         rules_out[rule] = {"tier": tier, "designed": designed, "precision": [real, judged],
                            "human_rate": round(h / max(1, len(human)), 4), "human_upper": round(h_up, 4),
@@ -342,7 +345,8 @@ def write_note(rows, sizes):
         "AI-era: %d fetched, %d usable. Human: %d fetched, %d usable." % (
             sizes["ai_fetched"], sizes["ai_usable"], sizes["human_fetched"], sizes["human_usable"]), "",
         "The shipped tier comes from judged precision (ADR 0011): S needs %d%% of at least %d judged hits, M %d%% "
-        "of at least %d; a rule with fewer judged hits ships at W, whatever its designed tier. Page rates say how often a pattern "
+        "of at least %d; a rule with fewer judged hits ships at W, whatever its designed tier, except the system rules, which "
+        "compare a file with the project's own components and keep their designed tier until judged (ADR 0021). Page rates say how often a pattern "
         "turns up, not whether a hit is real. Label agreement reads slop-cop's labels for the AI-era pages: "
         "*present* is the share of pages labelled present where the rule fired, *absent* the share of pages "
         "labelled absent where it fired anyway." % (100 * S_PRECISION, MIN_JUDGED_S, 100 * M_PRECISION, MIN_JUDGED_M),

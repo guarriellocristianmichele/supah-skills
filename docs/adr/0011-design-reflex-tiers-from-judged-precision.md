@@ -23,3 +23,4 @@ A `chosen` verdict (a brand colour, a real sequence, a live status dot) counts a
 
 - A rule change comes with a fixture in `tests/fixtures/design/` and a recalibration: `python scripts/calibrate_design.py fetch` (once, into `.calibration/design/`), then `run`, `sample <rule>` for the judging pass, and `report`; commit `designscan-calibration.json` and `docs/research/2026-11-design-calibration-results.md`.
 - Duplication rules count across the files of one scan, so the skill passes all files of a feature in one call.
+- The `system` rules (`bypass`, `role-drift`) compare a file with the project's own components, which the corpus never holds, so they keep their designed tier until judged (ADR 0021).

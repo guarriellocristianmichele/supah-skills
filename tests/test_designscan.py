@@ -1309,6 +1309,88 @@ class Calibration(unittest.TestCase):
         listed = {line.split("|")[1].strip() for line in run("rules").stdout.splitlines()[2:]}
         self.assertEqual(listed, calibrated)
 
+    def test_system_rules_keep_their_designed_tier_until_judged(self):
+        # ADR 0021: archived single pages carry no design system, so the corpus cannot judge these rules
+        sys.path.insert(0, os.path.join(ROOT, "scripts"))
+        import calibrate_design
+        self.assertEqual(calibrate_design.precision_tier(0, 0, "M", "system"), "M")
+        self.assertEqual(calibrate_design.precision_tier(0, 0, "M", "colour"), "W")
+        self.assertEqual(calibrate_design.precision_tier(5, 10, "M", "system"), "W")
+        with open(os.path.join(ROOT, "skills", "ai-slop-design", "scripts", "designscan-calibration.json"),
+                  encoding="utf-8") as f:
+            rules = json.load(f)["rules"]
+        self.assertEqual({r: rules[r]["tier"] for r in ("bypass", "role-drift", "role-split")},
+                         {"bypass": "M", "role-drift": "M", "role-split": "W"})
+
+
+SYSTEMS = os.path.join(FIX, "systems")
+
+
+def system_hits(*parts, rules_=("bypass", "role-drift", "role-split")):
+    paths = [os.path.join(SYSTEMS, *p.split("/")) for p in parts]
+    out = run("--json", *paths)
+    return [(os.path.relpath(r["file"], SYSTEMS).replace("\\", "/"), h) for r in json.loads(out.stdout)
+            for h in r["hits"] if h["rule"] in rules_]
+
+
+class DesignSystem(unittest.TestCase):
+    """ADR 0021: a file is compared with the nearest design system above it."""
+
+    def test_a_raw_element_styled_where_the_system_has_its_component_is_a_bypass(self):
+        hits = system_hits("shadcn/src/app/signup/page.tsx", rules_=("bypass",))
+        self.assertEqual([(h["line"], h["tier"]) for _, h in hits], [(9, "M"), (15, "M")])
+        self.assertEqual(hits[0][1]["match"], "<input> → Input (src/components/ui/input.tsx): "
+                                              "border border-gray-300 h-12 rounded-full")
+        self.assertTrue(hits[1][1]["match"].startswith("<a> → Button (src/components/ui/button.tsx)"))
+        # a checkbox is no text field, and a button styled only as a text link sets no role value
+
+    def test_a_value_outside_every_variant_of_the_component_is_drift(self):
+        hits = system_hits("shadcn/src/app/signup/page.tsx", rules_=("role-drift",))
+        self.assertEqual([(h["line"], h["match"]) for _, h in hits], [
+            (11, "Input radius rounded-full (system: rounded-md)"),
+            (14, "Button height h-12 (system: h-10 h-11 h-9 …)")])  # size="lg" with h-11 is a variant's own value
+
+    def test_the_system_changing_itself_is_never_drift(self):
+        self.assertEqual(system_hits("shadcn/src/components/ui/input.tsx", "shadcn/src/components/ui/button.tsx",
+                                     "shadcn/src/components/ui/card.tsx"), [])
+
+    def test_each_file_is_compared_with_the_nearest_system(self):
+        hits = system_hits("monorepo/apps/web/app/page.tsx", "monorepo/apps/dashboard/app/page.tsx")
+        self.assertEqual(sorted((f, h["match"]) for f, h in hits), [
+            ("monorepo/apps/dashboard/app/page.tsx", "Button height h-12 (system: h-8)"),
+            ("monorepo/apps/dashboard/app/page.tsx", "Button radius rounded-full (system: rounded-md)")])
+
+    def test_stylesheet_values_are_compared_with_the_systems_css(self):
+        hits = system_hits("vue/pages/index.vue", "vue/components/ui/Button.vue")
+        self.assertEqual([(f, h["rule"], h["match"]) for f, h in hits], [
+            ("vue/pages/index.vue", "role-drift", ".btn radius border-radius: 999px (system: border-radius: 6px)")])
+
+    def test_without_a_system_a_role_split_across_files_is_counted(self):
+        hits = system_hits("none/app/a/page.tsx", "none/app/b/page.tsx")
+        self.assertEqual({(f, h["tier"], h["match"]) for f, h in hits}, {
+            ("none/app/a/page.tsx", "W", "text field radius: rounded-full · rounded-md"),
+            ("none/app/b/page.tsx", "W", "text field radius: rounded-full · rounded-md")})
+        self.assertEqual(hits[0][1]["detail"], "text field radius: rounded-md 2 · rounded-full 1")
+        self.assertEqual(system_hits("none/app/a/page.tsx"), [])  # one file holds one value: no split
+
+    def test_the_audit_summary_counts_each_value_of_a_split_role(self):
+        with tempfile.TemporaryDirectory() as d:
+            inv, hits = os.path.join(d, "surfaces.json"), os.path.join(d, "hits.json")
+            run("surfaces", os.path.join(SYSTEMS, "none"), "--out", inv)
+            out = run("--surfaces", inv, "--out", hits)
+        self.assertIn("role-split  2 files  text field radius: rounded-md 2 · rounded-full 1", out.stdout)
+
+    def test_system_lists_each_roles_components_and_values(self):
+        out = run("system", os.path.join(SYSTEMS, "shadcn", "src", "app"))
+        self.assertEqual(out.returncode, 0)
+        self.assertIn("design system: src/components/ui", out.stdout)
+        self.assertIn("text field: Input (src/components/ui/input.tsx)", out.stdout)
+        self.assertIn("radius rounded-md", out.stdout)
+        self.assertIn("no component for: status label", out.stdout)
+        data = json.loads(run("system", "--json", os.path.join(SYSTEMS, "shadcn")).stdout)
+        self.assertEqual(data["roles"]["action"]["classes"]["button"]["height"], ["h-10", "h-11", "h-9", "py-2"])
+        self.assertEqual(run("system", os.path.join(SYSTEMS, "none")).returncode, 1)
+
 class TrackerWrites(unittest.TestCase):
     """Tracker writes happen in publish only; on the local route sweep, craft and fix also close a
     batch's issue file with `State: done`, since no pull request closes a file. Every place that

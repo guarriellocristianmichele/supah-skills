@@ -13,7 +13,7 @@ SLOP = "This isn't about speed. It's about trust. I hope this helps — let me k
 
 
 def run(command, event=None, raw=None):
-    env = dict(os.environ, SUPAH_PROSE_HOME=HOME)
+    env = dict(os.environ, SUPAH_PROSE_HOME=HOME, SUPAH_DESIGN_HOME=HOME)
     data = raw if raw is not None else json.dumps(event) if event is not None else ""
     return subprocess.run([sys.executable, GUARD, command], input=data, capture_output=True,
                           text=True, encoding="utf-8", env=env, timeout=60)
@@ -29,6 +29,7 @@ class Session(unittest.TestCase):
         self.assertEqual(out.returncode, 0)
         self.assertIn("slop-guard", out.stdout)
         self.assertLess(len(out.stdout), 800, "rules are injected every session: keep them short")
+        self.assertIn("one look per role", out.stdout)
 
 
 class Post(unittest.TestCase):
@@ -91,6 +92,63 @@ class Post(unittest.TestCase):
         os.makedirs(os.path.join(HOME, "skill"), exist_ok=True)
         open(os.path.join(HOME, "skill", "SKILL.md"), "w").close()
         self.assertEqual(run("post", write(os.path.join(HOME, "skill", "README.md"), SLOP)).returncode, 2)
+
+
+INPUT = ('export function Input({ className, ...props }) {\n'
+         '  return <input className={"h-10 rounded-md border border-input px-3 " + className} {...props} />\n}\n')
+
+
+class DesignSystem(unittest.TestCase):
+    """ADR 0021: a frontend file is compared with the project's design system, on the lines just written."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.app = os.path.join(HOME, "web")
+        os.makedirs(os.path.join(cls.app, "components", "ui"), exist_ok=True)
+        os.makedirs(os.path.join(cls.app, "app"), exist_ok=True)
+        open(os.path.join(cls.app, "package.json"), "w").close()
+        with open(os.path.join(cls.app, "components", "ui", "input.tsx"), "w", encoding="utf-8") as f:
+            f.write(INPUT)
+
+    def save(self, rel, text, added=None):
+        path = os.path.join(self.app, *rel.split("/"))
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+        if added is None:
+            return run("post", write(path, text))
+        return run("post", {"tool_name": "Edit", "tool_input": {"file_path": path, "old_string": "",
+                                                                 "new_string": added}})
+
+    def test_a_raw_input_styled_in_place_names_the_component(self):
+        out = self.save("app/page.tsx", 'export default function P() {\n'
+                                        '  return <input name="q" className="rounded-full border h-12" />\n}\n')
+        self.assertEqual(out.returncode, 2)
+        self.assertEqual(len(out.stderr.strip().splitlines()), 1)
+        self.assertIn('bypass "<input> → Input (components/ui/input.tsx): border h-12 rounded-full"', out.stderr)
+        self.assertIn("design system's components", out.stderr)
+
+    def test_drift_on_a_component_and_only_on_the_new_lines(self):
+        old = '<input name="q" className="rounded-full border h-12" />\n'
+        added = '<Input name="city" className="rounded-full" />\n'
+        out = self.save("app/form.tsx", old + added, added)
+        self.assertEqual(out.returncode, 2)
+        self.assertIn('role-drift "Input radius rounded-full (system: rounded-md)"', out.stderr)
+        self.assertNotIn("bypass", out.stderr)  # written earlier, not by this edit
+
+    def test_the_system_changing_itself_is_silent(self):
+        text = INPUT.replace("rounded-md", "rounded-full")
+        self.assertEqual(self.save("components/ui/input.tsx", text).returncode, 0)
+        self.save("components/ui/input.tsx", INPUT)
+
+    def test_reflexes_are_reported_in_a_vue_file(self):
+        out = self.save("app/Hero.vue", '<template>\n  <h1 class="bg-gradient-to-r from-pink-500 to-orange-400 '
+                                        'bg-clip-text text-transparent">Hi</h1>\n</template>\n')
+        self.assertEqual(out.returncode, 2)
+        self.assertIn("gradient-text", out.stderr)
+
+    def test_a_component_used_as_the_system_says_is_silent(self):
+        out = self.save("app/ok.tsx", 'export default function P() {\n  return <Input name="q" className="w-full" />\n}\n')
+        self.assertEqual((out.returncode, out.stderr), (0, ""))
 
 
 class MalformedInput(unittest.TestCase):

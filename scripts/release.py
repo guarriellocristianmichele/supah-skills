@@ -3,7 +3,7 @@
 
   python scripts/release.py --check     run every repository check (CI runs this)
   python scripts/release.py --sync      copy learn.py next to the design and code scanners, and the
-                                        prose and code scanners into plugins/slop-guard
+                                        prose, code and design scanners into plugins/slop-guard
   python scripts/release.py 0.3.0       set the version everywhere, sync, then run the checks
 
 Checks: every skill folder is listed in plugin.json and has its own marketplace entry;
@@ -29,6 +29,7 @@ SCAN = os.path.join(ROOT, "skills", "ai-slop-prose", "scripts", "scan.py")
 COPIES = [
     ("skills/ai-slop-prose/scripts", "plugins/slop-guard/scanner"),
     ("skills/ai-slop-audit/scripts", "plugins/slop-guard/codescan"),
+    ("skills/ai-slop-design/scripts", "plugins/slop-guard/designscan"),
 ]
 # one verdict-learning module for the three scanners (ADR 0018); per-skill installs need their own copy
 LEARN = "skills/ai-slop-prose/scripts/learn.py"

@@ -3,12 +3,14 @@
 
   guard.py session   print rules.md; SessionStart adds stdout to Claude's context
   guard.py post      PostToolUse on Write/Edit/MultiEdit: scan only what was just written
-                     (prose: the new text; Python/JS/TS: the saved file, keeping hits on the new
-                     lines); unresolved S/M hits go to stderr in one line with exit 2 (Claude
+                     (prose: the new text; Python/JS/TS and frontend files: the saved file, keeping
+                     hits on the new lines; frontend files are compared with the project's design
+                     system); unresolved S/M hits go to stderr in one line with exit 2 (Claude
                      reads it), anything else exits 0 with no output
 
-../scanner and ../codescan are copies of skills/ai-slop-prose/scripts and skills/ai-slop-audit/scripts
-kept equal by scripts/release.py, because an installed plugin cannot reach files outside its folder.
+../scanner, ../codescan and ../designscan are copies of skills/ai-slop-prose/scripts,
+skills/ai-slop-audit/scripts and skills/ai-slop-design/scripts kept equal by scripts/release.py,
+because an installed plugin cannot reach files outside its folder.
 """
 import json
 import os
@@ -18,6 +20,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PLUGIN = os.path.dirname(HERE)
 PROSE = (".md", ".mdx", ".markdown", ".txt", ".rst")
 CODE = (".py", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts")
+DESIGN = (".html", ".htm", ".css", ".scss", ".less", ".jsx", ".tsx", ".vue", ".svelte", ".astro")
 AGENT_DOCS = {"skill.md", "agents.md", "claude.md", "gemini.md", "memory.md"}
 SHOWN = 6
 
@@ -89,6 +92,20 @@ def code_items(path, texts):
             if h["line"] in fresh], []
 
 
+def design_items(path, texts):
+    """Design reflexes, bypasses and drift from the project's design system, on the new lines (ADR 0021)."""
+    sys.path.insert(0, os.path.join(PLUGIN, "designscan"))
+    import designscan
+    import learn
+    learn.configure("design")
+    with open(path, encoding="utf-8", errors="replace") as f:
+        source = f.read()
+    result = designscan.scan_many([(source, path)], model=learn.model_for())[0]
+    fresh = new_lines(source, texts)
+    return ['%s "%s"' % (h["rule"], h["match"].strip()) for h in designscan.open_hits(result)
+            if h["line"] in fresh and h["category"] != "duplication"]
+
+
 def post():
     try:
         event = json.load(sys.stdin)
@@ -102,10 +119,14 @@ def post():
     if not isinstance(path, str) or not texts or for_agents(path):
         return 0
     lower = path.lower()
+    design = []
     if lower.endswith(PROSE):
         hits, flags = prose_items(path, texts)
-    elif lower.endswith(CODE) and os.path.isfile(path):
-        hits, flags = code_items(path, texts)
+    elif lower.endswith(CODE + DESIGN) and os.path.isfile(path):
+        hits, flags = code_items(path, texts) if lower.endswith(CODE) else ([], [])
+        if lower.endswith(DESIGN):
+            design = design_items(path, texts)
+            hits = hits + design
     else:
         return 0
     counts = {}
@@ -117,8 +138,9 @@ def post():
     items += flags
     if not items:
         return 0
-    sys.stderr.write("slop-guard %s: %s. Rewrite them; leave a quote or a term as it is.\n"
-                     % (os.path.basename(path), "; ".join(items)))
+    advice = ("Rewrite them with the design system's components and values; change the system itself only on purpose."
+              if design else "Rewrite them; leave a quote or a term as it is.")
+    sys.stderr.write("slop-guard %s: %s. %s\n" % (os.path.basename(path), "; ".join(items), advice))
     return 2
 
 

@@ -93,8 +93,24 @@ _Avoid_: verify, diff, rescan (the rescan is its input)
 A craft run on an existing surface (`craft <surface>`), usually a sweep's or plan's `handoff`: the brief is read from the page, content and behaviour stay unchanged, and the direction is checked against the lane the page sat in.
 _Avoid_: redesign, reskin, makeover
 
+**Design system**:
+A project's tokens and shared components, which give each role one look on every surface. Read from the code (the token file, the shared component folder), never from a document that restates it.
+_Avoid_: UI kit, theme, style guide
+
+**Role**:
+What an element does in the interface (a text field, an action, a container, a status label, media), whatever tag or component renders it.
+_Avoid_: element, component type, widget
+
+**Drift**:
+One role rendered with different values (radius, height, border, focus ring, colour) on different surfaces when nothing chose the difference: a square input on one page, a pill on another.
+_Avoid_: inconsistency, deviation, variance
+
+**Bypass**:
+A raw element styled in place where the design system already has the component for its role (`<input className="…">` next to an `Input`).
+_Avoid_: override, one-off, escape hatch
+
 **Token/component batch**:
-A design plan's batch that replaces copies across surfaces (repeated class strings, duplicate CSS blocks, untokened colours) with one token or component, in three steps: expand adds it, migrate swaps it in a few surfaces at a time, contract removes what the copies left. Planned before every other kind.
+A design plan's batch that replaces copies and drift across surfaces (repeated class strings, duplicate CSS blocks, untokened colours, a role in drift) with one token or component, in three steps: expand adds it, migrate swaps it in a few surfaces at a time, contract removes what the copies left. Planned before every other kind.
 _Avoid_: refactor, design-system ticket
 
 **Surface batch**:

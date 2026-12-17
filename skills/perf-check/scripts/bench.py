@@ -36,8 +36,8 @@
       (a sampling profiler: no call counts); .php Xdebug when php has it loaded, else Blackfire when
       `blackfire` is on PATH (its totals and the URL of the profile page, where it shows the hot
       spots). With no profiler for the script, it is run and timed once by this script's clock and
-      the report says `profiler none` and what it looked for. Exit 0; 2 the script's runtime (node,
-      php) or the profiler asked for is missing; 3 the script failed.
+      the report says `profiler none` and what it looked for. Exit 0; 2 the script, its runtime (node,
+      php, --python) or the profiler asked for is missing; 3 the script failed.
   bench.py tools [--json]
       List the profilers and hyperfine this machine has, with the path of each one, or `not installed`.
 
@@ -374,8 +374,11 @@ def cprofile(a, target):
     fd, out = tempfile.mkstemp(suffix=".prof")
     os.close(fd)
     try:
-        proc = subprocess.run([a.python, "-m", "cProfile", "-o", out, *target], capture_output=True, text=True,
-                              encoding="utf-8", errors="replace")
+        try:
+            proc = subprocess.run([a.python, "-m", "cProfile", "-o", out, *target], capture_output=True, text=True,
+                                  encoding="utf-8", errors="replace")
+        except OSError as e:
+            refuse(f"--python {a.python}: cannot be run ({e.strerror or e}): give the project's Python")
         if proc.returncode:
             return None, failed(proc)
         stats = pstats.Stats(out).stats
@@ -608,6 +611,8 @@ def looked_for(target):
 def cmd_profile(a, target):
     if not target:
         refuse("profile needs the script to run after `--`: profile -- bench.py, or profile -- -m package.module")
+    if target[0] != "-m" and not os.path.isfile(target[0]):
+        refuse(f"{target[0]}: no such file: give the script to profile after `--`, from the current folder")
     name = choose_profiler(a, target)
     if name is None:
         seconds, error = unprofiled(a, target)

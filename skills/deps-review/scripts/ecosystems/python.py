@@ -219,7 +219,7 @@ def requirement(text):
     if re.match(r"(\w+\+)?\w+://|[./~]|[A-Za-z]:[\\/]|git@", text):  # a bare URL or path
         name = egg.group(1) if egg else os.path.basename(text.rstrip("/\\").split("#")[0]).split("-")[0]
         return canonical(name), text, url_reason(text)
-    match = re.match(r"([A-Za-z0-9][A-Za-z0-9._-]*)\s*(\[[^\]]*\])?\s*(.*)$", text)
+    match = re.match(r"([A-Za-z0-9][A-Za-z0-9._-]*)(?=[\s\[(<>=!~@]|$)\s*(\[[^\]]*\])?\s*(.*)$", text)  # a whole PEP 508 name
     if not match:
         return None
     name, rest = canonical(match.group(1)), match.group(3).strip()

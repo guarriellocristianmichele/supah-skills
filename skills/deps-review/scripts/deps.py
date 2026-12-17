@@ -111,6 +111,18 @@ def ask(modules):
     return "\n".join(lines)
 
 
+def manifest_arg(value, root):
+    """--manifest as the run names it, relative to the repository root with forward slashes: an absolute path,
+    or one relative to the current folder that names a file, is turned into that; anything else is read as
+    the run lists it."""
+    if os.path.isabs(value) or os.path.isfile(value):
+        try:
+            return rel(os.path.realpath(os.path.abspath(value)), os.path.realpath(root))
+        except ValueError:  # another drive than the repository's
+            return value
+    return value.replace("\\", "/").removeprefix("./")
+
+
 PLAIN = re.compile(r"[\w@/.:+~^-]{1,200}")  # a path or name as printed
 
 
@@ -241,7 +253,7 @@ def audit(args):
 
     if args.manifest:
         run = load_run(ledger, root, modules) if ledger.verified() else None
-        paths = [m.replace("\\", "/").removeprefix("./") for m in args.manifest]
+        paths = [manifest_arg(m, root) for m in args.manifest]
         known = {row["path"] for row in run["manifests"]} if run and not run["complete"] else set()
         unknown = [m for m in paths if m not in known]
         if unknown:
@@ -382,7 +394,7 @@ def checkpoint(ledger, root, modules, report, status, choice):
     final output, and STATUS.md. An audit stopped after this point resumes at the next pending manifest."""
     with ledger.lock():
         run = load_run(ledger, root, modules)
-        ledger.record([report])  # gives the report's findings their ids
+        ledger.record([report], choice)  # gives the report's findings their ids
         row = next(r for r in run["manifests"] if r["path"] == report["path"])
         row.update(manager=report["manager"], status=status, report=report)
         ledger.write_json("run.json", run)

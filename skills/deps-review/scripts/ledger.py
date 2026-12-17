@@ -41,6 +41,9 @@ def git(root, *args):
     return done.stdout.strip() if done.returncode == 0 else None
 
 
+REACH = {"offline": 0, "package-manager": 1, "allow": 2}  # how much of a finding's sources a network choice reads
+
+
 class Ledger:
     def __init__(self, root):
         self.root = root
@@ -145,10 +148,12 @@ class Ledger:
 
     # -- findings --------------------------------------------------------------------------------------
 
-    def record(self, reports):
+    def record(self, reports, choice="allow"):
         """Merge this run's manifest reports into findings.json. A finding keeps its id and status across
-        runs; one this run no longer sees in an audited manifest becomes fixed; a fixed one seen again is
-        open. Adds id, finding and status to every outdated entry and advisory of the reports."""
+        runs; one this run no longer sees in an audited manifest becomes fixed, unless the run's network
+        choice (REACH) reaches less far than the one of the run that last saw it: offline sees no finding,
+        the package manager alone misses what OSV and the registry add. A fixed one seen again is open.
+        Adds id, finding and status to every outdated entry and advisory of the reports."""
         data = self.read_json("findings.json", {"next": 1, "findings": []})
         by_key = {f["key"]: f for f in data["findings"]}
         seen = set()
@@ -169,12 +174,14 @@ class Ledger:
                     finding_id, status = old["id"], old["status"]
                     old.clear()
                     old.update(item, id=finding_id, key=key, finding=kind, status=status,
-                               manifest=report["path"], ecosystem=report["ecosystem"], manager=report["manager"])
+                               manifest=report["path"], ecosystem=report["ecosystem"], manager=report["manager"],
+                               network=choice)
                     item.update(id=finding_id, finding=kind, status=status)
                     seen.add(key)
         audited = {r["path"] for r in reports if not r.get("failed")}
         for finding in data["findings"]:
-            if finding["manifest"] in audited and finding["key"] not in seen:
+            if finding["manifest"] in audited and finding["key"] not in seen \
+                    and REACH.get(choice, 0) >= REACH.get(finding.get("network"), REACH["allow"]):
                 finding["status"] = "fixed"
         support = data.setdefault("support", {})
         for report in reports:

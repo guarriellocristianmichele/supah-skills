@@ -27,6 +27,12 @@ MANIFESTS = ("pyproject.toml", "requirements.txt", "requirements-dev.txt", "dev-
              "requirements-test.txt", "requirements.in")
 COMMANDS = ("pip list --outdated --format=json", "pip-audit -f json (when installed)")
 HOSTS = ("pypi.org",)
+PURL = "pypi"  # package URL type: frameworks are matched against endoflife.date's pkg:pypi/ identifiers
+
+
+def purl(name):
+    """The package URL of name, normalised as PEP 503 names are."""
+    return "pkg:pypi/" + re.sub(r"[-_.]+", "-", name).lower()
 PYPI = "https://pypi.org/pypi"
 PUBLIC = ("https://pypi.org/simple", "https://pypi.python.org/simple", "https://files.pythonhosted.org",
           "https://pypi.org/pypi")

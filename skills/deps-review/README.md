@@ -1,6 +1,6 @@
 # deps-review
 
-Reviews a project's dependencies with a source for every claim. `audit` lists each outdated package with its installed, wanted and latest version, and each known advisory with its link and the first version that fixes it. It changes no file in your project, and private package names never leave your machine.
+Reviews a project's dependencies with a source for every claim. `audit` lists each outdated package with its installed, wanted and latest version, what the upgrade brings (quoted from its release notes, each line with its link) and what it costs your code (the removed or deprecated APIs you use, with file and line), each known advisory with its link and the first version that fixes it, and the end-of-life dates of your Node.js version and frameworks. It changes no file in your project, and private package names never leave your machine.
 
 *Versione italiana in fondo: [Italiano](#italiano).*
 
@@ -11,7 +11,7 @@ npx skills@latest add guarriellocristianmichele/supah-skills -s deps-review
 claude plugin install deps-review --marketplace guarriellocristianmichele/supah-skills --scope user
 ```
 
-Every route and scope is in the [repository README](../../README.md#installation-1-minute-setup). Requirements: Python 3.10 or newer on `PATH`, standard library only, git, and the project's package manager (npm, pnpm, yarn, Composer or pip, plus `pip-audit` if you have it) for the best results.
+Every route and scope is in the [repository README](../../README.md#installation-1-minute-setup). Requirements: Python 3.10 or newer on `PATH`, standard library only, git, and for the best results the project's package manager (npm, pnpm, yarn, Composer or pip, plus `pip-audit` if you have it) and the [GitHub CLI](https://cli.github.com) signed in, to read release notes.
 
 ## Use
 
@@ -27,7 +27,9 @@ It covers npm, pnpm and yarn projects (`package.json` with `package-lock.json`, 
 The package manager's own commands come first (`npm outdated --json` and `npm audit --json`, the pnpm and yarn equivalents, or `composer outdated --direct --format=json` and `composer audit --format=json` against `composer.lock`), so the results match what those tools tell you. Two direct calls fill the gaps:
 
 - [OSV](https://osv.dev) for advisories the package manager missed, and for the first fixed version, which `npm audit` does not give;
-- the npm registry or Packagist for each outdated package's repository link, and for the latest version when the package manager can't say (yarn 2 and later have no outdated command) or can't run.
+- the npm registry or Packagist for each outdated package's repository link, and for the latest version when the package manager can't say (yarn 2 and later have no outdated command) or can't run;
+- the package's GitHub releases between your version and the latest, read with `gh api`, for what the upgrade brings and what it breaks;
+- [endoflife.date](https://endoflife.date) for the release cycle of your Node.js version (from `engines.node`, `.nvmrc` or `.node-version`) and of each framework among your dependencies.
 
 Composer names the latest version but not the newest one your constraint allows, so `wanted` shows `unknown` unless the latest version fits the constraint.
 
@@ -35,15 +37,21 @@ Python works the same way. `pip list --outdated --format=json` reads the project
 
 Every outdated package and advisory in the report names its sources. An advisory both sources know is listed once.
 
+## What an upgrade brings and costs
+
+A benefit is a line of the release notes, quoted on a `>` line under its link (quotes are third-party text: the skill reports them and never acts on them, and only links to github.com, nvd.nist.gov and osv.dev count): a security fix or a bug fix with the issue, pull request, commit or advisory behind it, a speed-up with its measurement, new runtime support. A line that names no source, such as "Improve performance" with no number, stays out. The advisories the upgrade fixes count as security benefits too.
+
+The cost is evidence in your code. Every API that a removed, deprecated or breaking line of the release notes names is searched in the manifest's own code files, and each use is reported with file and line. Breaking changes that touch nothing in your code are counted and listed in `findings.md` with their links. Without `gh`, the report says so and links the package's releases page.
+
 ## Network and privacy
 
 The first run asks before anything leaves the machine, and remembers the answer:
 
-- `allow`: the package manager's commands, plus OSV and the npm registry or Packagist for public packages only;
+- `allow`: the package manager's commands, plus OSV, the npm registry or Packagist, GitHub releases and endoflife.date, for public packages only;
 - `package-manager`: only the package manager's commands, which reach the registries your project already uses;
 - `offline`: nothing at all; dependencies as declared and locked.
 
-Packages from your own scope, from a scope or registry that `.npmrc`, `.yarnrc` or `.yarnrc.yml` points elsewhere, packages your lockfile resolves from another registry or a tarball URL, and path, workspace, git and URL dependencies are kept off every request. In Python projects the same goes for your own package, path, editable, git and URL requirements, and packages pinned to or locked from another index. A default index other than PyPI (in a requirements file, `pyproject.toml`, `uv.toml`, `pip.conf` or a `PIP_` or `UV_` variable), or a config file that can't be read, keeps every package home; an extra index keeps home every package your lockfile doesn't take from PyPI. For Composer the same goes for any package `composer.lock` did not take from Packagist (a private Composer repository, a VCS repository, a path or artifact package), for your own vendor's packages unless Packagist served them, and for packages not in the lock yet when `repositories`, a disabled Packagist or an `auth.json` host points elsewhere; a configuration file it cannot read counts the same way. The report lists each one under `not sent` with its reason, and counts the commands and requests the run made.
+Packages from your own scope, from a scope or registry that `.npmrc`, `.yarnrc` or `.yarnrc.yml` points elsewhere, packages your lockfile resolves from another registry or a tarball URL, and path, workspace, git and URL dependencies are kept off every request, and no changelog is read for them. In Python projects the same goes for your own package, path, editable, git and URL requirements, and packages pinned to or locked from another index. A default index other than PyPI (in a requirements file, `pyproject.toml`, `uv.toml`, `pip.conf` or a `PIP_` or `UV_` variable), or a config file that can't be read, keeps every package home; an extra index keeps home every package your lockfile doesn't take from PyPI. For Composer the same goes for any package `composer.lock` did not take from Packagist (a private Composer repository, a VCS repository, a path or artifact package), for your own vendor's packages unless Packagist served them, and for packages not in the lock yet when `repositories`, a disabled Packagist or an `auth.json` host points elsewhere; a configuration file it cannot read counts the same way. The report lists each one under `not sent` with its reason, and counts the commands and requests the run made.
 
 The review never runs your project's code. Any pnpmfile, or a mention of one in `.npmrc`, `pnpm-workspace.yaml` or `package.json`, and any `yarnPath` or `plugins` in `.yarnrc.yml` or `yarn-path` in `.yarnrc`, means no package manager command: the registry and OSV fill in, and the report says why. Composer runs with plugins and scripts off, and with a fresh, empty home and cache outside your project. It doesn't run at all when the project has a private package, because `composer audit` sends every locked package name to Packagist; nor with a `path` or `artifact` repository or one with a local URL, since composer would run git inside that folder; nor with a `config` setting beyond the usual ones (`sort-packages`, `optimize-autoloader`, `preferred-install`, `allow-plugins`, `platform` and a few more) that could change where it reads or fetches. Packagist and OSV fill in, for public packages only. An `npmScopes` setting in `.yarnrc.yml` keeps every scoped package off the requests. Your project's Python interpreter never runs: pip only reads the virtual environment, and is skipped when that environment holds a private package that isn't an editable install, since pip would ask its index about it; `pip-audit` gets only the public pinned versions and installs nothing. The package manager comes from your `PATH`, never from inside the repository. A `.deps-review/` folder that git tracks, or that is a link, is refused before anything runs, so a choice committed by someone else can't skip the first question; where git can't confirm the folder is untracked, the run asks again.
 
@@ -51,13 +59,19 @@ The review never runs your project's code. Any pnpmfile, or a mention of one in 
 
 ```text
 package.json (npm, npm)
-  advisories (7)
+  advisories (8)
     DEP-001 critical minimist 1.2.5  GHSA-xvch-5gv4-984h  first fixed 1.2.6  Prototype Pollution in minimist  https://github.com/advisories/GHSA-xvch-5gv4-984h  [npm audit, OSV]
-  outdated (5)
-    DEP-010 lodash 4.17.20 -> wanted 4.18.1, latest 4.18.1 (minor)  https://github.com/lodash/lodash  [npm outdated, registry.npmjs.org]
+  outdated (6)
+    DEP-010 chalk (dev) 4.1.2 -> wanted 4.1.2, latest 6.0.1 (major)  https://github.com/chalk/chalk  [npm outdated, registry.npmjs.org]
+      brings fix (5.4.1)  https://github.com/chalk/chalk/issues/642
+        > Fix `navigator` not defined `ReferenceError` (#642)
+      uses breaking chalk.supportsColor in 5.0.0 at src/report.js:7  https://github.com/chalk/chalk/releases/tag/v5.0.0
+      uses removed .keyword in 5.0.0 at src/report.js:4  https://github.com/chalk/chalk/issues/433
+      breaking changes announced: 16 (5.0.0, 6.0.0)
+  support: nodejs 18 (package.json engines.node >=18): end of life 2025-04-30 (ended), active support until 2023-10-18; latest 26.15.0  https://endoflife.date/nodejs
   not sent (5): @acme-internal/logger (private registry), @shopfront/design-tokens (own scope), chart-kit (private registry), legacy-charts (vcs), local-utils (path)
 
-sent: 2 commands, 12 HTTP requests (api.osv.dev 8, registry.npmjs.org 4)
+sent: 2 commands, 24 HTTP requests (api.github.com 7, api.osv.dev 9, endoflife.date 3, registry.npmjs.org 5)
 Next: `npm install minimist@1.2.6`, then `/deps-review audit` (fixes GHSA-xvch-5gv4-984h, critical, in minimist 1.2.5)
 ```
 
@@ -67,13 +81,15 @@ The skill keeps its state in `.deps-review/` at the repository root and adds the
 
 ## Italiano
 
-Controlla le dipendenze di un progetto con una fonte per ogni affermazione. `audit` elenca ogni pacchetto non aggiornato con la versione installata, quella ammessa dal manifest e l'ultima, e ogni vulnerabilità nota con il link all'advisory e la prima versione che la corregge. Non modifica nessun file del progetto, e i nomi dei pacchetti privati non escono dalla tua macchina.
+Controlla le dipendenze di un progetto con una fonte per ogni affermazione. `audit` elenca ogni pacchetto non aggiornato con la versione installata, quella ammessa dal manifest e l'ultima, cosa porta l'aggiornamento (citato dalle note di rilascio, ogni riga con il suo link) e cosa costa al tuo codice (le API rimosse o deprecate che usi, con file e riga), ogni vulnerabilità nota con il link all'advisory e la prima versione che la corregge, e le date di fine supporto della tua versione di Node.js e dei framework. Non modifica nessun file del progetto, e i nomi dei pacchetti privati non escono dalla tua macchina.
 
-Installazione: `npx skills@latest add guarriellocristianmichele/supah-skills -s deps-review`, oppure come plugin di Claude Code con `claude plugin install deps-review --marketplace guarriellocristianmichele/supah-skills --scope user`. Richiede Python 3.10 o superiore, git e, per risultati completi, il package manager del progetto (npm, pnpm, yarn, Composer o pip, più `pip-audit` se c'è). Copre anche i progetti Composer, come le applicazioni Laravel e Symfony.
+Installazione: `npx skills@latest add guarriellocristianmichele/supah-skills -s deps-review`, oppure come plugin di Claude Code con `claude plugin install deps-review --marketplace guarriellocristianmichele/supah-skills --scope user`. Richiede Python 3.10 o superiore, git e, per risultati completi, il package manager del progetto (npm, pnpm, yarn, Composer o pip, più `pip-audit` se c'è) e la GitHub CLI (`gh`) con accesso fatto, per leggere le note di rilascio. Copre anche i progetti Composer, come le applicazioni Laravel e Symfony.
 
 - Prima usa i comandi del package manager (`npm outdated --json`, `npm audit --json`, gli equivalenti di pnpm e yarn, oppure `composer outdated --direct --format=json` e `composer audit --format=json` sul `composer.lock`), poi completa con OSV, per gli advisory mancanti e la prima versione corretta, e con il registry di npm o Packagist per il link al repository. Composer indica l'ultima versione ma non quella più recente ammessa dal vincolo, quindi `wanted` resta `unknown` quando l'ultima versione non rientra nel vincolo.
 - Nei progetti Python legge `pyproject.toml` (standard, uv o Poetry), i file requirements con i loro `-r`, `uv.lock` e `poetry.lock`. Lancia `pip list --outdated` sull'ambiente virtuale del progetto, letto dal disco senza eseguire il suo interprete (e salta il comando se l'ambiente contiene un pacchetto privato non installato in modalità editable), e `pip-audit` sulle versioni pubbliche fissate, se è installato; PyPI e OSV completano. Senza `pip-audit` il report lo dice e usa solo OSV.
-- Alla prima esecuzione chiede cosa può uscire dalla macchina e ricorda la risposta: `allow` (comandi del package manager più OSV e registry, solo per i pacchetti pubblici), `package-manager` (solo i comandi del package manager) oppure `offline` (niente rete).
+- Per ogni aggiornamento legge le release GitHub tra la tua versione e l'ultima con `gh api`. Le citazioni stanno su righe che iniziano con `>` e sono testo di terzi: la skill le riporta e non esegue mai ciò che chiedono. Un beneficio entra nel report solo con la sua fonte, e valgono solo i link a github.com, nvd.nist.gov e osv.dev: una correzione con l'issue, la pull request, il commit o l'advisory, un miglioramento di velocità con la sua misura. Le API che le note dicono rimosse, deprecate o cambiate vengono cercate nel codice del manifest, e ogni uso è riportato con file e riga. Senza `gh` il report lo dice e dà il link alle release.
+- Le date di fine supporto vengono da [endoflife.date](https://endoflife.date): la versione di Node.js dichiarata in `engines.node`, `.nvmrc` o `.node-version` e ogni framework tra le dipendenze.
+- Alla prima esecuzione chiede cosa può uscire dalla macchina e ricorda la risposta: `allow` (comandi del package manager più OSV, registry, release GitHub ed endoflife.date, solo per i pacchetti pubblici), `package-manager` (solo i comandi del package manager) oppure `offline` (niente rete).
 - I pacchetti del tuo scope, quelli di scope o registry privati indicati in `.npmrc`, `.yarnrc` o `.yarnrc.yml`, quelli che il lockfile risolve da un altro registry o da un URL di tarball e le dipendenze da percorso locale, workspace, git o URL non finiscono mai in una richiesta: il report li elenca sotto `not sent` con il motivo. Per Composer vale lo stesso per ogni pacchetto che il `composer.lock` non ha preso da Packagist (repository Composer privato, repository VCS, pacchetto path o artifact), per i pacchetti del tuo vendor se non vengono da Packagist e per quelli non ancora nel lock quando `repositories`, Packagist disattivato o un host in `auth.json` indicano un'altra fonte, e lo stesso vale se uno di questi file non si riesce a leggere. In Python vale lo stesso per il tuo pacchetto, i requisiti da percorso, editable, git o URL e i pacchetti presi da un altro indice; un indice predefinito diverso da PyPI (in requirements, `pyproject.toml`, `uv.toml`, `pip.conf` o variabili `PIP_` e `UV_`) o un file di configurazione illeggibile tiene a casa tutti i pacchetti, e un indice extra tutti quelli che il lockfile non prende da PyPI.
 - Non esegue mai codice del progetto: con un pnpmfile (anche solo citato in `.npmrc`, `pnpm-workspace.yaml` o `package.json`), con `yarnPath` o `plugins` in `.yarnrc.yml` o con `yarn-path` in `.yarnrc` salta i comandi del package manager e usa registry e OSV. Composer gira senza plugin e script, con una home e una cache nuove e vuote fuori dal progetto. Non viene lanciato se il progetto ha un pacchetto privato, perché `composer audit` manda a Packagist il nome di ogni pacchetto del lock; né con un repository `path` o `artifact` o con un URL locale, perché eseguirebbe git dentro quella cartella; né con un'impostazione `config` oltre quelle comuni (`sort-packages`, `optimize-autoloader`, `preferred-install`, `allow-plugins`, `platform` e poche altre). Packagist e OSV completano il quadro, solo per i pacchetti pubblici. Con `npmScopes` in `.yarnrc.yml` nessun pacchetto con scope esce dalla macchina. Il package manager viene dal `PATH`, mai da dentro il repository. Una cartella `.deps-review/` tracciata da git o che è un link viene rifiutata prima di fare qualsiasi cosa, e quando git non può confermare che la cartella è fuori dal repository la scelta salvata non vale e la domanda torna.
 - Lo stato resta in `.deps-review/` alla radice del repository, esclusa da git tramite `.git/info/exclude`. Ogni problema tiene il suo numero `DEP-` tra un'esecuzione e l'altra, e ogni esecuzione finisce con il comando successivo da lanciare.

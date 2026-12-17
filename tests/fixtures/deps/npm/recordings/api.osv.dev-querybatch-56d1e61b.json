@@ -6,6 +6,41 @@
       "queries": [
         {
           "package": {
+            "name": "@babel/helper-string-parser",
+            "ecosystem": "npm"
+          },
+          "version": "7.29.20"
+        },
+        {
+          "package": {
+            "name": "@babel/helper-validator-identifier",
+            "ecosystem": "npm"
+          },
+          "version": "7.29.20"
+        },
+        {
+          "package": {
+            "name": "@babel/parser",
+            "ecosystem": "npm"
+          },
+          "version": "7.29.20"
+        },
+        {
+          "package": {
+            "name": "@babel/types",
+            "ecosystem": "npm"
+          },
+          "version": "7.29.20"
+        },
+        {
+          "package": {
+            "name": "@vue/compiler-sfc",
+            "ecosystem": "npm"
+          },
+          "version": "2.7.16"
+        },
+        {
+          "package": {
             "name": "ansi-styles",
             "ecosystem": "npm"
           },
@@ -31,6 +66,13 @@
             "ecosystem": "npm"
           },
           "version": "1.1.4"
+        },
+        {
+          "package": {
+            "name": "csstype",
+            "ecosystem": "npm"
+          },
+          "version": "3.2.4"
         },
         {
           "package": {
@@ -62,6 +104,34 @@
         },
         {
           "package": {
+            "name": "nanoid",
+            "ecosystem": "npm"
+          },
+          "version": "3.3.20"
+        },
+        {
+          "package": {
+            "name": "picocolors",
+            "ecosystem": "npm"
+          },
+          "version": "1.1.1"
+        },
+        {
+          "package": {
+            "name": "postcss",
+            "ecosystem": "npm"
+          },
+          "version": "8.5.35"
+        },
+        {
+          "package": {
+            "name": "prettier",
+            "ecosystem": "npm"
+          },
+          "version": "2.8.8"
+        },
+        {
+          "package": {
             "name": "semver",
             "ecosystem": "npm"
           },
@@ -69,10 +139,31 @@
         },
         {
           "package": {
+            "name": "source-map",
+            "ecosystem": "npm"
+          },
+          "version": "0.6.1"
+        },
+        {
+          "package": {
+            "name": "source-map-js",
+            "ecosystem": "npm"
+          },
+          "version": "1.3.0"
+        },
+        {
+          "package": {
             "name": "supports-color",
             "ecosystem": "npm"
           },
           "version": "7.2.0"
+        },
+        {
+          "package": {
+            "name": "vue",
+            "ecosystem": "npm"
+          },
+          "version": "2.7.16"
         },
         {
           "package": {
@@ -88,6 +179,12 @@
     "status": 200,
     "body": {
       "results": [
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
         {},
         {},
         {},
@@ -122,6 +219,10 @@
             }
           ]
         },
+        {},
+        {},
+        {},
+        {},
         {
           "vulns": [
             {
@@ -135,6 +236,16 @@
           ]
         },
         {},
+        {},
+        {},
+        {
+          "vulns": [
+            {
+              "id": "GHSA-5j4c-8p2g-v4jx",
+              "modified": "2026-09-10T03:50:19.194870Z"
+            }
+          ]
+        },
         {}
       ]
     }

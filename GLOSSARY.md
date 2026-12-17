@@ -158,7 +158,7 @@ _Avoid_: validation, calibration (calibration means the scanners' corpora here)
 ### Dependencies
 
 **Network choice**:
-What deps-review may send, asked once before the first call and kept in its ledger: `allow` (package manager commands, plus OSV and the public registry), `package-manager` (the commands only) or `offline` (nothing).
+What deps-review may send, asked once before the first call and kept in its ledger: `allow` (package manager commands, plus OSV, the public registry, GitHub releases through `gh api` and endoflife.date), `package-manager` (the commands only) or `offline` (nothing).
 _Avoid_: consent, opt-in, online mode
 
 **Private package**:
@@ -166,8 +166,12 @@ A dependency whose name must not leave the machine: the project's own scope, a s
 _Avoid_: internal package, secret
 
 **Recording**:
-One saved call (a package manager command or an HTTP request) and its answer, replayed in place of the real call when `DEPS_REVIEW_REPLAY` names its folder.
+One saved call (a package manager command, a `gh api` call or an HTTP request) and its answer, replayed in place of the real call when `DEPS_REVIEW_REPLAY` names its folder. With `DEPS_REVIEW_RECORD` naming the same folder, only the calls missing a recording run for real and are saved.
 _Avoid_: mock, stub, cassette
+
+**Upgrade impact**:
+What one upgrade brings and costs, attached to its outdated finding: benefits quoted from the release notes or advisories with their link, the breaking changes the releases announce, and the evidence, each changed API found in the code with file and line.
+_Avoid_: changelog summary, risk score
 
 ### Orchestration
 

@@ -1,0 +1,129 @@
+{
+  "request": {
+    "command": [
+      "gh",
+      "api",
+      "repos/kjd/idna/releases?per_page=30&page=1",
+      "--jq",
+      "[.[] | {tag_name, html_url, body, prerelease, draft}]"
+    ],
+    "cwd": "."
+  },
+  "response": {
+    "exit": 0,
+    "stdout": [
+      {
+        "body": "- Apply the Bidi Rule to every label of a domain name with a\n  right-to-left label.\n- Classify A-labels with a leading Punycode delimiter consistently\n  on Python 3.16.\n- Improved error handling for certain malformed inputs.\n\n",
+        "draft": false,
+        "html_url": "https://github.com/kjd/idna/releases/tag/v3.22",
+        "prerelease": false,
+        "tag_name": "v3.22"
+      },
+      {
+        "body": "- Raise the minimum supported Python version to 3.10\n- Improve codec handling of overlong input\n- Faster validation of plain ASCII letter-digit-hyphen labels.\n- Clearer error messages when encode() or decode() is given an\n  input that is not a string or bytes.\n- Various documentation and tooling fixes.\n\nThanks to Jon Bailey, zydo, and tony1233200 for contributions to this\nrelease.\n\n",
+        "draft": false,
+        "html_url": "https://github.com/kjd/idna/releases/tag/v3.21",
+        "prerelease": false,
+        "tag_name": "v3.21"
+      },
+      {
+        "body": "- Update to Unicode 18.0.0.\r\n- Better enforcement of the domain length limit in the incremental\r\n  codec.\r\n- Add support for Python 3.15.\r\n",
+        "draft": false,
+        "html_url": "https://github.com/kjd/idna/releases/tag/v3.20",
+        "prerelease": false,
+        "tag_name": "v3.20"
+      },
+      {
+        "body": "- Restore the `std3_rules` option, which had no effect since changes\n  to UTS #46 processing in Unicode 16. Note that `uts46_remap()`\n  defaults to enabling STD3 rules, so direct callers will see input\n  containing non-LDH ASCII characters rejected again.\n- Performance improvements to UTS #46 mapping, particularly for\n  ASCII-only domains.\n- Test on free-threaded CPython with the GIL disabled and document\n  thread safety.\n- Expose the Unicode version of the generated tables as\n  `idna.unicode_version`, and show it in `idna --version`.\n- Add `code`, `text`, `codepoint` and `position` attributes to\n  `IDNAError` so that the failed rule and the offending character can\n  be identified without parsing the exception message.\n- The deprecated `transitional` argument to `encode()` and\n  `uts46_remap()` is now completely ignored, and gives a deprecation warning\n  for the latter.\n- Reject A-labels that are not the canonical Punycode encoding of\n  their U-label.\n- Fix CONTEXTJ violations raising `IDNAError` instead of\n  `InvalidCodepointContext`.\n- Consistently raise `IDNAError` for empty labels and non-ASCII bytes\n  passed to label helper functions and the incremental codec.\n- Add property-based tests, extended fuzzing targets, coverage\n  measurement, and CI checks that the data tables match the generator\n  output.\n- Various code quality and tooling improvements.\n\nThanks to stefan6419846, LouieLuNZ, and Salvatore Corvaglia for\ncontributions to this release.\n\n",
+        "draft": false,
+        "html_url": "https://github.com/kjd/idna/releases/tag/v3.19",
+        "prerelease": false,
+        "tag_name": "v3.19"
+      },
+      {
+        "body": null,
+        "draft": false,
+        "html_url": "https://github.com/kjd/idna/releases/tag/v3.18",
+        "prerelease": false,
+        "tag_name": "v3.18"
+      },
+      {
+        "body": null,
+        "draft": false,
+        "html_url": "https://github.com/kjd/idna/releases/tag/v3.17",
+        "prerelease": false,
+        "tag_name": "v3.17"
+      },
+      {
+        "body": null,
+        "draft": false,
+        "html_url": "https://github.com/kjd/idna/releases/tag/v3.16",
+        "prerelease": false,
+        "tag_name": "v3.16"
+      },
+      {
+        "body": null,
+        "draft": false,
+        "html_url": "https://github.com/kjd/idna/releases/tag/v3.15",
+        "prerelease": false,
+        "tag_name": "v3.15"
+      },
+      {
+        "body": null,
+        "draft": false,
+        "html_url": "https://github.com/kjd/idna/releases/tag/v3.14",
+        "prerelease": false,
+        "tag_name": "v3.14"
+      },
+      {
+        "body": null,
+        "draft": false,
+        "html_url": "https://github.com/kjd/idna/releases/tag/v3.13",
+        "prerelease": false,
+        "tag_name": "v3.13"
+      },
+      {
+        "body": null,
+        "draft": false,
+        "html_url": "https://github.com/kjd/idna/releases/tag/v3.12",
+        "prerelease": false,
+        "tag_name": "v3.12"
+      },
+      {
+        "body": null,
+        "draft": false,
+        "html_url": "https://github.com/kjd/idna/releases/tag/v3.11",
+        "prerelease": false,
+        "tag_name": "v3.11"
+      },
+      {
+        "body": null,
+        "draft": false,
+        "html_url": "https://github.com/kjd/idna/releases/tag/v3.10",
+        "prerelease": false,
+        "tag_name": "v3.10"
+      },
+      {
+        "body": null,
+        "draft": false,
+        "html_url": "https://github.com/kjd/idna/releases/tag/v3.9",
+        "prerelease": false,
+        "tag_name": "v3.9"
+      },
+      {
+        "body": "## What's Changed\r\n\r\n- Fix regression where IDNAError exception was not being produced for certain inputs.\r\n- Add support for Python 3.13, drop support for Python 3.5 as it is no longer testable.\r\n- Documentation improvements\r\n- Updates to package testing using Github actions\r\n\r\nThanks to Hugo van Kemenade for contributions to this release.\r\n\r\n**Full Changelog**: https://github.com/kjd/idna/compare/v3.7...v3.8",
+        "draft": false,
+        "html_url": "https://github.com/kjd/idna/releases/tag/v3.8",
+        "prerelease": false,
+        "tag_name": "v3.8"
+      },
+      {
+        "body": "## What's Changed\r\n\r\n- Fix issue where specially crafted inputs to encode() could take exceptionally long amount of time to process. [CVE-2024-3651]\r\n\r\nThanks to Guido Vranken for reporting the issue.\r\n\r\n**Full Changelog**: https://github.com/kjd/idna/compare/v3.6...v3.7",
+        "draft": false,
+        "html_url": "https://github.com/kjd/idna/releases/tag/v3.7",
+        "prerelease": false,
+        "tag_name": "v3.7"
+      }
+    ]
+  }
+}

@@ -15,7 +15,15 @@ A module defines:
                 not_sent       [{name, reason}] packages kept off every request, and why
                 notes          [str] anything partial: a missing tool, a failed command, an unreachable host
               Every outdated entry and advisory names its sources, so a claim without one never appears.
+              Fill each outdated entry's `repository` (the registry's link): impact.py reads the changelog
+              from it when it is on GitHub.
   upgrade_command(manager, name, version) -> str, the command that moves one package to version
+Optional, for end-of-life dates (impact.py):
+  PURL        the package URL type ("npm", "composer", "pypi"): a dependency whose pkg:<PURL>/<name> is
+              an endoflife.date identifier is reported as a framework, with its release cycle's dates
+  purl(name) -> str, the package URL of name when the default quote(name) is not the right spelling
+  runtimes(manifest, root) -> [{product, version, declared_in}], the runtime the project declares
+              (product is the endoflife.date name: nodejs, php, python; declared_in a path and key)
 """
 import importlib
 import pkgutil
@@ -28,4 +36,5 @@ def load():
 
 def report(manager):
     """An empty report for a module to fill."""
-    return {"manager": manager, "dependencies": [], "outdated": [], "advisories": [], "not_sent": [], "notes": []}
+    return {"manager": manager, "dependencies": [], "outdated": [], "advisories": [], "not_sent": [], "notes": [],
+            "support": []}

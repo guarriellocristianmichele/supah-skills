@@ -87,7 +87,7 @@
       "name": "deps-review",
       "source": "./skills/deps-review",
       "version": "0.16.1",
-      "description": "Review a project's dependencies with sources: outdated packages and known advisories with their first fixed version, with private packages kept off every request.",
+      "description": "Review a project's dependencies with sources: outdated packages with what each upgrade brings and the APIs it breaks in your code, known advisories with their first fixed version, and end-of-life dates, with private packages kept off every request.",
       "category": "development",
       "keywords": [
         "dependencies",

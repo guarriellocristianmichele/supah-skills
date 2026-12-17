@@ -1,6 +1,6 @@
 {
   "name": "supah-skills",
-  "version": "0.16.1",
+  "version": "1.0.0",
   "description": "Evidence-backed cleanup of AI slop in code, prose, docs and design, a synthetic buyer panel for ideas, mutation checks for tests, a sourced review of dependency upgrades, measured speedups that must beat the noise, a RAM-aware orchestrator for parallel agents, and an audit of what every session loads.",
   "author": {
     "name": "Cristian Michele Guarriello",

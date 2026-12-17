@@ -4,6 +4,8 @@
   deps.py audit [path] [--network allow|package-manager|offline] [--json] [--list | --manifest PATH ...]
   deps.py plan [--json]
   deps.py publish [B<n> ...] [--route github|local] [--approve] [--record B<n>=<ref> ...] [--json]
+  deps.py upgrade --baseline --test CMD [--install CMD] [--json]
+  deps.py upgrade B<n> [--worker] [--json] | B<n> B<m> ... | all | #<map> | --record B<n>=done|failed ...
   deps.py prs [--network allow] [--json]
 
 audit finds every manifest under path (default: the repository root), runs the package manager's own
@@ -32,10 +34,14 @@ off every request. Every run ends with a `Next:` line.
 
 plan orders the ledger's open findings into batches (batches.py) and publish turns them into issues
 (tracker.py); both read and write only the ledger, and publish reaches the tracker only with --approve.
+upgrade (upgrade.py) is the one mode that changes the project: it applies a batch with the package manager
+and keeps it only when the project's tests are no worse after it than before.
 
 Exit codes: 0 done (findings or not), 2 bad arguments, 3 a call with no recording (DEPS_REVIEW_REPLAY),
 4 network choice needed, 5 a request refused because it carried a private name, 6 a ledger that git
-tracks or that is a link, refused before anything runs.
+tracks or that is a link, refused before anything runs, 7 an upgrade made the tests worse (its files
+restored), 8 an upgrade refused before any command ran (a dirty tree, a blocker not done, no baseline, a
+name outside its ecosystem's grammar).
 
 Testing: DEPS_REVIEW_REPLAY=<folder> answers every command and HTTP call from recordings, and
 DEPS_REVIEW_RECORD=<folder> saves real ones there (format in transport.py)."""
@@ -52,6 +58,7 @@ import ecosystems
 import impact
 import osv
 import tracker
+import upgrade
 from ledger import FOLDER, Ledger, git, render_findings
 from transport import CHOICES, PrivacyError, ReplayMiss, Transport
 
@@ -491,11 +498,26 @@ def main(argv=None):
     p.add_argument("--approve", action="store_true", help="publish the drafts the user approved")
     p.add_argument("--record", nargs="+", metavar="B<n>=<ref>", help="record issues opened by hand on another tracker")
     p.add_argument("--json", action="store_true", help="print the result as JSON")
+    p = sub.add_parser("upgrade", help="apply one batch with the tests run before and after, or list several as a job")
+    p.add_argument("batches", nargs="*", metavar="B<n>", help="one batch to apply; several, `all` or the map's issue "
+                   "list the job for orchestrate")
+    p.add_argument("--baseline", action="store_true", help="run the tests at HEAD and record the baseline")
+    p.add_argument("--test", metavar="CMD", help="the project's test command (with --baseline)")
+    p.add_argument("--install", metavar="CMD", help="the command that installs the dependencies from the lockfile "
+                   "(with --baseline): run after each batch and after a restore, and by a fresh worktree")
+    p.add_argument("--worker", action="store_true", help="in a linked worktree: read the main checkout's ledger, "
+                   "write nothing there")
+    p.add_argument("--record", nargs="+", metavar="B<n>=done|failed", help="record a job's results in the ledger")
+    p.add_argument("--json", action="store_true", help="print the result as JSON")
     p = sub.add_parser("prs", help="judge the open Dependabot and Renovate pull requests; merges and comments on none")
     p.add_argument("--network", choices=CHOICES, help="record the network choice and use it (prs needs allow)")
     p.add_argument("--json", action="store_true", help="print the verdicts as JSON")
     args = parser.parse_args(argv)
     try:
+        if args.mode == "upgrade":
+            args.safe_manifest, args.modules = safe_manifest, {m.NAME: m for m in ecosystems.load()}
+            return upgrade.main(args, lambda ledger, plan, step: status(
+                ledger, "upgrade", ledger.read_json("findings.json", None), step, tracker.status_lines(plan)))
         if args.mode == "plan":
             return plan(args)
         if args.mode == "publish":

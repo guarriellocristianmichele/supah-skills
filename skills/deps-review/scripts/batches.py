@@ -21,7 +21,7 @@ plan.json: {"next": <n>, "head", "date", "map": <issue ref or null>, "batches": 
 A batch: id B<n> (never reused), kind, update, title, manifest, ecosystem, manager, audited (sha), severity,
 upgrades [{package, from, to, update, findings}], findings, commands [{package, cwd, command}] (only those
 safe_commands passes, here and whenever plan.json is read back), depends_on, status
-(planned, done), issue (null, `#<n>` or the local file's path), issue_created (true only when deps-review
+(planned, done, failed: set by upgrade.py), issue (null, `#<n>` or the local file's path), issue_created (true only when deps-review
 opened that issue itself, the one case where its state may settle findings). A re-plan keeps every batch with an issue
 as it is, minus the findings no longer open or planned; an unpublished batch whose upgrades are unchanged
 keeps its id."""
@@ -300,9 +300,11 @@ def save(ledger, plan):
 
 def render(plan):
     planned = [b for b in plan["batches"] if b["status"] == "planned"]
+    failed = sum(b["status"] == "failed" for b in plan["batches"])
     lines = ["# deps-review plan @%s" % plan["head"], "",
-             "Batches: %d planned, %d done, %d published; %d finding%s left out" % (
-                 len(planned), len(plan["batches"]) - len(planned), sum(bool(b["issue"]) for b in plan["batches"]),
+             "Batches: %d planned, %d done, %s%d published; %d finding%s left out" % (
+                 len(planned), sum(b["status"] == "done" for b in plan["batches"]),
+                 "%d failed, " % failed if failed else "", sum(bool(b["issue"]) for b in plan["batches"]),
                  len(plan["left_out"]), "" if len(plan["left_out"]) == 1 else "s"),
              "Map: %s" % (plan.get("map") or "none"),
              "Next: B%d" % plan["next"], ""]

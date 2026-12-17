@@ -49,7 +49,7 @@ With no arguments it asks which of four groups your situation is in (code, docs 
 | slop kept out of every session | install the `slop-guard` plugin |
 | writing something new | nothing: ai-slop-prose drafts to its rules |
 | docs that may have drifted from the code | `/doc-truth` |
-| outdated dependencies, or which ones have a known vulnerability | `/deps-review audit` |
+| outdated dependencies, or which ones have a known vulnerability | `/deps-review audit` → `/clear` → `plan` → `/clear` → `upgrade B1` |
 | tests you don't trust | `/mutation-check <file> <test command>` |
 | code or a command that is too slow | `/perf-check <function or command> [test command]`: a benchmark, a profile, and only the changes that beat the noise |
 | fine text flagged as slop | keep with reason `fp`, `scan.py verdict`, now and then `scan.py audit` |

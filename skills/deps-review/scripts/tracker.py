@@ -263,9 +263,8 @@ def route_for(ledger, name):
 
 def work_step(batch):
     """The Next line for the first batch to apply."""
-    commands = " and ".join("`%s`%s" % (c["command"], "" if c["cwd"] == "." else " in " + c["cwd"]) for c in batch["commands"])
-    return "`/clear`, then apply %s%s: %s, run the project's tests, then `/deps-review audit`" % (
-        batch["id"], " (%s)" % batch["issue"] if batch["issue"] else "", commands or "upgrade the packages in plan.md")
+    return "`/clear`, then `/deps-review upgrade %s` (%sapplies it with the tests run before and after; " \
+        "`upgrade all` works every planned batch)" % (batch["id"], "%s; " % batch["issue"] if batch["issue"] else "")
 
 
 def status_lines(plan):

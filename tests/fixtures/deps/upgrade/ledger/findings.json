@@ -1,0 +1,66 @@
+{
+  "next": 4,
+  "findings": [
+    {
+      "key": "package.json|advisory|lodash|GHSA-35jh-r3h4-6jhm",
+      "finding": "advisory",
+      "status": "open",
+      "manifest": "package.json",
+      "ecosystem": "npm",
+      "manager": "npm",
+      "package": "lodash",
+      "installed": "4.17.20",
+      "first_fixed": "4.17.21",
+      "severity": "high",
+      "advisory": "GHSA-35jh-r3h4-6jhm",
+      "aliases": [
+        "CVE-2021-23337"
+      ],
+      "title": "Command Injection in lodash",
+      "url": "https://github.com/advisories/GHSA-35jh-r3h4-6jhm",
+      "sources": [
+        "npm audit"
+      ],
+      "id": "DEP-001"
+    },
+    {
+      "key": "package.json|outdated|lodash",
+      "finding": "outdated",
+      "status": "open",
+      "manifest": "package.json",
+      "ecosystem": "npm",
+      "manager": "npm",
+      "name": "lodash",
+      "dev": false,
+      "installed": "4.17.20",
+      "wanted": "4.17.21",
+      "latest": "5.0.0",
+      "update": "major",
+      "repository": null,
+      "sources": [
+        "npm outdated"
+      ],
+      "id": "DEP-002"
+    },
+    {
+      "key": "package.json|outdated|chalk",
+      "finding": "outdated",
+      "status": "open",
+      "manifest": "package.json",
+      "ecosystem": "npm",
+      "manager": "npm",
+      "name": "chalk",
+      "dev": false,
+      "installed": "4.1.0",
+      "wanted": "4.1.2",
+      "latest": "4.1.2",
+      "update": "patch",
+      "repository": null,
+      "sources": [
+        "npm outdated"
+      ],
+      "id": "DEP-003"
+    }
+  ],
+  "support": {}
+}

@@ -147,6 +147,87 @@ class PHP(unittest.TestCase):
             self.assertIn("php", langs[rule], rule)
 
 
+def found(name, rule, env=None):
+    """The lines where rule hit in a fixture, and the reader of the file."""
+    r, _ = scan(os.path.join(FIX, name), env=env)
+    return [h["line"] for h in r["hits"] if h["rule"] == rule], r["reader"]
+
+
+def other_rules(name, rule, env=None):
+    r, _ = scan(os.path.join(FIX, name), env=env)
+    return {h["rule"] for h in r["hits"]} - {rule}
+
+
+class AsyncWithoutAwait(unittest.TestCase):
+    """An async function that never awaits: Python through ast, JavaScript and TypeScript by line patterns."""
+
+    def test_python(self):
+        self.assertEqual(found("async-without-await.slop.py", "async-without-await")[0], [4, 13, 17])
+        self.assertEqual(found("async-without-await.clean.py", "async-without-await")[0], [])
+
+    def test_typescript(self):
+        self.assertEqual(found("async-without-await.slop.ts", "async-without-await")[0], [3, 7, 14, 19])
+        self.assertEqual(found("async-without-await.clean.ts", "async-without-await")[0], [])
+
+    def test_fixtures_hit_no_other_rule(self):
+        for name in ("async-without-await.slop.py", "async-without-await.clean.py",
+                     "async-without-await.slop.ts", "async-without-await.clean.ts"):
+            with self.subTest(name=name):
+                self.assertEqual(other_rules(name, "async-without-await"), set())
+
+
+class UnusedParameter(unittest.TestCase):
+    """Overrides, interface methods, callbacks and stubs are left out; JavaScript and PHP report only the
+    unused parameters after the last used one, since a callback's earlier parameters are positional."""
+
+    def test_python(self):
+        self.assertEqual(found("unused-parameter.slop.py", "unused-parameter")[0], [1, 5, 10, 14])
+        self.assertEqual(found("unused-parameter.clean.py", "unused-parameter")[0], [])
+
+    def test_javascript(self):
+        self.assertEqual(found("unused-parameter.slop.js", "unused-parameter")[0], [1, 5])
+        self.assertEqual(found("unused-parameter.clean.js", "unused-parameter")[0], [])
+
+    def test_the_match_names_the_unused_parameters(self):
+        r, _ = scan(os.path.join(FIX, "unused-parameter.slop.py"))
+        self.assertEqual(r["hits"][0]["match"], "render: unused strict")
+
+    def test_php_needs_the_tokenizer(self):
+        self.assertEqual(found("unused-parameter.slop.php", "unused-parameter", NO_PHP), ([], "line-patterns"))
+        if not PHP_EXE:
+            self.skipTest("php not on PATH")
+        self.assertEqual(found("unused-parameter.slop.php", "unused-parameter"), ([3, 10], "tokenizer"))
+        self.assertEqual(found("unused-parameter.clean.php", "unused-parameter"), ([], "tokenizer"))
+
+    def test_fixtures_hit_no_other_rule(self):
+        for name in ("unused-parameter.slop.py", "unused-parameter.clean.py", "unused-parameter.slop.js",
+                     "unused-parameter.clean.js", "unused-parameter.slop.php", "unused-parameter.clean.php"):
+            with self.subTest(name=name):
+                self.assertEqual(other_rules(name, "unused-parameter"), set())
+
+    def test_designed_tier_only_asks_for_review(self):
+        r, code = scan(os.path.join(FIX, "unused-parameter.slop.py"))
+        self.assertEqual(({h["tier"] for h in r["hits"]}, code), ({"W"}, 0))
+
+
+class BoolReturnInJavaScript(unittest.TestCase):
+    def test_if_else_returning_true_and_false(self):
+        self.assertEqual(found("bool-return.slop.js", "bool-return")[0], [2, 10, 14])
+        self.assertEqual(found("bool-return.clean.js", "bool-return")[0], [])
+
+    def test_fixtures_hit_no_other_rule(self):
+        for name in ("bool-return.slop.js", "bool-return.clean.js"):
+            with self.subTest(name=name):
+                self.assertEqual(other_rules(name, "bool-return"), set())
+
+    def test_rules_lists_js_for_the_new_rules(self):
+        out = run("rules")
+        langs = {line.split("|")[1].strip(): line.split("|")[4].split() for line in out.stdout.splitlines()[2:]}
+        self.assertEqual(langs["bool-return"], ["py", "js"])
+        self.assertEqual(langs["async-without-await"], ["py", "js"])
+        self.assertEqual(langs["unused-parameter"], ["py", "js", "php"])
+
+
 class Directories(unittest.TestCase):
     def test_a_directory_is_scanned_file_by_file(self):
         out = run("--json", FIX)

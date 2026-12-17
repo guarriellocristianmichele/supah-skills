@@ -21,6 +21,8 @@ Files the scanner could not parse are left out (224).
 | py | annotated-isinstance | M | 0 (0.0%) | 0 (0.0%) | 2 (0.2%) | 9.4 | 3/4 | W |
 | py | forwarding-wrapper | M | 7 (0.8%) | 0 (0.0%) | 20 (1.8%) | 0.6 | 3/8 | W |
 | py | bool-return | W | 2 (0.2%) | 0 (0.0%) | 3 (0.3%) | 1.9 | 5/5 | W |
+| py | async-without-await | M | 7 (0.8%) | 0 (0.0%) | 18 (1.6%) | 0.6 | 2/10 | W |
+| py | unused-parameter | W | 51 (5.8%) | 6 (6.5%) | 107 (9.6%) | 1.2 | 1/12 | W |
 | js | placeholder | S | 0 (0.0%) | 0 (0.0%) | 5 (0.4%) | 9.4 | 5/5 | W |
 | js | changelog-comment | M | 0 (0.0%) | 0 (0.0%) | 0 (0.0%) | 9.4 | none judged | W |
 | js | step-comment | M | 0 (0.0%) | 1 (0.9%) | 1 (0.1%) | 28.3 | 3/6 | W |
@@ -29,8 +31,12 @@ Files the scanner could not parse are left out (224).
 | js | catch-rethrow | M | 1 (0.1%) | 0 (0.0%) | 0 (0.0%) | 3.1 | 4/4 | W |
 | js | swallowed-exception | M | 3 (0.3%) | 0 (0.0%) | 2 (0.2%) | 1.4 | 1/5 | W |
 | js | forwarding-wrapper | M | 4 (0.4%) | 2 (1.9%) | 10 (0.8%) | 5.2 | 5/8 | W |
+| js | bool-return | W | 1 (0.1%) | 0 (0.0%) | 0 (0.0%) | 3.1 | none judged | W |
+| js | async-without-await | M | 5 (0.5%) | 0 (0.0%) | 27 (2.2%) | 0.9 | 6/10 | W |
+| js | unused-parameter | W | 17 (1.7%) | 0 (0.0%) | 11 (0.9%) | 0.3 | 6/12 | W |
 | php | placeholder | S | 3 (0.3%) | n/a | 2 (0.2%) | n/a | 8/8 | S |
 | php | changelog-comment | M | 0 (0.0%) | n/a | 0 (0.0%) | n/a | none judged | W |
 | php | step-comment | M | 0 (0.0%) | n/a | 6 (0.6%) | n/a | 8/8 | S |
 | php | restating-comment | M | 32 (3.2%) | n/a | 89 (8.9%) | n/a | 6/8 | M |
 | php | emoji-output | M | 0 (0.0%) | n/a | 0 (0.0%) | n/a | none judged | W |
+| php | unused-parameter | W | 10 (1.0%) | n/a | 26 (2.6%) | n/a | 3/12 | W |

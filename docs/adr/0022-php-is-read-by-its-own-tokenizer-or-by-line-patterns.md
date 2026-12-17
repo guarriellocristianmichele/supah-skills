@@ -12,7 +12,7 @@ The comment and residue rules (`placeholder`, `changelog-comment`, `step-comment
 - ADR 0002 holds: the scanner stays standard-library Python. PHP is an optional helper, called when present, like `git` in designscan and doc-truth; nothing is installed, and a machine without PHP still gets a scan.
 - `php` is found on PATH's absolute entries only, never in the current folder, so a `php.exe` planted in a scanned repository never runs (as for `git`). It runs with `display_errors=0`, Xdebug off and a marker line before its output, so warnings and extensions cannot corrupt the JSON. A file whose tokens do not add up to its source falls back to line patterns.
 - One call per scan, not per file: the audit and the calibration scan hundreds of files, and starting PHP per file costs more than reading them. `scan_many` is the batch entry point; `scan_text` tokenizes a single file (slop-guard, one save).
-- Until PHP has a calibration stratum, a PHP rule takes the lowest tier its judged precision earned in the other languages (ADR 0010 judges precision per rule, and these rules read comment text the same way in every language), and the designed tier when no language has one.
+- PHP has its own calibration stratum: 1,000 CodeMirage human files against 1,000 files from its ten 2025 models (`variant='Normal'`, 100 per model). Its tiers come from PHP hits judged by reading them, as ADR 0010 requires for every language; a frontier stratum written by Claude is optional for PHP and was not generated.
 
 ## Considered options
 

@@ -4,12 +4,14 @@
   deps.py audit [path] [--network allow|package-manager|offline] [--json] [--list | --manifest PATH ...]
   deps.py plan [--json]
   deps.py publish [B<n> ...] [--route github|local] [--approve] [--record B<n>=<ref> ...] [--json]
+  deps.py prs [--network allow] [--json]
 
 audit finds every manifest under path (default: the repository root), runs the package manager's own
 outdated and audit commands, fills the gaps from OSV and the public registry, reads each upgrade's
 GitHub releases (gh api) for what it brings and what it breaks, searches the code for the APIs it
 removes or deprecates, adds end-of-life dates from endoflife.date, and writes the ledger in
-.deps-review/ at the repository root. It changes no tracked file.
+.deps-review/ at the repository root. It changes no tracked file. prs judges the open Dependabot and
+Renovate pull requests with the same evidence (prs.py).
 
 An audit is a run over the manifests under path (test fixture folders left out and named), each audited
 in its own folder and written into the ledger as soon as it finishes. A run left unfinished (an
@@ -477,6 +479,9 @@ def main(argv=None):
     p.add_argument("--approve", action="store_true", help="publish the drafts the user approved")
     p.add_argument("--record", nargs="+", metavar="B<n>=<ref>", help="record issues opened by hand on another tracker")
     p.add_argument("--json", action="store_true", help="print the result as JSON")
+    p = sub.add_parser("prs", help="judge the open Dependabot and Renovate pull requests; merges and comments on none")
+    p.add_argument("--network", choices=CHOICES, help="record the network choice and use it (prs needs allow)")
+    p.add_argument("--json", action="store_true", help="print the verdicts as JSON")
     args = parser.parse_args(argv)
     try:
         if args.mode == "plan":
@@ -484,6 +489,9 @@ def main(argv=None):
         if args.mode == "publish":
             ledger = open_ledger("publish")
             return (6 if ledger is None else 0) if not ledger else tracker.publish(ledger, args, status)
+        if args.mode == "prs":
+            import prs  # imports this module back for discover, ask and impact_lines
+            return prs.review(args)
         return audit(args)
     except ReplayMiss as e:
         print("deps.py: %s" % e, file=sys.stderr)

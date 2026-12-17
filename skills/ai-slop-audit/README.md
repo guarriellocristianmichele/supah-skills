@@ -11,6 +11,7 @@ A Claude Code skill that finds and removes needless complexity across a whole co
 - [A typical run](#a-typical-run)
 - [The ledger](#the-ledger)
 - [Findings](#findings)
+- [Weekly runs](#weekly-runs)
 - [Standalone or with the mattpocock skills](#standalone-or-with-the-mattpocock-skills)
 - [Guardrails](#guardrails)
 - [For agents](#for-agents)
@@ -43,6 +44,7 @@ The skill is user-invoked (`disable-model-invocation: true`): it runs only when 
 |---|---|---|---|
 | `/ai-slop-audit audit` | the whole repo | ledger only | every module is `scanned@<sha>` or `skipped:<reason>`; the report starts `COMPLETE: N/N` or `PARTIAL: k/N` |
 | `/ai-slop-audit audit <path>` | modules under `<path>` | ledger only | the same, for that path; the report starts `SCOPED: <path>` |
+| `/ai-slop-audit scheduled` | the code changed since the last run, and the issues earlier runs left | ledger, one report issue | the report issue names HEAD and lists what is new or gone; with no code change, nothing is written |
 | `/ai-slop-audit plan` | open findings | ledger only | every high or medium finding is in a batch or rejected with a reason; every batch has a protecting check |
 | `/ai-slop-audit publish [B1 B4…]` | planned batches | issue tracker, ledger | each batch has exactly one issue, with its blocking edges |
 | `/ai-slop-audit fix <IDs>` | the named findings | code, ledger | checks are no worse than baseline, removed symbols have zero references, the diff is shown |
@@ -129,6 +131,14 @@ Tiers come from reading sampled hits, not from how AI-typical a pattern is (ADR 
 
 The scanner also learns on your machine ([ADR 0018](../../docs/adr/0018-every-scanner-learns-its-tiers-from-the-users-verdicts.md)). After the falsification step, the audit records each judged hit with `codescan.py verdict --judged`: `tell` when it became a finding, `fp` when it was disproved. After 30 verdicts on a rule, its tier follows the precision measured on your code, and each audit prints how far every rule is. `codescan.py learn` lists the rules, `audit` asks you to confirm a sample, `export` writes the counts with no code in them, and `--no-learn` gives the shipped tiers.
 
+## Weekly runs
+
+`/ai-slop-audit scheduled` is the audit for a timer. A cloud scheduled task starts from a fresh clone that has no `.slop-audit/`, so this mode reads its state from the tracker instead: the batch issues `publish` wrote, the map issue, and one **report issue** that the run keeps, found by a hidden marker. The report's body holds the last audited commit and the open findings outside the batches; the run rebuilds the ledger from them, scans only the modules changed since that commit, and adds one comment with the findings that are new and the ones that are gone. With no code change since the last run it writes nothing, so a quiet report means nothing changed. It never changes code, opens a pull request or creates a batch issue: you turn the report into batches with `plan` and `publish`, and `plan` in a fresh clone rebuilds the ledger from the tracker the same way. Questions it would ask go into the report with their options.
+
+To run it every week in the cloud, create a scheduled task with `/schedule` (or at claude.ai/code/routines): your repository, a weekly cron such as `0 6 * * 1`, and the prompt `/ai-slop-audit:ai-slop-audit scheduled` with the plugin added to your claude.ai account, or `/ai-slop-audit scheduled` with the skill committed under the repository's `.claude/skills/`. Skills and plugins installed only on your machine are not in the cloud session.
+
+Without a tracker, run it on your machine's timer: cron (`0 6 * * 1 cd /path/to/repo && claude -p "/ai-slop-audit scheduled" --permission-mode acceptEdits --allowedTools "Read,Grep,Glob,Bash(python *),Bash(git *),Bash(rg *),Bash(gh api *)"`) or Windows Task Scheduler (`schtasks`). The local ledger is then the state and the report is `.slop-audit/issues/report.md`. `/loop` is no substitute: it runs only while its session stays open, and it does not start a skill you invoke by hand. [`SCHEDULED.md`](SCHEDULED.md) has the steps, and ADR 0027 the reasons.
+
 ## Standalone or with the mattpocock skills
 
 The skill works on its own. When the repo has been set up for the [mattpocock engineering skills](https://github.com/mattpocock/skills) (the file `docs/agents/issue-tracker.md` exists), it reads their configuration and hands them the work they own. It never copies their formats or writes their files (`docs/agents/`, `.scratch/`, `.out-of-scope/`).
@@ -155,7 +165,7 @@ On both routes `publish` creates one map issue per audit (`AI slop audit @<sha>`
 
 ## For agents
 
-`SKILL.md` holds the dispatch table and the shared rules; each mode's steps are in its own file (`AUDIT.md`, `PLAN.md`, `PUBLISH.md`, `FIX.md`, `VERIFY.md`). Read only the file of the mode you run. Read `.slop-audit/STATUS.md` first when it exists. Outside Claude Code, take the mode from the user's request and run `git rev-parse --short HEAD` and `git status --short` yourself, since the injected lines will appear raw.
+`SKILL.md` holds the dispatch table and the shared rules; each mode's steps are in its own file (`AUDIT.md`, `SCHEDULED.md`, `PLAN.md`, `PUBLISH.md`, `FIX.md`, `VERIFY.md`). Read only the file of the mode you run. Read `.slop-audit/STATUS.md` first when it exists. Outside Claude Code, take the mode from the user's request and run `git rev-parse --short HEAD` and `git status --short` yourself, since the injected lines will appear raw.
 
 ## Limits
 
@@ -173,6 +183,7 @@ Skill di Claude Code che trova e rimuove la complessità inutile in un'intera co
 | Comando | Cosa fa |
 |---|---|
 | `/ai-slop-audit audit [percorso]` | inventario dei moduli e analisi in sola lettura; riprende da dove si era fermata |
+| `/ai-slop-audit scheduled` | l'audit settimanale per un timer: lo stato è sul tracker, aggiorna una sola issue di report e non scrive nulla se il codice non è cambiato |
 | `/ai-slop-audit plan` | baseline di test, lint, typecheck e build, priorità, rischi, dipendenze, lotti `B1…Bn` |
 | `/ai-slop-audit publish [lotti]` | una issue per lotto, con dipendenze e prove, dopo la tua approvazione |
 | `/ai-slop-audit fix <ID>` | corregge solo gli ID indicati (`SLOP-012`, `B3` o `#123`), con test prima e verifica dopo |
@@ -186,6 +197,12 @@ Skill di Claude Code che trova e rimuove la complessità inutile in un'intera co
 ### Stato tra sessioni
 
 Tutto vive in `.slop-audit/`, escluso da git: `STATUS.md` (riepilogo), `inventory.md` (moduli), `findings.md` (problemi), `plan.md` (lotti), `checks.md` (comandi e baseline). Una scansione interrotta riprende dal primo modulo in sospeso e viene dichiarata `PARTIAL` finché non è completa. Dopo un commit, un nuovo `audit` porta al nuovo commit i moduli che il commit non ha toccato, senza rianalizzarli, e rianalizza solo quelli cambiati.
+
+### Esecuzioni settimanali
+
+`/ai-slop-audit scheduled` è l'audit pensato per un timer. Un'attività pianificata nel cloud parte da un clone nuovo, senza `.slop-audit/`, quindi questa modalità legge lo stato dal tracker: le issue dei lotti scritte da `publish`, la issue mappa e una sola **issue di report**, ritrovata grazie a un marcatore nascosto. Il corpo del report tiene l'ultimo commit analizzato e i problemi aperti fuori dai lotti; da lì l'esecuzione ricostruisce il registro, analizza solo i moduli cambiati dopo quel commit e aggiunge un commento con i problemi nuovi e quelli spariti. Se il codice non è cambiato non scrive nulla: un report che tace vuol dire che non è cambiato niente. Non modifica mai il codice, non apre pull request e non crea issue di lotto: i lotti li fai tu con `plan` e `publish`, e `plan` in un clone nuovo ricostruisce il registro dal tracker allo stesso modo. Le domande finiscono nel report con le loro opzioni.
+
+Per farla girare ogni settimana nel cloud crea un'attività pianificata con `/schedule` (o su claude.ai/code/routines): il repository, un cron settimanale come `0 6 * * 1` e il prompt `/ai-slop-audit:ai-slop-audit scheduled` con il plugin aggiunto al tuo account claude.ai, oppure `/ai-slop-audit scheduled` con la skill nel repository sotto `.claude/skills/`. Le skill e i plugin installati solo sul tuo computer non arrivano nella sessione cloud. Senza tracker usa il timer del tuo computer, cron o l'Utilità di pianificazione di Windows (`schtasks`), con `claude -p "/ai-slop-audit scheduled"`: lo stato è il registro locale e il report è `.slop-audit/issues/report.md`. `/loop` non basta: gira solo finché la sessione resta aperta e non avvia una skill che si lancia a mano.
 
 ### Infrastruttura
 

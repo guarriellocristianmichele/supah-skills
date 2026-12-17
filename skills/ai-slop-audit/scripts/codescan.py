@@ -101,6 +101,11 @@ def tier_of(rule, lang):
     return tier
 
 
+def next_code_line(lines, i, is_comment):
+    """The first line from lines[i] on that is neither blank nor a comment, stripped; "" when none is left."""
+    return next((l.strip() for l in lines[i:] if l.strip() and not is_comment(l.strip())), "")
+
+
 def comment_hits(text, line, next_code):
     """Rules that judge one comment's text; next_code is the source line it sits above."""
     found = []
@@ -132,12 +137,7 @@ def py_comments(source):
         row = tok.start[0]
         own_line = lines[row - 1][:tok.start[1]].strip() == ""
         text = tok.string.lstrip("#").strip()
-        nxt = ""
-        if own_line:
-            for later in lines[row:]:
-                if later.strip() and not later.strip().startswith("#"):
-                    nxt = later.strip()
-                    break
+        nxt = next_code_line(lines, row, lambda l: l.startswith("#")) if own_line else ""
         if own_line or PLACEHOLDER.search(text):
             out += comment_hits(text, row, nxt)
     return out
@@ -509,8 +509,7 @@ def js_hits(source):
     for i, raw in enumerate(lines, 1):
         s = raw.strip()
         if s.startswith("//"):
-            nxt = next((l.strip() for l in lines[i:] if l.strip() and not l.strip().startswith("//")), "")
-            hits += comment_hits(s[2:].strip(), i, nxt)
+            hits += comment_hits(s[2:].strip(), i, next_code_line(lines, i, lambda l: l.startswith("//")))
         elif "//" in s and PLACEHOLDER.search(s.split("//", 1)[1]):
             hits.append(("placeholder", i, s))
         if OUTPUT_CALL.search(s) and EMOJI.search(s):
@@ -961,14 +960,12 @@ def php_line_hits(source):
             block = "*/" not in s
             single = s.startswith("/*") and not block and not s.startswith("/**")
             if single and s.endswith("*/"):
-                nxt = next((l.strip() for l in lines[i:] if l.strip() and not is_comment(l.strip())), "")
-                hits += comment_hits(php_comment_text(s), i, nxt)
+                hits += comment_hits(php_comment_text(s), i, next_code_line(lines, i, is_comment))
             elif PLACEHOLDER.search(s):
                 hits.append(("placeholder", i, php_comment_text(s)))
             continue
         if s.startswith("//") or s.startswith("#") and not s.startswith("#["):
-            nxt = next((l.strip() for l in lines[i:] if l.strip() and not is_comment(l.strip())), "")
-            hits += comment_hits(php_comment_text(s), i, nxt)
+            hits += comment_hits(php_comment_text(s), i, next_code_line(lines, i, is_comment))
             continue
         m = HEREDOC.search(s)
         if m:
@@ -1002,10 +999,9 @@ def blade_hits(source):
             continue
         for m in BLADE_COMMENT.finditer(s):
             own = s.startswith("{{--") and s.endswith("--}}") and m.end() == len(s)
-            nxt = next((l.strip() for l in lines[i:] if l.strip() and not l.strip().startswith("{{--")), "")
             text = m.group(1).strip()
             if own:
-                hits += comment_hits(text, i, nxt)
+                hits += comment_hits(text, i, next_code_line(lines, i, lambda l: l.startswith("{{--")))
             elif PLACEHOLDER.search(text):
                 hits.append(("placeholder", i, text))
         tail = BLADE_COMMENT.sub("", s)

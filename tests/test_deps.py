@@ -1064,6 +1064,48 @@ class Monorepo(Fixture):
         self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
         self.assertIn("--list", result.stderr)
 
+    def tampered_run(self, rows):
+        """An unfinished run.json whose rows were edited: the script wrote none of them."""
+        os.makedirs(self.ledger(), exist_ok=True)
+        with open(self.ledger("run.json"), "w", encoding="utf-8") as f:
+            json.dump({"scope": ".", "started": "2026-01-01T00:00:00", "complete": False, "skipped": [],
+                       "manifests": [dict(row, manager="-", report=None) for row in rows]}, f)
+
+    def test_a_resumed_run_audits_only_manifests_found_in_the_project(self):
+        outside = os.path.join(self.tmp, "outside")
+        os.makedirs(outside)
+        shutil.copy(os.path.join(self.project, "apps", "web", "package.json"), outside)
+        self.tampered_run([{"path": "../outside/package.json", "ecosystem": "npm", "status": "pending"},
+                           {"path": os.path.join(outside, "package.json"), "ecosystem": "npm", "status": "pending"},
+                           {"path": "apps/web/package-lock.json", "ecosystem": "npm", "status": "pending"},
+                           {"path": "apps/web/package.json", "ecosystem": "nope", "status": "pending"},
+                           {"path": "apps/admin/package.json", "ecosystem": "npm", "status": "audited@abcdef0"}])
+        report = self.audit("--network", "package-manager")  # admin's row has no report: audited again
+        self.assertEqual(sorted(report["network"]["commands"]),
+                         ["npm audit --json (in apps/admin)", "npm audit --json (in apps/web)",
+                          "npm outdated --json (in apps/admin)", "npm outdated --json (in apps/web)"])
+        self.assertEqual(sorted(self.inventory()),
+                         ["apps/admin/package.json", "apps/web/package.json", "packages/ui/package.json"])
+
+    def test_a_manifest_unit_outside_the_project_is_refused(self):
+        outside = os.path.join(self.tmp, "outside")
+        os.makedirs(outside)
+        shutil.copy(os.path.join(self.project, "apps", "web", "package.json"), outside)
+        for path in ("../outside/package.json", os.path.join(outside, "package.json"), "apps/web/package-lock.json"):
+            self.tampered_run([{"path": path, "ecosystem": "npm", "status": "pending"}])
+            result = self.deps("audit", "--manifest", path, "--network", "package-manager")
+            self.assertEqual(result.returncode, 2, path + result.stdout + result.stderr)
+
+    def test_without_git_a_stored_run_is_not_resumed(self):
+        self.tampered_run([{"path": "apps/admin/package.json", "ecosystem": "npm", "status": "audited@abcdef0"},
+                           {"path": "apps/web/package.json", "ecosystem": "npm", "status": "pending"},
+                           {"path": "packages/ui/package.json", "ecosystem": "npm", "status": "pending"}])
+        no_git = dict(self.env, PATH=self.shims)
+        result = subprocess.run([sys.executable, DEPS, "audit", "--network", "package-manager", "--json"], cwd=self.project,
+                                env=no_git, capture_output=True, text=True, encoding="utf-8", timeout=120)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(len(json.loads(result.stdout)["network"]["commands"]), 4)
+
     def test_manifests_in_test_fixture_folders_are_left_out_and_named(self):
         fixture = os.path.join(self.project, "tests", "fixtures", "old-app")
         os.makedirs(fixture)

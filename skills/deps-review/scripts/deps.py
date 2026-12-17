@@ -36,6 +36,7 @@ import argparse
 import datetime
 import json
 import os
+import re
 import sys
 from collections import Counter
 
@@ -213,7 +214,7 @@ def audit(args):
         return 4
 
     if args.manifest:
-        run = ledger.read_json("run.json", None)
+        run = load_run(ledger, root, modules) if ledger.verified() else None
         paths = [m.replace("\\", "/").removeprefix("./") for m in args.manifest]
         known = {row["path"] for row in run["manifests"]} if run and not run["complete"] else set()
         unknown = [m for m in paths if m not in known]
@@ -237,7 +238,7 @@ def audit(args):
         report = audit_one(os.path.join(root, rel), module[rows[rel]["ecosystem"]], transport, cache)
         report.update(path=rel, ecosystem=rows[rel]["ecosystem"])
         status = "failed:%s" % report["failed"].split(":")[0] if report.get("failed") else "audited@%s" % head
-        run = checkpoint(ledger, report, status, choice)
+        run = checkpoint(ledger, root, modules, report, status, choice)
     if args.manifest:
         reports = [row["report"] for row in run["manifests"] if row["path"] in paths]
         left = sum(row["status"] == "pending" for row in run["manifests"])
@@ -245,7 +246,7 @@ def audit(args):
                 if left else "`/deps-review audit` (every manifest is audited: closes the run with the whole report)")
     else:
         with ledger.lock():
-            run = ledger.read_json("run.json", run)
+            run = load_run(ledger, root, modules) or run
             run["complete"] = True
             ledger.write_json("run.json", run)
             reports = [row["report"] for row in run["manifests"] if row["report"]]
@@ -260,19 +261,69 @@ def audit(args):
     return 0
 
 
+STATUS = re.compile(r"pending|audited@(?:[0-9a-f]{4,40}|-)|failed:\w+")
+MANAGER = re.compile(r"[\w.?-]{1,20}")
+
+
+def safe_manifest(root, path, module):
+    """Whether path, read back from run.json, names a manifest file of module inside root: relative, in
+    forward slashes, no `.` or `..` segment, a file name from the module's MANIFESTS, and still inside the
+    root once links are resolved. run.json is a file on disk, and its paths choose where commands run."""
+    if module is None or not isinstance(path, str) or not path or "\\" in path or os.path.splitdrive(path)[0]:
+        return False
+    parts = path.split("/")
+    if os.path.isabs(path) or any(p in ("", ".", "..") for p in parts) or parts[-1] not in module.MANIFESTS:
+        return False
+    top = os.path.normcase(os.path.realpath(root))
+    full = os.path.normcase(os.path.realpath(os.path.join(root, *parts)))
+    return full.startswith(top.rstrip(os.sep) + os.sep) and os.path.isfile(full)
+
+
+def load_run(ledger, root, modules):
+    """run.json with only the rows this script could have written: a safe manifest path of a known
+    ecosystem, a status in the script's own shape, and a report for every row that is not pending (a row
+    without one is pending again). None when the file is missing or not a run."""
+    run = ledger.read_json("run.json", None)
+    if not isinstance(run, dict) or not isinstance(run.get("manifests"), list):
+        return None
+    module = {m.NAME: m for m in modules}
+    rows = []
+    for row in run["manifests"]:
+        if not isinstance(row, dict) or not safe_manifest(root, row.get("path"), module.get(row.get("ecosystem"))):
+            continue
+        status, report = row.get("status"), row.get("report")
+        done = isinstance(status, str) and STATUS.fullmatch(status) and status != "pending" and isinstance(report, dict)
+        manager = row.get("manager") if isinstance(row.get("manager"), str) and MANAGER.fullmatch(row["manager"]) else "-"
+        if done:
+            report.update(path=row["path"], ecosystem=row["ecosystem"])
+        rows.append({"path": row["path"], "ecosystem": row["ecosystem"], "manager": manager if done else "-",
+                     "status": status if done else "pending", "report": report if done else None})
+    skipped = [s for s in run.get("skipped") or [] if isinstance(s, dict) and isinstance(s.get("folder"), str)
+               and isinstance(s.get("manifests"), int)]
+    return {"scope": run.get("scope"), "started": run.get("started"), "complete": run.get("complete") is True,
+            "skipped": skipped, "manifests": rows}
+
+
 def start_run(ledger, root, start, modules):
-    """The run this audit continues: the unfinished one over the same path, else a new one over every
-    manifest under start, each pending."""
+    """The run this audit continues: the unfinished one over the same path, else a new one. Either way the
+    manifests are the ones found under start; an unfinished run lends only the status and report of each
+    manifest it already audited. Without git confirming the ledger is untracked, nothing is resumed."""
     scope = os.path.relpath(start, root).replace(os.sep, "/")
     with ledger.lock():
-        run = ledger.read_json("run.json", None)
-        if run and not run["complete"] and run["scope"] == scope:
-            return run
+        stored = load_run(ledger, root, modules) if ledger.verified() else None
+        resumed = stored is not None and not stored["complete"] and stored["scope"] == scope
+        done = {r["path"]: r for r in stored["manifests"] if r["report"]} if resumed else {}
         found, skipped = discover(start, modules)
-        run = {"scope": scope, "started": datetime.datetime.now().isoformat(timespec="seconds"), "complete": False,
+        rows = []
+        for manifest, module in found:
+            rel = os.path.relpath(manifest, root).replace(os.sep, "/")
+            old = done.get(rel)
+            rows.append(old if old and old["ecosystem"] == module.NAME else
+                        {"path": rel, "ecosystem": module.NAME, "manager": "-", "status": "pending", "report": None})
+        run = {"scope": scope, "complete": False,
+               "started": stored["started"] if resumed else datetime.datetime.now().isoformat(timespec="seconds"),
                "skipped": [{"folder": os.path.relpath(f, root).replace(os.sep, "/"), "manifests": n} for f, n in skipped],
-               "manifests": [{"path": os.path.relpath(m, root).replace(os.sep, "/"), "ecosystem": module.NAME,
-                              "manager": "-", "status": "pending", "report": None} for m, module in found]}
+               "manifests": rows}
         ledger.write_json("run.json", run)
         ledger.write_inventory([(r["path"], r["ecosystem"], r["manager"], r["status"]) for r in run["manifests"]])
         return run
@@ -300,11 +351,11 @@ def audit_one(manifest, module, transport, cache):
     return report
 
 
-def checkpoint(ledger, report, status, choice):
+def checkpoint(ledger, root, modules, report, status, choice):
     """Write one audited manifest into the ledger: its findings, its inventory row, its report for the run's
     final output, and STATUS.md. An audit stopped after this point resumes at the next pending manifest."""
     with ledger.lock():
-        run = ledger.read_json("run.json", None)
+        run = load_run(ledger, root, modules)
         ledger.record([report])  # gives the report's findings their ids
         row = next(r for r in run["manifests"] if r["path"] == report["path"])
         row.update(manager=report["manager"], status=status, report=report)

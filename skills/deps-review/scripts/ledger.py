@@ -5,6 +5,8 @@ from it for people and agents to read.
   network.json    the network choice: {"choice", "date"}
   run.json        the current or last audit run: {"scope", "started", "complete", "skipped", "manifests":
                   [{"path", "ecosystem", "manager", "status", "report"}]}; a run left incomplete is resumed
+                  only when git confirms the ledger is untracked, over the manifests found again in the
+                  project: run.json lends each one its status and report, never a path to run in
   inventory.md    | manifest | ecosystem | manager | status |, from run.json: status audited@<sha>,
                   failed:<reason> or pending
   findings.json   {"next": <n>, "findings": [...], "support": {<manifest>: [...]}}: every finding with id

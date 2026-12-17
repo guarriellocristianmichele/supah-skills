@@ -583,11 +583,12 @@ class Composer(Fixture):
         manifest, = self.audit("--network", "allow")["manifests"]
         self.assertEqual({p["name"]: p["reason"] for p in manifest["not_sent"]}["acme/reports"], "private repository")
 
-    def test_the_next_step_suggests_a_quoted_composer_command(self):
+    def test_the_plan_suggests_a_quoted_composer_command(self):
         self.public_project()
-        result = self.deps("audit", "--network", "allow")
+        self.audit("--network", "allow")
+        result = self.deps("plan")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("Next: `composer require 'guzzlehttp/guzzle:^7.19.1' --with-all-dependencies`", result.stdout)
+        self.assertIn("`composer require 'guzzlehttp/guzzle:^7.19.1' --with-all-dependencies`", result.stdout)
 
     def test_a_name_or_version_outside_composer_grammar_gets_no_command(self):
         sys.path.insert(0, os.path.dirname(DEPS))
@@ -826,12 +827,15 @@ class Python(Fixture):
         self.assertEqual({p["name"]: p["reason"] for p in legacy["not_sent"]}["urllib3"],
                          "private index (an unreadable uv.toml)")
 
-    def test_the_next_step_is_a_quoted_upgrade_command(self):
+    def test_the_plan_carries_quoted_upgrade_commands(self):
         result = self.deps("audit", "--network", "allow")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip().splitlines()[-1],
-                         "Next: `uv lock --upgrade-package pyjwt==2.14.0`, then `/deps-review audit` "
-                         "(fixes PYSEC-2026-4145, critical, in pyjwt 2.0.0)")
+                         "Next: `/clear`, then `/deps-review plan` (orders 80 fixable advisories and 7 outdated "
+                         "packages into batches)")
+        result = self.deps("plan")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("`uv lock --upgrade-package pyjwt==2.15.1`", result.stdout)
 
     def test_offline_runs_no_command_and_sends_nothing(self):
         report = self.audit("--network", "offline")

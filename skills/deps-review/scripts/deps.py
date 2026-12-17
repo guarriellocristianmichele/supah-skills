@@ -2,6 +2,8 @@
 """deps-review: a project's dependencies with sources. Stdlib only.
 
   deps.py audit [path] [--network allow|package-manager|offline] [--json]
+  deps.py plan [--json]
+  deps.py publish [B<n> ...] [--route github|local] [--approve] [--record B<n>=<ref> ...] [--json]
 
 audit finds every manifest under path (default: the repository root), runs the package manager's own
 outdated and audit commands, fills the gaps from OSV and the public registry, reads each upgrade's
@@ -19,6 +21,9 @@ and exits 4 with the options:
 Private packages (the project's own scopes, private registries, path, VCS and URL dependencies) are kept
 off every request. Every run ends with a `Next:` line.
 
+plan orders the ledger's open findings into batches (batches.py) and publish turns them into issues
+(tracker.py); both read and write only the ledger, and publish reaches the tracker only with --approve.
+
 Exit codes: 0 done (findings or not), 2 bad arguments, 3 a call with no recording (DEPS_REVIEW_REPLAY),
 4 network choice needed, 5 a request refused because it carried a private name, 6 a ledger that git
 tracks or that is a link, refused before anything runs.
@@ -31,10 +36,12 @@ import os
 import sys
 from collections import Counter
 
+import batches
 import ecosystems
 import impact
 import osv
-from ledger import FOLDER, Ledger, git
+import tracker
+from ledger import FOLDER, Ledger, git, render_findings
 from transport import CHOICES, PrivacyError, ReplayMiss, Transport
 
 SKIP = {"node_modules", "vendor", "__pycache__", "venv", "bower_components"}
@@ -71,22 +78,15 @@ def next_step(reports, choice):
     failed = [r for r in reports if r.get("failed")]
     if failed:
         return "`/deps-review audit` (%s failed: %s)" % (failed[0]["path"], failed[0]["failed"])
-    module = {m.NAME: m for m in ecosystems.load()}
-    for report in reports:
-        for a in (a for a in report["advisories"] if a["first_fixed"]):
-            # None when the name or version is not one the ecosystem would quote safely into a shell
-            command = module[report["ecosystem"]].upgrade_command(report["manager"], a["package"], a["first_fixed"])
-            if not command:
-                continue
-            where = os.path.dirname(report["path"])
-            return "`%s`%s, then `/deps-review audit` (fixes %s, %s, in %s %s)" % (
-                command, " in " + where if where else "", a["advisory"], a["severity"], a["package"], a["installed"])
     if choice == "offline" and reports:
         return "`/deps-review audit --network allow` (offline lists dependencies only: nothing on outdated versions or advisories)"
+    fixable = sum(bool(a["first_fixed"]) for r in reports for a in r["advisories"])
+    outdated = sum(len(r["outdated"]) for r in reports)
+    if fixable or outdated:
+        return "`/clear`, then `/deps-review plan` (orders %d fixable advisor%s and %d outdated package%s into batches)" % (
+            fixable, "y" if fixable == 1 else "ies", outdated, "" if outdated == 1 else "s")
     if any(r["advisories"] for r in reports):
         return "`/deps-review audit` once the advisories with no fixed version have one (read their links)"
-    if any(r["outdated"] for r in reports):
-        return "`/deps-review audit` after upgrading (the outdated packages are listed in .deps-review/findings.md)"
     return "nothing: no outdated package and no known advisory; the workflow is done"
 
 
@@ -226,6 +226,60 @@ def audit(args):
     return 0
 
 
+def open_ledger(mode):
+    """The ledger at the repository root, or None after saying why it cannot be used."""
+    start = os.path.realpath(os.path.abspath("."))
+    root = os.path.realpath(git(start, "rev-parse", "--show-toplevel") or start)
+    ledger = Ledger(root)
+    problem = ledger.untrusted()
+    if problem:
+        print("deps.py: refused: %s. The ledger stays local and untracked; remove it (git rm -r --cached %s, "
+              "or delete the link) and run again." % (problem, FOLDER), file=sys.stderr)
+        print("Next: remove %s/ from the repository, then `/deps-review %s`" % (FOLDER, mode))
+        return None
+    if not os.path.isfile(ledger.path("findings.json")):
+        print("deps.py: no findings in %s/ yet, so nothing to %s.\nNext: `/deps-review audit`" % (FOLDER, mode))
+        return False
+    ledger.create()
+    return ledger
+
+
+def status(ledger, mode, data, step, extra=()):
+    """STATUS.md for a run that changed statuses but audited nothing: the last audit's coverage stays."""
+    coverage = "unknown"
+    try:
+        with open(ledger.path("STATUS.md"), encoding="utf-8") as f:
+            coverage = next((line[len("Coverage: "):].strip() for line in f if line.startswith("Coverage: ")), coverage)
+    except FileNotFoundError:
+        pass
+    support = [s for items in data.get("support", {}).values() for s in items]
+    ledger.write_status(mode, ledger.network(), coverage, data["findings"], step, support, extra)
+    ledger.write("findings.md", render_findings(data["findings"], data.get("support", {})))
+
+
+def plan(args):
+    ledger = open_ledger("plan")
+    if not ledger:
+        return 6 if ledger is None else 0
+    result, data = batches.make(ledger)
+    planned = [b for b in result["batches"] if b["status"] == "planned"]
+    unpublished = [b for b in planned if not b["issue"]]
+    if unpublished:
+        step = ("`/clear`, then `/deps-review publish` (drafts one issue per batch and a map issue; nothing "
+                "reaches the tracker before you approve them)")
+    elif planned:
+        step = tracker.work_step(planned[0])
+    else:
+        step = "nothing to plan: no open finding has a fixed version; `/deps-review audit` again later"
+    status(ledger, "plan", data, step, tracker.status_lines(result))
+    if args.json:
+        print(json.dumps(dict(result, next_step=step), indent=2, ensure_ascii=False))
+    else:
+        print(batches.render(result).rstrip())
+        print("Next: " + step)
+    return 0
+
+
 def main(argv=None):
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -235,8 +289,22 @@ def main(argv=None):
     p.add_argument("path", nargs="?", help="folder to search for manifests (default: the repository root)")
     p.add_argument("--network", choices=CHOICES, help="record the network choice and use it")
     p.add_argument("--json", action="store_true", help="print the report as JSON")
+    p = sub.add_parser("plan", help="order the open findings into batches; writes only the ledger")
+    p.add_argument("--json", action="store_true", help="print the plan as JSON")
+    p = sub.add_parser("publish", help="draft one issue per batch and a map issue; --approve publishes them")
+    p.add_argument("batches", nargs="*", metavar="B<n>", help="batches to publish (default: every planned batch without an issue)")
+    p.add_argument("--route", choices=tracker.ROUTES, help="where the issues go (default: github when origin is on "
+                   "GitHub and gh is signed in, else local files in %s/issues/)" % FOLDER)
+    p.add_argument("--approve", action="store_true", help="publish the drafts the user approved")
+    p.add_argument("--record", nargs="+", metavar="B<n>=<ref>", help="record issues opened by hand on another tracker")
+    p.add_argument("--json", action="store_true", help="print the result as JSON")
     args = parser.parse_args(argv)
     try:
+        if args.mode == "plan":
+            return plan(args)
+        if args.mode == "publish":
+            ledger = open_ledger("publish")
+            return (6 if ledger is None else 0) if not ledger else tracker.publish(ledger, args, status)
         return audit(args)
     except ReplayMiss as e:
         print("deps.py: %s" % e, file=sys.stderr)

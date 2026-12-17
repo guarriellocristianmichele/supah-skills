@@ -69,7 +69,7 @@ Several batches at once (`fix B2 B5`, `fix #<map>` for every batch of the map is
 
 What each step does:
 
-1. **audit** lists tracked files, groups them into modules, and finds the entrypoints (manifest `main`/`exports`/`bin`, framework conventions, CLI and worker scripts, files referenced by build or CI config). It runs the analyzers the project already has (knip, ts-prune, depcheck, vulture, jscpd, compiler unused flags) and treats their output as evidence, never as a verdict. It then scans each module against twelve categories, compares helpers across modules for semantic duplication, and tries to disprove every finding before keeping it.
+1. **audit** lists tracked files, groups them into modules, and finds the entrypoints (manifest `main`/`exports`/`bin`, framework conventions, CLI and worker scripts, files referenced by build or CI config). It runs the analyzers the project already has (knip, ts-prune, depcheck, vulture, jscpd, compiler unused flags) and treats their output as evidence, never as a verdict. It then scans each module against sixteen categories, compares helpers across modules for semantic duplication, and tries to disprove every finding before keeping it.
 2. **plan** discovers the project's test, lint, typecheck and build commands from its manifests and CI config, runs them, and records the baseline. It scores each finding (value × confidence against risk), records dependencies between findings, and groups them into small batches that can each be reverted on their own.
 3. **fix** checks that the tree is clean and the baseline exists, reruns the finding's evidence at the current commit, runs the protecting checks (writing a characterization test first when none covers the behaviour), makes the change plus its direct fallout, and runs the checks again. If they get worse, it restores the touched files and reopens the finding.
 4. **verify** runs every check against the baseline, confirms that each fix touched only its own files, that the public surface is unchanged, that no dependency was added, that every removed test has a coverage proof, and that every guard at a trust boundary still exists.
@@ -108,7 +108,9 @@ Fix: one-line sketch.
 | medium | static paths closed; one indirect path stays open (reflection, external consumers) | yes, behind a protecting check |
 | low | a suspicion | no, until new evidence upgrades it |
 
-The fourteen categories, each with the evidence it requires, are in [`AUDIT.md`](AUDIT.md): dead-code, unused-export / unused-file, unused-dependency, textual duplication, semantic duplication, reinvented, premature-abstraction, wrapper, defensive-check, comment-noise, residue, tautological-test, redundant-test, incoherent-organization.
+The sixteen categories, each with the evidence it requires, are in [`AUDIT.md`](AUDIT.md): dead-code, unused-export / unused-file, unused-dependency, textual duplication, semantic duplication, reinvented, premature-abstraction, wrapper, defensive-check, comment-noise, residue, tautological-test, redundant-test, incoherent-organization, naming-drift, inconsistent-errors.
+
+naming-drift reports one domain concept found under several names, with every name and location, measured against the glossary entry or, without a glossary, against the most common name and its count. inconsistent-errors reports one kind of failure handled differently across modules (raised in one, logged and swallowed in another, returned as null in a third), measured against your ADR on error handling when there is one. Both are report-only for now: they appear in the report and the ledger, and `plan` keeps them out of the batches until a judged sample shows their precision. The report gives counts and evidence, never a score or a grade, and line length, formatting and naming case stay with your linters.
 
 ## The code scanner
 
@@ -160,7 +162,7 @@ On both routes `publish` creates one map issue per audit (`AI slop audit @<sha>`
 
 ## Italiano
 
-Skill di Claude Code che trova e rimuove la complessità inutile in un'intera codebase: codice morto, duplicazioni, export e dipendenze inutilizzati, astrazioni premature, wrapper che inoltrano e basta, controlli difensivi ingiustificati, logica già presente altrove, test tautologici o ridondanti, organizzazione incoerente. Giudica il codice da cosa fa e da chi lo raggiunge, mai dallo stile, dalla lunghezza o da chi si suppone l'abbia scritto. Ogni problema ha prove rieseguibili; ogni modifica si applica solo per ID, a piccoli lotti, protetta dai test.
+Skill di Claude Code che trova e rimuove la complessità inutile in un'intera codebase: codice morto, duplicazioni, export e dipendenze inutilizzati, astrazioni premature, wrapper che inoltrano e basta, controlli difensivi ingiustificati, logica già presente altrove, test tautologici o ridondanti, organizzazione incoerente, un concetto chiamato con nomi diversi (`naming-drift`), uno stesso errore gestito in modi diversi (`inconsistent-errors`). Giudica il codice da cosa fa e da chi lo raggiunge, mai dallo stile, dalla lunghezza o da chi si suppone l'abbia scritto. Ogni problema ha prove rieseguibili; ogni modifica si applica solo per ID, a piccoli lotti, protetta dai test.
 
 ### Modalità
 
@@ -180,6 +182,10 @@ Skill di Claude Code che trova e rimuove la complessità inutile in un'intera co
 ### Stato tra sessioni
 
 Tutto vive in `.slop-audit/`, escluso da git: `STATUS.md` (riepilogo), `inventory.md` (moduli), `findings.md` (problemi), `plan.md` (lotti), `checks.md` (comandi e baseline). Una scansione interrotta riprende dal primo modulo in sospeso e viene dichiarata `PARTIAL` finché non è completa. Dopo un commit, un nuovo `audit` porta al nuovo commit i moduli che il commit non ha toccato, senza rianalizzarli, e rianalizza solo quelli cambiati.
+
+### Nomi ed errori
+
+`naming-drift` segnala un concetto del dominio che compare con più nomi, con ogni nome e la sua posizione; il riferimento è la voce del glossario, o senza glossario il nome più usato con il suo conteggio. `inconsistent-errors` segnala uno stesso tipo di errore gestito in modi diversi tra i moduli (sollevato in uno, registrato nel log e ignorato in un altro, restituito come null in un terzo); se esiste un ADR sulla gestione degli errori, quello è la convenzione. Per ora sono solo segnalazioni: compaiono nel report e nel registro, e `plan` le tiene fuori dai lotti finché un campione giudicato non ne misura la precisione. Il report dà conteggi e prove, mai punteggi o voti; lunghezza delle righe, formattazione e maiuscole nei nomi restano ai tuoi linter.
 
 ### Confidenza
 

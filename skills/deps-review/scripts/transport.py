@@ -28,6 +28,7 @@ import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
+from ecosystems._common import rel
 
 CHOICES = ("allow", "package-manager", "offline")
 # every child gets these, after the caller's own: cmd.exe does not look in the project for an executable,
@@ -179,13 +180,12 @@ class Transport:
         COREPACK_ENV_FILE=0.
         Never called when the choice is offline."""
         assert self.commands_allowed, "a command under the offline choice"
-        rel = os.path.relpath(cwd, self.root).replace(os.sep, "/")
-        self.commands.append(" ".join(argv) if rel == "." else "%s (in %s)" % (" ".join(argv), rel))
+        where = rel(cwd, self.root)
+        self.commands.append(" ".join(argv) if where == "." else "%s (in %s)" % (" ".join(argv), where))
         return self._command(argv, cwd, env, fresh)
 
     def _command(self, argv, cwd, env=None, fresh=()):
-        rel = os.path.relpath(cwd, self.root).replace(os.sep, "/")
-        request = {"command": list(argv), "cwd": rel}
+        request = {"command": list(argv), "cwd": rel(cwd, self.root)}
         if env or fresh:
             request["env"] = dict(env or {}, **{name: "<fresh folder>" for name in fresh})
         response = self._replayed(request) if self.replay else None

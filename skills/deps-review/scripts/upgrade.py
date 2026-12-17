@@ -16,34 +16,24 @@ Tests get worse when a test fails after the batch that did not fail before it; a
 is pre-existing and never blamed on a batch. When the output names no test, a green run turning red is worse,
 and a red run that stays red cannot be compared, which counts as worse too: the batch never lands unproven.
 
-The package manager runs from argv built here from the batch's ecosystem, manager, package and version, each
-checked against the ecosystem's grammar; plan.json is a file on disk, and a name or version outside the
+The package manager runs from the argv the batch's ecosystem module builds (upgrade_argv) from its manager,
+package and version, each checked against that ecosystem's grammar; plan.json is a file on disk, and a name or version outside the
 grammar stops the batch before any command runs. --worker runs in a linked worktree (an orchestrate unit):
 it reads the ledger of the main checkout and writes nothing there; the coordinator records the result."""
 import datetime
 import json
 import os
 import re
-import shlex
 import subprocess
 
 import batches
+import ecosystems
 import tracker
 from ledger import FOLDER, Ledger, git
 from transport import find_exe
 
 TEST_TIMEOUT = 3600  # seconds; a suite still running after an hour counts as failed
 TAIL = 25  # output lines kept for the report
-
-# package grammars: a name or version outside them never reaches a command line
-NAMES = {
-    "npm": re.compile(r"(?:@[a-z0-9][a-z0-9._~-]*/)?[a-z0-9][a-z0-9._~-]*"),
-    "composer": re.compile(r"[a-z0-9](?:[_.-]?[a-z0-9]+)*/[a-z0-9](?:(?:[_.]|-{1,2})?[a-z0-9]+)*"),
-    "python": re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?"),  # PEP 508
-}
-VERSION = re.compile(r"[vV]?\d{1,9}(?:\.\d{1,9}){0,3}(?:[-+.]?[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?")
-LOCKFILES = {"npm": ("package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock"),
-             "composer": ("composer.lock",), "python": ("uv.lock", "poetry.lock")}
 
 # test names in a runner's output, one pattern per runner
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
@@ -62,29 +52,6 @@ EXIT_WORSE, EXIT_REFUSED = 7, 8
 
 
 # -- the package manager -----------------------------------------------------------------------------------
-
-def argv(ecosystem, manager, name, version):
-    """The command that moves name to version, as an argument list, or None when the ecosystem is unknown or
-    name or version falls outside its grammar."""
-    grammar = NAMES.get(ecosystem)
-    if not (grammar and isinstance(name, str) and isinstance(version, str) and grammar.fullmatch(name)
-            and VERSION.fullmatch(version) and len(name) <= 214):
-        return None
-    if ecosystem == "npm":
-        verb = {"pnpm": ["pnpm", "add"], "yarn": ["yarn", "add"]}.get(manager, ["npm", "install"])
-        return verb + ["%s@%s" % (name, version)]
-    if ecosystem == "composer":
-        return ["composer", "require", "%s:^%s" % (name, version.lstrip("vV")), "--with-all-dependencies"]
-    if manager == "uv":
-        return ["uv", "lock", "--upgrade-package", "%s==%s" % (name, version)]
-    if manager == "poetry":
-        return ["poetry", "add", "%s>=%s" % (name, version)]
-    return ["pip", "install", "%s==%s" % (name, version)]
-
-
-def shown(args):
-    return " ".join(shlex.quote(a) for a in args)
-
 
 def run_manager(args, cwd, root):
     """(exit code, output) of one package manager command, from PATH outside the repository."""
@@ -178,11 +145,11 @@ def changed(root):
     return [p for p in (git(root, "diff", "--name-only") or "").splitlines() if p]
 
 
-def files(root, batch):
-    """The batch's manifest and the lockfiles beside it."""
+def files(root, batch, module):
+    """The batch's manifest and the lockfiles of its ecosystem beside it."""
     folder = os.path.dirname(batch["manifest"])
     found = [batch["manifest"]]
-    for name in LOCKFILES.get(batch["ecosystem"], ()):
+    for name in getattr(module, "LOCKFILES", ()):
         rel = "/".join(p for p in (folder, name) if p)
         if os.path.isfile(os.path.join(root, rel)):
             found.append(rel)
@@ -281,7 +248,7 @@ def job(plan, ids, args):
             skipped.append(b["id"])
             continue
         units.append({"id": b["id"], "title": b["title"], "blocked_by": [d for d in b["depends_on"] if d in inside],
-                      "files": files(args.root, b), "issue": b.get("issue")})
+                      "files": files(args.root, b, args.modules.get(b["ecosystem"])), "issue": b.get("issue")})
         outside += [{"batch": b["id"], "needs": d, "status": by_id[d]["status"] if d in by_id else "unknown"}
                     for d in b["depends_on"] if d not in inside and by_id.get(d, {}).get("status") != "done"]
     step = ("run the batches through orchestrate as a graph job (UPGRADE.md, Several batches), or one by one "
@@ -318,9 +285,8 @@ def one(ledger, plan, batch, args):
         return refuse("no test baseline yet: record one before the first upgrade", args.json,
                       "find the project's test command (and the install command a fresh checkout needs), then "
                       "`deps.py upgrade --baseline --test \"<command>\" --install \"<command>\"`")
-    module = args.modules.get(batch["ecosystem"])  # its upgrade_command validates too: both must accept
-    commands = [argv(batch["ecosystem"], batch["manager"], u["package"], u["to"])
-                if module and module.upgrade_command(batch["manager"], u["package"], u["to"]) else None
+    module = args.modules.get(batch["ecosystem"])
+    commands = [module.upgrade_argv(batch["manager"], u["package"], u["to"]) if module else None
                 for u in batch["upgrades"]]
     bad = [u["package"] for u, c in zip(batch["upgrades"], commands) if c is None]
     if bad:
@@ -338,9 +304,9 @@ def one(ledger, plan, batch, args):
     ran, problem = [], None
     for command in commands:
         code, output = run_manager(command, cwd, root)
-        ran.append({"command": shown(command), "exit": code, "tail": output.splitlines()[-TAIL:]})
+        ran.append({"command": ecosystems.command_line(command), "exit": code, "tail": output.splitlines()[-TAIL:]})
         if code != 0:
-            problem = "`%s` failed (exit %s)" % (shown(command), code)
+            problem = "`%s` failed (exit %s)" % (ecosystems.command_line(command), code)
             break
     if not problem and checks.get("install"):
         code, output = shell(checks["install"], root)

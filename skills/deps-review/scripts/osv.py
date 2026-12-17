@@ -10,9 +10,9 @@ BATCH = 1000  # OSV's limit of queries per querybatch request
 SEVERITIES = ("critical", "high", "moderate", "low", "info", "unknown")
 
 
-def query(transport, ecosystem, packages):
+def query(transport, ecosystem, packages, cache):
     """Advisories for (name, version) pairs, one per pair and advisory, each with sources ["OSV"].
-    ecosystem is OSV's name for it: npm, Packagist, PyPI."""
+    ecosystem is OSV's name for it: npm, Packagist, PyPI. cache is the run's (see vuln_details)."""
     pairs = sorted({(n, v) for n, v in packages if n and v})
     found = []
     for start in range(0, len(pairs), BATCH):
@@ -21,17 +21,18 @@ def query(transport, ecosystem, packages):
         answer = transport.post_json(API + "/querybatch", body) or {}
         for (name, version), result in zip(chunk, answer.get("results", [])):
             for vuln in result.get("vulns") or []:
-                details = vuln_details(transport, vuln["id"])
+                details = vuln_details(transport, vuln["id"], cache)
                 if details:
                     found.append(advisory(details, ecosystem, name, version))
     return found
 
 
-def vuln_details(transport, vuln_id, _cache={}):
-    """The OSV record of one advisory, fetched once per run."""
-    if vuln_id not in _cache:
-        _cache[vuln_id] = transport.get_json("%s/vulns/%s" % (API, vuln_id))
-    return _cache[vuln_id]
+def vuln_details(transport, vuln_id, cache):
+    """The OSV record of one advisory, fetched once per run: cache is the dict the run passes to every audit."""
+    key = ("osv", vuln_id)
+    if key not in cache:
+        cache[key] = transport.get_json("%s/vulns/%s" % (API, vuln_id))
+    return cache[key]
 
 
 def advisory(vuln, ecosystem, name, installed):

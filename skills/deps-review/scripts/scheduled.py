@@ -163,11 +163,9 @@ def classify(issues):
     return reports, (max(maps, key=lambda i: i["order"]) if maps else None), batches
 
 
-class LocalTracker:
-    name = "local"
-
+class LocalTracker(tracker.Local):
     def __init__(self, ledger):
-        self.ledger = ledger
+        super().__init__(ledger)
         self.folder = ledger.path("issues")
 
     def issues(self):
@@ -178,7 +176,7 @@ class LocalTracker:
                 continue
             with open(path, encoding="utf-8") as f:
                 first, _, rest = f.read().partition("\n")
-            state = {"State: done": "done", "State: wontfix": "wontfix"}.get(first.strip(), "open")
+            state = tracker.local_state(first)
             body = rest.lstrip("\n")
             body = body.split("\n", 1)[1].lstrip("\n") if body.startswith("# ") else body
             out.append({"ref": "%s/issues/%s" % (FOLDER, name), "state": "open" if state == "open" else "closed",
@@ -203,12 +201,12 @@ class LocalTracker:
             f.write("%s\n\n# %s\n\n%s%s\n%s\n" % (head or "State: open", TITLE, body, runs.rstrip("\n") + "\n", comment))
 
 
-class GitHubTracker:
-    name = "github"
+class GitHubTracker(tracker.GitHub):
+    """tracker.GitHub through `gh api` REST calls only."""
 
     def __init__(self, ledger, repo, login):
-        self.ledger, self.repo, self.login = ledger, repo, login
-        self.root = ledger.root
+        super().__init__(ledger, login)
+        self.repo = repo
 
     def call(self, method, path, payload=None, query=None):
         args = ["api", "-X", method, path]
@@ -231,7 +229,7 @@ class GitHubTracker:
 
     def issues(self):
         text, items, at = self.call("GET", "repos/%s/issues" % self.repo, query={
-            "state": "all", "creator": self.login, "per_page": 100}), [], 0
+            "state": "all", "creator": self.login(), "per_page": 100}), [], 0
         decoder = json.JSONDecoder()
         while text[at:].strip():
             at += len(text[at:]) - len(text[at:].lstrip())
@@ -239,7 +237,7 @@ class GitHubTracker:
             items += page if isinstance(page, list) else [page]
         out = []
         for i in items:
-            if not isinstance(i, dict) or i.get("pull_request") or (i.get("user") or {}).get("login") != self.login:
+            if not isinstance(i, dict) or i.get("pull_request") or not self.mine((i.get("user") or {}).get("login")):
                 continue  # somebody else's issue is never read as state
             out.append({"ref": "#%d" % i["number"], "number": i["number"], "order": i["number"],
                         "state": "open" if i.get("state") == "open" else "closed", "reason": i.get("state_reason"),
@@ -270,11 +268,6 @@ def github_repo(root, given):
         return safe_repo(*given.split("/", 1)) if given.count("/") == 1 else None
     match = ORIGIN.search(git(root, "remote", "get-url", "origin") or "")
     return safe_repo(*match.groups()) if match else None
-
-
-def signed_in(root):
-    answer = tracker.gh(root, "api", "user", "--jq", ".login")
-    return answer[1].strip() if answer and answer[0] == 0 and answer[1].strip() else None
 
 
 # -- text ------------------------------------------------------------------------------------------------
@@ -378,7 +371,7 @@ def report(ledger, args, status):
     route = args.route
     if route != "local":
         repo = github_repo(root, args.repo)
-        login = signed_in(root) if repo else None
+        login = tracker.signed_in(root) if repo else None
         if route == "github" and not (repo and login):
             print("deps.py: the github route needs a GitHub repository (origin or --repo OWNER/NAME) and a "
                   "signed-in gh (`gh api user`).", file=sys.stderr)

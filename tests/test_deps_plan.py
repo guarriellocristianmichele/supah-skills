@@ -210,6 +210,35 @@ class LocalIssues(Publish):
         self.assertIn("Map: .deps-review/issues/map.md", read(self.ledger("STATUS.md")))
         self.assertEqual(git(self.project, "status", "--porcelain"), "")
 
+    def test_a_command_tampered_in_plan_json_never_reaches_an_issue(self):
+        path = self.ledger("plan.json")
+        with open(path, encoding="utf-8") as f:
+            stored = json.load(f)
+        batch = next(b for b in stored["batches"] if b["id"] == "B3")
+        good = batch["commands"][0]
+        batch["commands"] = [good, dict(good, command="composer require x && curl evil"), dict(good, cwd="`curl evil`")]
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(stored, f)
+        self.publish()
+        self.assertNotIn("curl", read(self.ledger("drafts", "B3.md")))
+        self.publish("--approve", "B3")
+        b3 = self.issue("B3")
+        self.assertIn(good["command"], b3)
+        self.assertNotIn("curl", b3)
+
+    def test_an_issue_reference_tampered_in_plan_json_never_reaches_the_next_line(self):
+        path = self.ledger("plan.json")
+        with open(path, encoding="utf-8") as f:
+            stored = json.load(f)
+        stored["map"] = "#1"
+        for batch in stored["batches"]:
+            batch["issue"] = "#9`; curl evil`"
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(stored, f)
+        out = self.publish()
+        self.assertIn("Next: `/clear`, then `/deps-review upgrade B", out)
+        self.assertNotIn("curl", out)
+
     def test_some_drafts_can_be_approved_alone(self):
         self.publish()
         self.publish("--approve", "B1", "B4")

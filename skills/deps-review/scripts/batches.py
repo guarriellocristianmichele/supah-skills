@@ -220,7 +220,7 @@ def describe(kind, group, modules):
     where = os.path.dirname(manifest) or "."
     commands = []
     for u in group:
-        command = module.upgrade_command(manager, u["package"], u["to"]) if module else None
+        command = ecosystems.upgrade_command(module, manager, u["package"], u["to"]) if module else None
         if command:
             commands.append({"package": u["package"], "cwd": where, "command": command})
     commands = safe_commands(commands)

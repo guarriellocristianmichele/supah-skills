@@ -4,6 +4,7 @@
   deps.py audit [path] [--network allow|package-manager|offline] [--json] [--list | --manifest PATH ...]
   deps.py plan [--json]
   deps.py publish [B<n> ...] [--route github|local] [--approve] [--record B<n>=<ref> ...] [--json]
+  deps.py report [--route github|local] [--repo OWNER/NAME] [--json]
 
 audit finds every manifest under path (default: the repository root), runs the package manager's own
 outdated and audit commands, fills the gaps from OSV and the public registry, reads each upgrade's
@@ -30,8 +31,10 @@ off every request. Every run ends with a `Next:` line.
 
 plan orders the ledger's open findings into batches (batches.py) and publish turns them into issues
 (tracker.py); both read and write only the ledger, and publish reaches the tracker only with --approve.
+report, the last step of a scheduled run, keeps one report issue from the audit just closed (scheduled.py).
 
-Exit codes: 0 done (findings or not), 2 bad arguments, 3 a call with no recording (DEPS_REVIEW_REPLAY),
+Exit codes: 0 done (findings or not), 1 a tracker call failed (report), 2 bad arguments or an unfinished
+audit (report), 3 a call with no recording (DEPS_REVIEW_REPLAY),
 4 network choice needed, 5 a request refused because it carried a private name, 6 a ledger that git
 tracks or that is a link, refused before anything runs.
 
@@ -49,6 +52,7 @@ import batches
 import ecosystems
 import impact
 import osv
+import scheduled
 import tracker
 from ledger import FOLDER, Ledger, git, render_findings
 from transport import CHOICES, PrivacyError, ReplayMiss, Transport
@@ -400,8 +404,9 @@ def skipped_lines(skipped):
             % (s["folder"], s["manifests"], "" if s["manifests"] == 1 else "s") for s in skipped]
 
 
-def open_ledger(mode):
-    """The ledger at the repository root, or None after saying why it cannot be used."""
+def open_ledger(mode, need="findings.json"):
+    """The ledger at the repository root, or None after saying why it cannot be used; False when the file
+    need is missing (an audit with no manifest writes run.json but no findings.json)."""
     start = os.path.realpath(os.path.abspath("."))
     root = os.path.realpath(git(start, "rev-parse", "--show-toplevel") or start)
     ledger = Ledger(root)
@@ -411,8 +416,9 @@ def open_ledger(mode):
               "or delete the link) and run again." % (problem, FOLDER), file=sys.stderr)
         print("Next: remove %s/ from the repository, then `/deps-review %s`" % (FOLDER, mode))
         return None
-    if not os.path.isfile(ledger.path("findings.json")):
-        print("deps.py: no findings in %s/ yet, so nothing to %s.\nNext: `/deps-review audit`" % (FOLDER, mode))
+    if not os.path.isfile(ledger.path(need)):
+        print("deps.py: no %s in %s/ yet, so nothing to %s.\nNext: `/deps-review audit`" % (
+            "findings" if need == "findings.json" else "audit run", FOLDER, mode))
         return False
     ledger.create()
     return ledger
@@ -477,6 +483,11 @@ def main(argv=None):
     p.add_argument("--approve", action="store_true", help="publish the drafts the user approved")
     p.add_argument("--record", nargs="+", metavar="B<n>=<ref>", help="record issues opened by hand on another tracker")
     p.add_argument("--json", action="store_true", help="print the result as JSON")
+    p = sub.add_parser("report", help="keep the report issue of a scheduled run from the audit just closed")
+    p.add_argument("--route", choices=tracker.ROUTES, help="where the report goes (default: github when origin is "
+                   "on GitHub and `gh api user` answers, else %s)" % scheduled.LOCAL)
+    p.add_argument("--repo", metavar="OWNER/NAME", help="the GitHub repository, when origin does not name it")
+    p.add_argument("--json", action="store_true", help="print the result as JSON")
     args = parser.parse_args(argv)
     try:
         if args.mode == "plan":
@@ -484,6 +495,9 @@ def main(argv=None):
         if args.mode == "publish":
             ledger = open_ledger("publish")
             return (6 if ledger is None else 0) if not ledger else tracker.publish(ledger, args, status)
+        if args.mode == "report":
+            ledger = open_ledger("report", need="run.json")
+            return (6 if ledger is None else 0) if not ledger else scheduled.report(ledger, args, status)
         return audit(args)
     except ReplayMiss as e:
         print("deps.py: %s" % e, file=sys.stderr)

@@ -607,3 +607,38 @@ class ReleaseNotes(unittest.TestCase):
         result = impact.upgrade(item, "2.0.0", {"advisories": []}, None, "package.json", Transport(".", "allow"), {})
         self.assertEqual((result["changelog"], result["notes"]),
                          (None, ["changelog not read: https://gitlab.com/o/lib is not on GitHub, read its changelog there"]))
+
+
+class BotPullRequestSteps(Project):
+    """The Next line of `prs` for each mix of verdicts, and its refusal of a tracked ledger: inputs the mutation
+    check found no test using (prs.py)."""
+
+    def pull(self, number, verdict, security=False):
+        return {"number": number, "verdict": verdict, "security": security}
+
+    def test_the_next_step_follows_the_verdicts(self):
+        import prs
+        p = self.pull
+        cases = [
+            ([p(21, "merge", True), p(23, "merge"), p(4, "check")],
+             "`/deps-review audit` after you merge #21, #23 on GitHub (fixes advisories; verdicts in .deps-review/prs.md)"),
+            ([p(21, "merge")],
+             "`/deps-review audit` after you merge #21 on GitHub (sourced benefits, no changed API used here; "
+             "verdicts in .deps-review/prs.md)"),
+            ([p(5, "update-code"), p(4, "check")],
+             "`/deps-review prs` after the code listed for #5 in .deps-review/prs.md is changed on its branch"),
+            ([p(4, "check"), p(7, "wait")], "`/deps-review prs` after you check #4 by hand (reasons in .deps-review/prs.md)"),
+            ([p(7, "wait")], "`/deps-review audit` (the open pull requests can wait: none brings a sourced benefit)"),
+        ]
+        for pulls, step in cases:
+            with self.subTest(verdicts=[x["verdict"] for x in pulls]):
+                self.assertEqual(prs.next_step(pulls), step)
+
+    def test_a_ledger_git_tracks_is_refused_before_anything_runs(self):
+        self.make({"package.json": LODASH, ".deps-review/network.json": {"choice": "allow"}})
+        env = {k: v for k, v in os.environ.items() if not k.lower().startswith("deps_review_")}
+        result = self.subprocess.run([sys.executable, os.path.join(SCRIPTS, "deps.py"), "prs"], cwd=self.project,
+                                     env=dict(env, PYTHONIOENCODING="utf-8"), capture_output=True, text=True,
+                                     encoding="utf-8", timeout=120)
+        self.assertEqual(result.returncode, 6, result.stdout + result.stderr)
+        self.assertIn("Next: remove .deps-review/ from the repository, then `/deps-review prs`", result.stdout)

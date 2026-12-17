@@ -181,6 +181,24 @@ _Avoid_: savepoint, progress flag
 The background script that measures free memory and writes stop flags when it falls below the reserve.
 _Avoid_: monitor, supervisor
 
+### Performance
+
+**Benchmark**:
+One command that runs a slow path on the same input every run, with an assert on the result, so `bench.py run` can time it again after every change.
+_Avoid_: test (it passes or fails; a benchmark gives a time), load test
+
+**Noise**:
+The spread of repeated runs of one benchmark: the interquartile range, q1 to q3, the middle half of the timings. A change beats it when, timed in pairs against the code before it, it wins enough pairs for a sign test at p <= 0.01 and the median pair gains at least 5%.
+_Avoid_: variance, error margin, jitter
+
+**Pair**:
+One run of the code before a change and one of the code after it, back to back in alternating order, so both see the same machine load; `bench.py ab` times 20.
+_Avoid_: trial, sample (one timing)
+
+**Hot spot**:
+A profile row with a large own time in the project's code; every change perf-check tries names the one it targets.
+_Avoid_: bottleneck (a guess until the profile shows it), slow code
+
 ### Learning
 
 **Verdict**:

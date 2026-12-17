@@ -38,5 +38,14 @@ Files the scanner could not parse are left out (224).
 | php | changelog-comment | M | 0 (0.0%) | n/a | 0 (0.0%) | n/a | none judged | W |
 | php | step-comment | M | 0 (0.0%) | n/a | 6 (0.6%) | n/a | 8/8 | S |
 | php | restating-comment | M | 32 (3.2%) | n/a | 89 (8.9%) | n/a | 6/8 | M |
+| php | restating-docblock | M | 48 (4.8%) | n/a | 41 (4.1%) | n/a | 14/16 | M |
+| php | docblock-type-echo | M | 78 (7.8%) | n/a | 73 (7.3%) | n/a | 15/16 | S |
 | php | emoji-output | M | 0 (0.0%) | n/a | 0 (0.0%) | n/a | none judged | W |
+| php | catch-rethrow | M | 0 (0.0%) | n/a | 0 (0.0%) | n/a | none judged | W |
+| php | swallowed-exception | M | 4 (0.4%) | n/a | 0 (0.0%) | n/a | none judged | W |
+| php | annotated-type-check | M | 0 (0.0%) | n/a | 1 (0.1%) | n/a | none judged | W |
+| php | forwarding-wrapper | M | 2 (0.2%) | n/a | 21 (2.1%) | n/a | 30/39 | W, held |
+| php | bool-return | W | 1 (0.1%) | n/a | 3 (0.3%) | n/a | none judged | W |
 | php | unused-parameter | W | 10 (1.0%) | n/a | 26 (2.6%) | n/a | 3/12 | W |
+
+Held at W whatever their precision: forwarding-wrapper/php, precision comes from AI files only; all 5 hits in human files were framework conventions (WordPress overrides, Laminas interface methods, a Laravel extension point).

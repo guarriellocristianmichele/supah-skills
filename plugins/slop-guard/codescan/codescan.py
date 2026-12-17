@@ -23,8 +23,8 @@ Python is read with ast and tokenize, so comments, strings and structure are exa
 whose syntax this interpreter cannot parse is reported as skipped. JavaScript and TypeScript
 are read line by line with regular expressions, so their rules are narrower. PHP is read by
 PHP's own tokenizer when a php binary is on PATH (one call per scan), else line by line like
-JavaScript; Blade templates (.blade.php) get the comment rules only. Every hit and file names its
-reader: ast, tokenizer or line-patterns (ADR 0022).
+JavaScript, without the rules that need a function's structure; Blade templates (.blade.php) get the
+comment rules only. Every hit and file names its reader: ast, tokenizer or line-patterns (ADR 0022).
 
 Tiers: S = one hit is enough; M = fix unless there is a keep reason; W = review only.
 Keep file: TSV lines `rule<TAB>matched text<TAB>reason`; matching hits count as resolved.
@@ -57,12 +57,15 @@ RULES = {
     "step-comment": ("comment-noise", "M", "py js php"),
     "restating-comment": ("comment-noise", "M", "py js php"),
     "restating-docstring": ("comment-noise", "M", "py"),
+    "restating-docblock": ("comment-noise", "M", "php"),
+    "docblock-type-echo": ("comment-noise", "M", "php"),
     "emoji-output": ("residue", "M", "py js php"),
-    "catch-rethrow": ("defensive-check", "M", "py js"),
-    "swallowed-exception": ("defensive-check", "M", "py js"),
+    "catch-rethrow": ("defensive-check", "M", "py js php"),
+    "swallowed-exception": ("defensive-check", "M", "py js php"),
     "annotated-isinstance": ("defensive-check", "M", "py"),
-    "forwarding-wrapper": ("wrapper", "M", "py js"),
-    "bool-return": ("verbose-logic", "W", "py js"),
+    "annotated-type-check": ("defensive-check", "M", "php"),
+    "forwarding-wrapper": ("wrapper", "M", "py js php"),
+    "bool-return": ("verbose-logic", "W", "py js php"),
     "async-without-await": ("verbose-logic", "M", "py js"),
     "unused-parameter": ("dead-code", "W", "py js php"),
 }
@@ -539,6 +542,11 @@ PHP_STRINGS = {"T_CONSTANT_ENCAPSED_STRING", "T_ENCAPSED_AND_WHITESPACE"}
 PHP_STATEMENT_START = {";", "{", "}", "T_OPEN_TAG", "T_OPEN_TAG_WITH_ECHO", "T_CLOSE_TAG"}
 HEREDOC = re.compile(r"<<<\s*['\"]?(\w+)['\"]?\s*$")
 BLADE_COMMENT = re.compile(r"\{\{--(.*?)--\}\}")
+# the last catch of a try that only rethrows its own exception, and an empty catch (its types judged broad or not)
+# (explicit tokens, no two adjacent parts that can match the same text: slop-guard runs these on every save)
+PHP_CATCH_TYPES = r"\bcatch\s*\(\s*([\w\\]+(?:\s*\|\s*[\w\\]+)*)\s*"
+PHP_CATCH_RETHROW = re.compile(PHP_CATCH_TYPES + r"\$(\w+)\s*\)\s*\{\s*throw\s+\$\2\s*;\s*\}(?!\s*catch\b)", re.I)
+PHP_EMPTY_CATCH = re.compile(PHP_CATCH_TYPES + r"(?:\$\w+\s*)?\)\s*\{\s*\}", re.I)
 
 
 def php_tokens(sources):
@@ -678,7 +686,285 @@ def php_token_hits(source, tokens):
                    for t in statement):
                 start = next((t[2] for t in statement if t[0] not in PHP_BLANK), row)
                 hits.append(("emoji-output", start, lines[start - 1].strip()))
-    return hits + php_unused_hits(tokens)
+    return hits + php_structure_hits(tokens, lines) + php_unused_hits(tokens)
+
+
+# Structural PHP rules read the tokens: catch blocks, functions with their parameters, return types and
+# docblocks, if/else pairs. Only the two catch rules also have a line pattern (PHP_CATCH_RETHROW, PHP_EMPTY_CATCH).
+
+PHP_MODIFIERS = {"T_PUBLIC", "T_PROTECTED", "T_PRIVATE", "T_STATIC", "T_FINAL", "T_ABSTRACT", "T_READONLY"}
+PHP_BROAD = {"throwable", "exception", "error"}
+PHP_CALLEE = {"T_VARIABLE", "T_OBJECT_OPERATOR", "T_NULLSAFE_OBJECT_OPERATOR", "T_STRING", "T_NAME_QUALIFIED",
+              "T_NAME_FULLY_QUALIFIED", "T_NAME_RELATIVE", "T_NS_SEPARATOR", "T_DOUBLE_COLON", "T_STATIC"}
+PHP_COMPARE = {"T_IS_EQUAL", "T_IS_NOT_EQUAL", "T_IS_IDENTICAL", "T_IS_NOT_IDENTICAL", "T_IS_SMALLER_OR_EQUAL",
+               "T_IS_GREATER_OR_EQUAL"}
+PHP_IS_TYPE = {"is_string": "string", "is_int": "int", "is_integer": "int", "is_long": "int", "is_float": "float",
+               "is_double": "float", "is_bool": "bool", "is_array": "array", "is_object": "object",
+               "is_callable": "callable", "is_iterable": "iterable"}
+PHP_SCALARS = set(PHP_IS_TYPE.values()) | {"mixed", "void", "null", "never", "self", "static", "parent"}
+PHP_INTERFACE_METHODS = {"offsetget", "offsetset", "offsetexists", "offsetunset", "getiterator", "count",
+                         "jsonserialize", "current", "key", "next", "rewind", "valid"}
+# a docblock that ties a method to something outside it: a Doctrine annotation such as @Route(...), the
+# implementation of an inherited signature, a deprecated alias kept for callers
+PHP_IMPOSED_DOC = re.compile(r"@[A-Z]\w*(\\\w+)*\s*\(|\{?@inheritdoc\b|@deprecated\b", re.I)
+DOC_VAR = re.compile(r"&?(?:\.\.\.)?\$(\w+)")
+DOC_RETURN = re.compile(r"@return\s+(.*)$")
+
+
+def php_type_set(text):
+    """A type as a comparable set: ?T is T|null, a class is its last name segment, case ignored."""
+    text = text.replace(" ", "")
+    if text.startswith("?"):
+        text = text[1:] + "|null"
+    return frozenset(part.lstrip("\\").rsplit("\\", 1)[-1].lower() for part in text.split("|") if part)
+
+
+def split_doc_type(text):
+    """`int<0, max> The count` -> ("int<0, max>", "The count"): the type ends at the first space outside <>, {}, ()."""
+    depth = 0
+    for k, ch in enumerate(text):
+        depth += ch in "<{(" and 1 or ch in ">})" and -1 or 0
+        if ch.isspace() and depth == 0:
+            return text[:k], text[k:].strip()
+    return text, ""
+
+
+def closing(sig, i):
+    """Index of the bracket that closes sig[i]."""
+    pairs, depth = {"(": ")", "{": "}", "[": "]", "T_CURLY_OPEN": "}", "T_DOLLAR_OPEN_CURLY_BRACES": "}"}, 0
+    for j in range(i, len(sig)):
+        kind = sig[j][0]
+        if kind in pairs or kind == "T_ATTRIBUTE":
+            depth += 1
+        elif kind in (")", "}", "]"):
+            depth -= 1
+            if depth == 0:
+                return j
+    return len(sig) - 1
+
+
+def php_params(sig, start, end):
+    """Parameters between the brackets sig[start] and sig[end]: [(name, type, default text or None, variadic)]."""
+    params, part, depth = [], [], 0
+    for t in sig[start + 1:end] + [(",", ",", 0)]:
+        if t[0] in ("(", "[", "T_ATTRIBUTE"):
+            depth += 1
+        elif t[0] in (")", "]"):
+            depth -= 1
+        if t[0] == "," and depth == 0:
+            var = next((k for k, p in enumerate(part) if p[0] == "T_VARIABLE"), None)
+            if var is not None:
+                head = part[:var]
+                attr_end = max((k for k, p in enumerate(head) if p[0] == "]"), default=-1)
+                type_ = "".join(p[1] for p in head[attr_end + 1:] if p[0] not in PHP_MODIFIERS and p[0] not in (
+                    "&", "T_ELLIPSIS", "T_AMPERSAND_FOLLOWED_BY_VAR_OR_VARARG"))
+                default = "".join(p[1] for p in part[var + 2:]) if var + 1 < len(part) and part[var + 1][0] == "=" \
+                    else None
+                params.append((part[var][1][1:], type_, default, any(p[0] == "T_ELLIPSIS" for p in head)))
+            part = []
+        else:
+            part.append(t)
+    return params
+
+
+def php_functions(tokens, sig):
+    """Every function, method, closure and arrow function, with its docblock, attributes, parameters,
+    return type and body (indices into sig of its braces, None when abstract or an arrow function)."""
+    out = []
+    for k, t in enumerate(sig):
+        if t[0] not in ("T_FUNCTION", "T_FN"):
+            continue
+        j = k + 1
+        if j < len(sig) and sig[j][0] in ("&", "T_AMPERSAND_FOLLOWED_BY_VAR_OR_VARARG",
+                                          "T_AMPERSAND_NOT_FOLLOWED_BY_VAR_OR_VARARG"):
+            j += 1
+        name = sig[j][1] if j < len(sig) and sig[j][0] == "T_STRING" else None
+        j += name is not None
+        if j >= len(sig) or sig[j][0] != "(":
+            continue
+        close = closing(sig, j)
+        fn = {"name": name, "line": t[2], "at": k, "params": php_params(sig, j, close), "returns": "",
+              "body": None, "doc": None, "attributed": False}
+        j = close + 1
+        if j < len(sig) and sig[j][0] == "T_USE":
+            j = closing(sig, j + 1) + 1
+        if j < len(sig) and sig[j][0] == ":":
+            r = j + 1
+            while r < len(sig) and sig[r][0] not in ("{", ";", "T_DOUBLE_ARROW"):
+                r += 1
+            fn["returns"] = "".join(x[1] for x in sig[j + 1:r])
+            j = r
+        if j < len(sig) and sig[j][0] == "{" and t[0] == "T_FUNCTION":
+            fn["body"] = (j, closing(sig, j))
+        out.append(fn)
+    # docblock and attributes: walk back from `function` over modifiers, attributes, whitespace and comments
+    index = {id(t): n for n, t in enumerate(tokens)}
+    for fn in out:
+        n, depth = index[id(sig[fn["at"]])] - 1, 0
+        while n >= 0:
+            kind, text = tokens[n][0], tokens[n][1]
+            if depth:
+                depth += (kind == "]") - (kind in ("[", "T_ATTRIBUTE"))
+            elif kind == "]":
+                fn["attributed"], depth = True, 1
+            elif kind == "T_COMMENT" and text.startswith("#["):  # an attribute before PHP 8
+                fn["attributed"] = True
+            elif kind == "T_DOC_COMMENT":
+                fn["doc"] = tokens[n]
+                break
+            elif kind not in PHP_MODIFIERS and kind not in ("T_WHITESPACE", "T_COMMENT"):
+                break
+            n -= 1
+    return out
+
+
+def php_forwards(fn, sig):
+    """function f($a, $b) { return g($a, $b); } with nothing added: no default, variadic, attribute or
+    annotation, parent:: call or `new`; a magic method, an ArrayAccess, Iterator, Countable or
+    JsonSerializable method, an {@inheritdoc} implementation and a @deprecated alias keep a signature
+    something else imposes."""
+    if not fn["name"] or fn["name"].startswith("__") or fn["name"].lower() in PHP_INTERFACE_METHODS or \
+            fn["attributed"] or not fn["params"] or not fn["body"]:
+        return False
+    if fn["doc"] and PHP_IMPOSED_DOC.search(fn["doc"][1]) or any(p[2] is not None or p[3] for p in fn["params"]):
+        return False
+    start, end = fn["body"]
+    body = sig[start + 1:end]
+    if len(body) < 5 or body[0][0] != "T_RETURN" or body[-1][0] != ";" or body[-2][0] != ")":
+        return False
+    paren = next((k for k, t in enumerate(body) if t[0] == "("), None)
+    if paren is None or paren < 2 or closing(body, paren) != len(body) - 2:
+        return False
+    callee = body[1:paren]
+    if any(t[0] not in PHP_CALLEE for t in callee) or callee[0][1].lower() == "parent":
+        return False
+    args = body[paren + 1:-2]
+    if args and args[-1][0] == ",":
+        args = args[:-1]
+    names = [t[1][1:] if t[0] == "T_VARIABLE" else None for t in args[0::2]]
+    return all(t[0] == "," for t in args[1::2]) and names == [p[0] for p in fn["params"]]
+
+
+def php_docblock_hits(fn):
+    """restating-docblock: the summary only repeats the function name, or a @param/@return description only
+    repeats the name or type; one hit per docblock. docblock-type-echo: a @param or @return with no
+    description whose type is the native declaration's (what php-cs-fixer's no_superfluous_phpdoc_tags drops)."""
+    kind, text, row = fn["doc"]
+    native = {p[0]: p[1] for p in fn["params"]}
+    summary, tags = [], []  # tags: [line number, tag line, the lines that continue its description]
+    for k, raw in enumerate(text.split("\n")):
+        line = php_comment_text(raw)
+        if line.startswith("@"):
+            tags.append([row + k, line, ""])
+        elif line and tags:
+            tags[-1][2] += " " + line
+        elif line:
+            summary.append((row + k, line))
+    hits, restating = [], []
+    for at, line, more in tags:
+        m = DOC_VAR.search(line) if re.match(r"@param\s", line) else None  # @param TYPE $name description
+        if m and line[6:m.start()].strip():
+            type_, desc = line[6:m.start()].strip(), line[m.end():]
+            words, declared = name_words(m.group(1)) | name_words(type_), native.get(m.group(1), "")
+        elif DOC_RETURN.match(line):
+            type_, desc = split_doc_type(DOC_RETURN.match(line).group(1).strip())
+            words, declared = name_words(type_) | name_words(fn["name"] or ""), fn["returns"]
+        else:
+            continue
+        desc = (desc + more).strip()
+        if not desc and declared and php_type_set(type_) == php_type_set(declared):
+            hits.append(("docblock-type-echo", at, line))
+        said = {w.lower() for w in WORD.findall(desc)} - STOPWORDS - {"or"}
+        if said and said <= words:
+            restating.append((at, line))
+    if len(summary) == 1 and fn["name"]:
+        at, line = summary[0]
+        said = {w.lower() for w in WORD.findall(line)} - STOPWORDS
+        if len(line.split()) >= 2 and "(" not in line and said and \
+                said <= name_words(fn["name"]) | {"returns", "gets", "sets"}:
+            restating.insert(0, (at, line))
+    if restating:
+        hits.append(("restating-docblock",) + min(restating))
+    return hits
+
+
+def php_type_check_hits(fn, sig, functions, lines):
+    """is_string($x) or $x instanceof T where $x is declared with that one non-nullable type and never reassigned."""
+    if not fn["body"]:
+        return []
+    start, end = fn["body"]
+    nested = {p[0] for other in functions if start < other["at"] < end for p in other["params"]}
+    typed = {}
+    for name, type_, default, variadic in fn["params"]:
+        if type_ and not variadic and not any(c in type_ for c in "?|&(") and (default or "").lower() != "null" \
+                and name not in nested:
+            typed[name] = type_.lstrip("\\").rsplit("\\", 1)[-1].lower()
+    hits = []
+    for k in range(start + 1, end):
+        kind, text, row = sig[k]
+        if kind == "T_VARIABLE" and text[1:] in typed:
+            after, before = sig[k + 1][0], sig[k - 1][0]
+            if after == "=" or after.endswith("_EQUAL") and after not in PHP_COMPARE or \
+                    before in ("T_AS", "T_DOUBLE_ARROW", "&", "T_AMPERSAND_FOLLOWED_BY_VAR_OR_VARARG"):
+                typed.pop(text[1:])
+    for k in range(start + 1, end - 2):
+        kind, text, row = sig[k]
+        if kind == "T_STRING" and sig[k + 1][0] == "(" and sig[k + 2][0] == "T_VARIABLE" and sig[k + 3][0] == ")":
+            name = sig[k + 2][1][1:]
+            if name in typed and PHP_IS_TYPE.get(text.lower()) == typed[name]:
+                hits.append(("annotated-type-check", row, lines[row - 1].strip()))
+        elif kind == "T_VARIABLE" and text[1:] in typed and sig[k + 1][0] == "T_INSTANCEOF" and \
+                typed[text[1:]] not in PHP_SCALARS and \
+                sig[k + 2][1].lstrip("\\").rsplit("\\", 1)[-1].lower() == typed[text[1:]]:
+            hits.append(("annotated-type-check", row, lines[row - 1].strip()))
+    return hits
+
+
+def php_returns_bool(sig, k):
+    """The index after `{ return true; }` or `return false;` at sig[k] and the constant, else (None, None)."""
+    braced = k < len(sig) and sig[k][0] == "{"
+    j = k + braced
+    if j + 2 < len(sig) and sig[j][0] == "T_RETURN" and sig[j + 1][0] == "T_STRING" and \
+            sig[j + 1][1].lower() in ("true", "false") and sig[j + 2][0] == ";":
+        j += 3
+        if not braced:
+            return j, sig[j - 2][1].lower()
+        if j < len(sig) and sig[j][0] == "}":
+            return j + 1, sig[j - 2][1].lower()
+    return None, None
+
+
+def php_structure_hits(tokens, lines):
+    sig = [t for t in tokens if t[0] not in PHP_BLANK]
+    index = {id(t): n for n, t in enumerate(tokens)}
+    hits = []
+    for k, (kind, text, row) in enumerate(sig):
+        if kind == "T_CATCH" and k + 1 < len(sig) and sig[k + 1][0] == "(":
+            close = closing(sig, k + 1)
+            inside = sig[k + 2:close]
+            var = inside[-1][1] if inside and inside[-1][0] == "T_VARIABLE" else None
+            types = php_type_set("".join(t[1] for t in inside if t[0] != "T_VARIABLE"))
+            body = sig[close + 1:close + 6]
+            if var and [t[0] for t in body] == ["{", "T_THROW", "T_VARIABLE", ";", "}"] and body[2][1] == var and \
+                    (close + 6 >= len(sig) or sig[close + 6][0] != "T_CATCH"):
+                hits.append(("catch-rethrow", row, lines[row - 1].strip()))
+            elif types & PHP_BROAD and [t[0] for t in body[:2]] == ["{", "}"] and all(
+                    tokens[n][0] == "T_WHITESPACE" for n in range(index[id(body[0])] + 1, index[id(body[1])])):
+                hits.append(("swallowed-exception", row, lines[row - 1].strip()))
+        elif kind in ("T_IF", "T_ELSEIF") and k + 1 < len(sig) and sig[k + 1][0] == "(":
+            after, first = php_returns_bool(sig, closing(sig, k + 1) + 1)
+            if after is not None and after < len(sig) and sig[after][0] == "T_ELSE":
+                _, second = php_returns_bool(sig, after + 1)
+                if second is not None and second != first:
+                    hits.append(("bool-return", row, lines[row - 1].strip()))
+    functions = php_functions(tokens, sig)
+    for fn in functions:
+        if php_forwards(fn, sig):
+            hits.append(("forwarding-wrapper", fn["line"], "function %s" % fn["name"]))
+        if fn["doc"]:
+            hits += php_docblock_hits(fn)
+        hits += php_type_check_hits(fn, sig, functions, lines)
+    return hits
 
 
 def php_line_hits(source):
@@ -717,6 +1003,13 @@ def php_line_hits(source):
             hits.append(("placeholder", i, trailing[1].strip()))
         if PHP_OUTPUT.search(s) and EMOJI.search(s):
             hits.append(("emoji-output", i, s))
+    for m in PHP_CATCH_RETHROW.finditer(source):
+        row = source.count("\n", 0, m.start()) + 1
+        hits.append(("catch-rethrow", row, lines[row - 1].strip()))
+    for m in PHP_EMPTY_CATCH.finditer(source):
+        if php_type_set(m.group(1)) & PHP_BROAD:
+            row = source.count("\n", 0, m.start()) + 1
+            hits.append(("swallowed-exception", row, lines[row - 1].strip()))
     return hits
 
 

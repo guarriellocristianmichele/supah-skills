@@ -1,0 +1,62 @@
+{
+  "request": {
+    "method": "GET",
+    "url": "https://api.osv.dev/v1/vulns/PYSEC-2026-4147"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": "PYSEC-2026-4147",
+      "summary": "PyJWT: Non-canonical signature segments enable raw-token revocation bypass",
+      "aliases": [
+        "CVE-2026-102269",
+        "GHSA-hxm8-2xgr-2p9m"
+      ],
+      "modified": "2026-10-01T17:45:17.859342382Z",
+      "published": "2026-10-01T16:38:40.657304Z",
+      "references": [
+        {
+          "type": "WEB",
+          "url": "https://github.com/jpadilla/pyjwt/security/advisories/GHSA-hxm8-2xgr-2p9m"
+        },
+        {
+          "type": "ADVISORY",
+          "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-102269"
+        },
+        {
+          "type": "WEB",
+          "url": "https://github.com/jpadilla/pyjwt/commit/e6f48401001609a8f99e71fcaf355fb895d508a8"
+        }
+      ],
+      "affected": [
+        {
+          "package": {
+            "name": "pyjwt",
+            "ecosystem": "PyPI",
+            "purl": "pkg:pypi/pyjwt"
+          },
+          "ranges": [
+            {
+              "type": "ECOSYSTEM",
+              "events": [
+                {
+                  "introduced": "0"
+                },
+                {
+                  "fixed": "2.14.0"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "schema_version": "1.9.0",
+      "severity": [
+        {
+          "type": "CVSS_V3",
+          "score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:L/A:N"
+        }
+      ]
+    }
+  }
+}

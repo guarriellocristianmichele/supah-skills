@@ -373,12 +373,12 @@ def cycle_of(data, version):
 def support(report, module, manifest, transport, cache):
     runtimes = getattr(module, "runtimes", None)
     wanted = [dict(r, kind="runtime") for r in (runtimes(manifest, transport.root) if runtimes else [])]
-    if getattr(module, "PURL", None):
-        hidden = {p["name"] for p in report["not_sent"]}
+    hidden = {p["name"] for p in report["not_sent"]}
+    public = [d for d in report["dependencies"]
+              if d["name"] not in hidden and not transport.is_private(d["name"]) and d.get("installed")]
+    if getattr(module, "PURL", None) and public:  # nothing public, no request at all
         index = purl_index(transport, cache)
-        for dep in report["dependencies"]:
-            if dep["name"] in hidden or transport.is_private(dep["name"]) or not dep.get("installed"):
-                continue
+        for dep in public:
             purl = getattr(module, "purl", None)
             name = purl(dep["name"]) if purl else "pkg:%s/%s" % (module.PURL, urllib.parse.quote(dep["name"], safe="/"))
             if index.get(name.lower()):

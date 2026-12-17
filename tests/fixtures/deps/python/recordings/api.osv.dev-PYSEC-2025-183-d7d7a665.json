@@ -1,0 +1,52 @@
+{
+  "request": {
+    "method": "GET",
+    "url": "https://api.osv.dev/v1/vulns/PYSEC-2025-183"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": "PYSEC-2025-183",
+      "aliases": [
+        "CVE-2025-45768"
+      ],
+      "modified": "2026-05-21T15:00:28.178881228Z",
+      "published": "2025-07-31T21:15:27.320Z",
+      "references": [
+        {
+          "type": "WEB",
+          "url": "https://github.com/jpadilla"
+        }
+      ],
+      "affected": [
+        {
+          "package": {
+            "name": "pyjwt",
+            "ecosystem": "PyPI",
+            "purl": "pkg:pypi/pyjwt"
+          },
+          "ranges": [
+            {
+              "type": "ECOSYSTEM",
+              "events": [
+                {
+                  "introduced": "0"
+                },
+                {
+                  "last_affected": "2.10.1"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "schema_version": "1.7.5",
+      "severity": [
+        {
+          "type": "CVSS_V3",
+          "score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:L/A:H"
+        }
+      ]
+    }
+  }
+}

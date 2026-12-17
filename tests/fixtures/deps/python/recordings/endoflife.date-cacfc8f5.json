@@ -1,0 +1,51 @@
+{
+  "request": {
+    "method": "GET",
+    "url": "https://endoflife.date/api/v1/identifiers/purl/"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "schema_version": "1.2.1",
+      "generated_at": "2026-12-17T06:45:40+00:00",
+      "total": 5,
+      "result": [
+        {
+          "identifier": "pkg:pypi/ansible",
+          "product": {
+            "name": "ansible",
+            "uri": "https://endoflife.date/api/v1/products/ansible"
+          }
+        },
+        {
+          "identifier": "pkg:pypi/apache-airflow",
+          "product": {
+            "name": "apache-airflow",
+            "uri": "https://endoflife.date/api/v1/products/apache-airflow"
+          }
+        },
+        {
+          "identifier": "pkg:pypi/django",
+          "product": {
+            "name": "django",
+            "uri": "https://endoflife.date/api/v1/products/django"
+          }
+        },
+        {
+          "identifier": "pkg:pypi/numpy",
+          "product": {
+            "name": "numpy",
+            "uri": "https://endoflife.date/api/v1/products/numpy"
+          }
+        },
+        {
+          "identifier": "pkg:pypi/wagtail",
+          "product": {
+            "name": "wagtail",
+            "uri": "https://endoflife.date/api/v1/products/wagtail"
+          }
+        }
+      ]
+    }
+  }
+}

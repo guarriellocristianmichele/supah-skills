@@ -659,3 +659,102 @@ class BotPullRequestSteps(Project):
                                      encoding="utf-8", timeout=120)
         self.assertEqual(result.returncode, 6, result.stdout + result.stderr)
         self.assertIn("Next: remove .deps-review/ from the repository, then `/deps-review prs`", result.stdout)
+
+
+class TransportSeam(unittest.TestCase):
+    """transport.py's own promises, checked with local programs and a local HTTP server only: inputs the
+    mutation check found no test using (every other test replays recordings)."""
+
+    def setUp(self):
+        import shutil
+        import tempfile
+        from unittest import mock
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.root = os.path.join(self.tmp, "project")
+        os.makedirs(self.root)
+        patcher = mock.patch.dict(os.environ, {"NO_PROXY": "*", "no_proxy": "*"})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        for name in ("DEPS_REVIEW_REPLAY", "DEPS_REVIEW_RECORD", "HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"):
+            os.environ.pop(name, None)
+
+    def transport(self, choice, **variables):
+        from unittest import mock
+        from transport import Transport
+        with mock.patch.dict(os.environ, variables):
+            return Transport(self.root, choice)
+
+    def python(self):
+        return os.path.splitext(os.path.basename(sys.executable))[0]  # python, found on PATH outside the project
+
+    def test_a_command_runs_with_its_variables_and_a_fresh_folder_that_exists(self):
+        from unittest import mock
+        script = "import os; print(os.environ['X'], os.path.isdir(os.environ['COMPOSER_HOME']))"
+        with mock.patch.dict(os.environ, {"PATH": os.path.dirname(sys.executable) + os.pathsep + os.environ["PATH"]}):
+            code, out = self.transport("package-manager").run([self.python(), "-c", script], self.root,
+                                                               {"X": "set"}, ("COMPOSER_HOME",))
+        self.assertEqual((code, out.strip()), (0, "set True"))
+
+    def test_a_recorded_command_replays_the_same_answer(self):
+        from unittest import mock
+        folder = os.path.join(self.tmp, "recordings")
+        argv = [self.python(), "-c", "import json; print(json.dumps({'a': 1}))"]
+        with mock.patch.dict(os.environ, {"PATH": os.path.dirname(sys.executable) + os.pathsep + os.environ["PATH"]}):
+            recorded = self.transport("package-manager", DEPS_REVIEW_RECORD=folder).run(argv, self.root)
+        saved = [f for f in os.listdir(folder) if f.endswith(".json")]
+        self.assertEqual(len(saved), 1)
+        with open(os.path.join(folder, saved[0]), encoding="utf-8") as f:
+            self.assertEqual(self.json_load(f), {"request": {"command": argv, "cwd": "."},
+                                                 "response": {"exit": 0, "stdout": {"a": 1}}})
+        replayed = self.transport("package-manager", DEPS_REVIEW_REPLAY=folder).run(argv, self.root)
+        self.assertEqual(recorded[0], replayed[0])
+        self.assertEqual(self.json_loads(recorded[1]), self.json_loads(replayed[1]))
+
+    @staticmethod
+    def json_load(f):
+        import json
+        return json.load(f)
+
+    @staticmethod
+    def json_loads(text):
+        import json
+        return json.loads(text)
+
+    def test_a_recorded_request_replays_the_same_answer(self):
+        import http.server
+        import json
+        import threading
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                body = json.dumps({"version": "1.2.3"}).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        url = "http://127.0.0.1:%d/lodash/latest" % server.server_address[1]
+        folder = os.path.join(self.tmp, "recordings")
+        self.assertEqual(self.transport("allow", DEPS_REVIEW_RECORD=folder).get_json(url), {"version": "1.2.3"})
+        self.assertEqual(len(os.listdir(folder)), 1)
+        server.shutdown()
+        self.assertEqual(self.transport("allow", DEPS_REVIEW_REPLAY=folder).get_json(url), {"version": "1.2.3"})
+
+    def test_a_private_scope_is_caught_in_a_path_or_a_body(self):
+        from transport import PrivacyError
+        transport = self.transport("allow")
+        transport.mark_private(scopes={"@acme"})
+        self.assertEqual(transport.carried_private("https://registry.npmjs.org/@acme/ui/latest"), "@acme")
+        self.assertEqual(transport.carried_private("https://api.osv.dev/v1/querybatch",
+                                                   {"queries": [{"package": {"name": "@acme/ui"}}]}), "@acme")
+        self.assertIsNone(transport.carried_private("https://registry.npmjs.org/@acmecorp/ui/latest"))
+        with self.assertRaises(PrivacyError):
+            transport.get_json("https://registry.npmjs.org/@acme/ui/latest")

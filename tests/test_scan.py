@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -501,6 +502,48 @@ class BadInput(unittest.TestCase):
         out = run("compare", self.good, self.latin)
         self.assertEqual(out.returncode, 2)
         self.assert_one_line_each(out, self.latin)
+
+
+class WhitespaceRuns(unittest.TestCase):
+    """slop-guard scans every write: a long run of blank lines must not cost quadratic time."""
+
+    @classmethod
+    def setUpClass(cls):
+        sys.path.insert(0, os.path.dirname(SCAN))
+        import scan
+        cls.scan = scan
+
+    def elapsed(self, text, lang):
+        started = time.monotonic()
+        self.scan.scan_text(text, lang, {})
+        return time.monotonic() - started
+
+    def test_blank_lines_scan_in_linear_time(self):
+        # "\n " * 20000 took about 45 s: `^\s*` at every line start ran to the end of the blank lines
+        cases = {"newline-space": "\n " * 20000, "newlines": "\n" * 40000, "space-newline": " \n" * 20000,
+                 "tab-newline": "\n\t" * 20000, "then-bullet": "\n " * 20000 + "- **Foo:** bar\n",
+                 "then-heading": "\n " * 20000 + "# Title\n\n**Bold heading**\n"}
+        for name, text in cases.items():
+            for lang in ("en", "it"):
+                with self.subTest(name=name, lang=lang):
+                    self.assertLess(self.elapsed(text, lang), 5.0)
+
+    def test_a_bullet_after_a_blank_line_is_reported_on_its_own_line(self):
+        text = "Intro text here.\n\n- **Foo:** bar\n- **Baz:** qux\n\n## 🎉 Party\n\n \n- 🎉 cake\n"
+        hits = self.scan.scan_text(text, "en", {})["hits"]
+        self.assertEqual([h["line"] for h in hits_of(hits, "bold-lead-bullet")], [3, 4])
+        self.assertEqual([h["line"] for h in hits_of(hits, "emoji-marker")], [6, 9])
+
+    def test_sentences_still_drop_list_markers_and_labels_with_their_blank_lines(self):
+        # the sentence split the calibration was measured on, kept as it was
+        cases = {"Para one.\n\n- item two": ["Para one.\nitem two"],
+                 "Para one.\n\n## Head\nnext line.": ["Para one.", "next line."],
+                 "Intro.\n \n\t\n1. first\n2. Second one.": ["Intro.\nfirst\nSecond one."],
+                 "a\n\n\n[link](x)\n\nB c.": ["a", "B c."],
+                 "x  \n\n- \n\n- y z.": ["x  \ny z."]}
+        for text, expected in cases.items():
+            with self.subTest(text=text):
+                self.assertEqual(self.scan.sentences(text), expected)
 
 
 if __name__ == "__main__":

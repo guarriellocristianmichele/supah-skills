@@ -15,7 +15,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SKILLS = sorted(os.path.basename(os.path.dirname(p)) for p in glob.glob(os.path.join(ROOT, "skills", "*", "SKILL.md")))
 ADR_0012 = os.path.join("docs", "adr", "0012-skills-reach-each-other-by-files-and-orchestrate.md")
 # skill -> its script whose CLI the skill's own files must describe in full
-SCRIPTS = {"deps-review": "deps.py", "perf-check": "bench.py", "ai-slop-audit": "codescan.py"}
+SCRIPTS = {"deps-review": "deps.py", "perf-check": "bench.py", "ai-slop-audit": "codescan.py",
+           "ai-slop-prose": "scan.py", "ai-slop-design": "designscan.py"}
 # repository scripts whose subcommands AGENTS.md must name
 DEV_SCRIPTS = ("calibrate.py", "calibrate_code.py", "calibrate_design.py")
 FALLBACK = re.compile(r"\b(without|otherwise|else|not installed)\b", re.I)
@@ -89,7 +90,7 @@ def interface(script_path):
     """{subcommand or '': set of flags} from the script's --help."""
     main = cli(script_path)
     script = os.path.basename(script_path)
-    subs = re.search(r"\{([a-z,_-]+)\}", main)
+    subs = re.search(r"\{([a-z,_-]+)\}", re.sub(r"--[a-z-]+ \{[^}]*\}", "", main))  # not an option's choices
     subs = subs.group(1).split(",") if subs else []
     for line in re.findall(r"^\s+%s ([a-z].*)$" % re.escape(script), main, re.M):  # docstring usage lines
         subs += [w for w in (part.split()[0] for part in line.split(" | ") if part.split()) if re.fullmatch(r"[a-z]+", w)]
@@ -110,10 +111,11 @@ def script_path(skill):
 
 
 def exit_codes(docstring):
-    """The exit codes a script's docstring lists after each `Exit`."""
+    """The exit codes a script's docstring lists after each `Exit`: `Exit 0 ...; 2 ...`, `else 1`,
+    `the exit is 2`, `exit 2`."""
     codes = set()
-    for segment in re.findall(r"Exit (?:codes: )?(.*?)(?=\n\s*\n|\n  \S+\.py |\Z)", docstring, re.S):
-        codes |= set(re.findall(r"(?:^|[;,]\s*)(\d) (?=\S)", segment))
+    for segment in re.findall(r"[Ee]xit (?:codes: )?(.*?)(?=\n\s*\n|\n  \S+\.py |\Z)", docstring, re.S):
+        codes |= set(re.findall(r"(?:^|[;,]\s*|\b(?:else|is|exit)\s+)(\d)(?=[ .;,])", segment))
     return codes
 
 
@@ -247,10 +249,12 @@ class Scripts(unittest.TestCase):
                         self.assertIn(flag, cli_[sub] | cli_[""] | {"--help"})
 
     def test_every_exit_code_a_skills_script_lists_is_described_in_the_skill(self):
-        for skill in ("deps-review", "perf-check"):
+        least = {"deps-review": 9, "perf-check": 5, "ai-slop-audit": 3, "ai-slop-prose": 3, "ai-slop-design": 3}
+        self.assertEqual(set(least), set(SCRIPTS))
+        for skill, minimum in least.items():
             doc = read("skills", skill, "scripts", SCRIPTS[skill])
             codes = exit_codes(doc.split('"""', 2)[1])
-            self.assertGreaterEqual(len(codes), 5, skill)
+            self.assertGreaterEqual(len(codes), minimum, skill)
             text = agent_text(skill)
             for code in sorted(codes):
                 with self.subTest(skill=skill, code=code):

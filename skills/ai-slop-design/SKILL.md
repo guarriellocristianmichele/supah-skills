@@ -53,6 +53,14 @@ Every hit gets one:
 
 A keep file is a TSV in the scratchpad (for an audit or a batch, the ledger's `keep.tsv`), one line per kept hit: `rule<TAB>match<TAB>reason`, with the `match` exactly as the scanner printed it. Hits it lists count as resolved.
 
+## The scanner
+
+The mode files give each scan its exact command; `designscan.py --help` gives every command in full.
+
+- A file scan: exit 0 when no S or M hit is open, exit 1 while one is, exit 2 when a path cannot be read (the others are still scanned; 2 wins over 1). `designscan.py rules` prints every rule with its tier.
+- `designscan.py verdict` takes `--source model|human`: `model` (the default) for your own judgments, `human` for verdicts the user gave, which outrank them.
+- The rest is the user's, named by the progress lines `verdict` prints (ADR 0018): `designscan.py learn` rebuilds the learned model and prints each rule's precision; `designscan.py audit [--fraction F] [--rule RULE]` samples the model's `fp` verdicts (default a tenth) for the user to confirm; `designscan.py label FILE` records that confirmed sample; `designscan.py export [--out FILE]` writes per-rule counts, no code, to attach to an issue; `--no-learn` scans at the shipped tiers.
+
 ## Ledger
 
 `.slop-design/` at the repo root holds `history.md`: one block per page craft built (date, subject, palette, fonts, layout concept, memorable element). On first use create it and append `.slop-design/` to `.git/info/exclude`, so it stays out of git without touching `.gitignore`. Every command these modes give runs from the repo root, so its `.slop-design/` paths name this folder; an inventory scan reads its files from the folder `surfaces` ran in, and one that finds most of them missing writes no hits file.

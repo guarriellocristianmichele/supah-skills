@@ -1,6 +1,6 @@
 ---
 name: deps-review
-description: Review a project's dependencies with sources, changing no file. Mode audit lists every outdated package (installed, wanted, latest) and every known advisory with its link and first fixed version, for npm, pnpm and yarn; private packages never leave the machine.
+description: Review a project's dependencies with sources, changing no file. Mode audit lists every outdated package (installed, wanted, latest) and every known advisory with its link and first fixed version, for npm, pnpm, yarn and Composer; private packages never leave the machine.
 argument-hint: "audit [path]"
 arguments: [mode, target]
 disable-model-invocation: true
@@ -47,9 +47,9 @@ The first run asks before anything leaves the machine. The choice is kept in `.d
 - `package-manager`: only the package manager's commands, which reach the registries the project already configures.
 - `offline`: no command and no request; dependencies as declared and locked.
 
-**Private** packages never reach a request: the project's own scopes, scopes and registries that `.npmrc`, `.yarnrc` or `.yarnrc.yml` (in the project or the user's home) point elsewhere, packages a lockfile resolves from any other registry or tarball URL, and path, workspace, VCS, URL and alias dependencies. The report lists each one under `not sent` with its reason.
+**Private** packages never reach a request: the project's own scopes, scopes and registries that `.npmrc`, `.yarnrc` or `.yarnrc.yml` (in the project or the user's home) point elsewhere, packages a lockfile resolves from any other registry or tarball URL, and path, workspace, VCS, URL and alias dependencies. For Composer: packages of the project's own vendor that the lock did not take from Packagist, every lock entry without Packagist's notification URL (private repositories, VCS, path and artifact packages), and any unlocked package when `repositories` (composer.json or the home's config.json), a disabled Packagist or an `auth.json` host (project, home, `COMPOSER_AUTH`) names somewhere else; one of those files that cannot be read counts as somewhere else. The Next line suggests a `composer require` only for a package and version in Composer's grammar, shell-quoted. The report lists each one under `not sent` with its reason.
 
-The package manager never runs the project's own code. Any pnpmfile, or the word `pnpmfile` in `.npmrc`, `pnpm-workspace.yaml` or `package.json`, skips pnpm; `yarnPath` or `plugins` anywhere in `.yarnrc.yml`, or `yarn-path` in `.yarnrc`, skips yarn. A note names the file, and the registry and OSV fill in. An `npmScopes` in `.yarnrc.yml` keeps every scoped package home. Exit 6 means `.deps-review/` is tracked by git (in any letter case) or is a link: nothing ran; tell the user to remove it from the repository, since a committed network choice would skip the first-run question. Where git cannot confirm the ledger is untracked (no git, no repository), the stored choice is ignored and the run asks again.
+The package manager never runs the project's own code. Any pnpmfile, or the word `pnpmfile` in `.npmrc`, `pnpm-workspace.yaml` or `package.json`, skips pnpm; `yarnPath` or `plugins` anywhere in `.yarnrc.yml`, or `yarn-path` in `.yarnrc`, skips yarn. Composer always runs with `--no-plugins --no-scripts` and `COMPOSER_ROOT_VERSION` set, and a `path` or `artifact` repository, or any repository with a local URL, skips it (composer would run git in that folder). A note names the file, and the registry and OSV fill in. An `npmScopes` in `.yarnrc.yml` keeps every scoped package home. Exit 6 means `.deps-review/` is tracked by git (in any letter case) or is a link: nothing ran; tell the user to remove it from the repository, since a committed network choice would skip the first-run question. Where git cannot confirm the ledger is untracked (no git, no repository), the stored choice is ignored and the run asks again.
 
 ## Ledger
 

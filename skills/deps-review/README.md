@@ -11,7 +11,7 @@ npx skills@latest add guarriellocristianmichele/supah-skills -s deps-review
 claude plugin install deps-review --marketplace guarriellocristianmichele/supah-skills --scope user
 ```
 
-Every route and scope is in the [repository README](../../README.md#installation-1-minute-setup). Requirements: Python 3.10 or newer on `PATH`, standard library only, git, and the project's package manager (npm, pnpm or yarn) for the best results.
+Every route and scope is in the [repository README](../../README.md#installation-1-minute-setup). Requirements: Python 3.10 or newer on `PATH`, standard library only, git, and the project's package manager (npm, pnpm, yarn or Composer) for the best results.
 
 ## Use
 
@@ -20,14 +20,16 @@ Every route and scope is in the [repository README](../../README.md#installation
 /deps-review audit apps/web
 ```
 
-It covers npm, pnpm and yarn projects: `package.json` with `package-lock.json`, `pnpm-lock.yaml` or `yarn.lock`. Each `package.json` under the path is its own manifest.
+It covers npm, pnpm and yarn projects (`package.json` with `package-lock.json`, `pnpm-lock.yaml` or `yarn.lock`) and Composer projects such as Laravel and Symfony apps (`composer.json` with `composer.lock`). Each manifest under the path is reviewed on its own.
 
 ## Where the data comes from
 
-The package manager's own commands come first (`npm outdated --json` and `npm audit --json`, or the pnpm and yarn equivalents), so the results match what those tools tell you. Two direct calls fill the gaps:
+The package manager's own commands come first (`npm outdated --json` and `npm audit --json`, the pnpm and yarn equivalents, or `composer outdated --direct --format=json` and `composer audit --format=json` against `composer.lock`), so the results match what those tools tell you. Two direct calls fill the gaps:
 
 - [OSV](https://osv.dev) for advisories the package manager missed, and for the first fixed version, which `npm audit` does not give;
-- the npm registry for each outdated package's repository link, and for the latest version when the package manager can't say (yarn 2 and later have no outdated command).
+- the npm registry or Packagist for each outdated package's repository link, and for the latest version when the package manager can't say (yarn 2 and later have no outdated command) or can't run.
+
+Composer names the latest version but not the newest one your constraint allows, so `wanted` shows `unknown` unless the latest version fits the constraint.
 
 Every outdated package and advisory in the report names its sources. An advisory both sources know is listed once.
 
@@ -35,13 +37,13 @@ Every outdated package and advisory in the report names its sources. An advisory
 
 The first run asks before anything leaves the machine, and remembers the answer:
 
-- `allow`: the package manager's commands, plus OSV and the npm registry for public packages only;
+- `allow`: the package manager's commands, plus OSV and the npm registry or Packagist for public packages only;
 - `package-manager`: only the package manager's commands, which reach the registries your project already uses;
 - `offline`: nothing at all; dependencies as declared and locked.
 
-Packages from your own scope, from a scope or registry that `.npmrc`, `.yarnrc` or `.yarnrc.yml` points elsewhere, packages your lockfile resolves from another registry or a tarball URL, and path, workspace, git and URL dependencies are kept off every request. The report lists each one under `not sent` with its reason, and counts the commands and requests the run made.
+Packages from your own scope, from a scope or registry that `.npmrc`, `.yarnrc` or `.yarnrc.yml` points elsewhere, packages your lockfile resolves from another registry or a tarball URL, and path, workspace, git and URL dependencies are kept off every request. For Composer the same goes for any package `composer.lock` did not take from Packagist (a private Composer repository, a VCS repository, a path or artifact package), for your own vendor's packages unless Packagist served them, and for packages not in the lock yet when `repositories`, a disabled Packagist or an `auth.json` host points elsewhere; a configuration file it cannot read counts the same way. The report lists each one under `not sent` with its reason, and counts the commands and requests the run made.
 
-The review never runs your project's code. Any pnpmfile, or a mention of one in `.npmrc`, `pnpm-workspace.yaml` or `package.json`, and any `yarnPath` or `plugins` in `.yarnrc.yml` or `yarn-path` in `.yarnrc`, means no package manager command: the registry and OSV fill in, and the report says why. An `npmScopes` setting in `.yarnrc.yml` keeps every scoped package off the requests. The package manager comes from your `PATH`, never from inside the repository. A `.deps-review/` folder that git tracks, or that is a link, is refused before anything runs, so a choice committed by someone else can't skip the first question; where git can't confirm the folder is untracked, the run asks again.
+The review never runs your project's code. Any pnpmfile, or a mention of one in `.npmrc`, `pnpm-workspace.yaml` or `package.json`, and any `yarnPath` or `plugins` in `.yarnrc.yml` or `yarn-path` in `.yarnrc`, means no package manager command: the registry and OSV fill in, and the report says why. Composer runs with plugins and scripts off, and a `path` or `artifact` repository, or one with a local URL, means no composer command, since composer would run git inside that folder. An `npmScopes` setting in `.yarnrc.yml` keeps every scoped package off the requests. The package manager comes from your `PATH`, never from inside the repository. A `.deps-review/` folder that git tracks, or that is a link, is refused before anything runs, so a choice committed by someone else can't skip the first question; where git can't confirm the folder is untracked, the run asks again.
 
 ## What a run looks like
 
@@ -65,10 +67,10 @@ The skill keeps its state in `.deps-review/` at the repository root and adds the
 
 Controlla le dipendenze di un progetto con una fonte per ogni affermazione. `audit` elenca ogni pacchetto non aggiornato con la versione installata, quella ammessa dal manifest e l'ultima, e ogni vulnerabilità nota con il link all'advisory e la prima versione che la corregge. Non modifica nessun file del progetto, e i nomi dei pacchetti privati non escono dalla tua macchina.
 
-Installazione: `npx skills@latest add guarriellocristianmichele/supah-skills -s deps-review`, oppure come plugin di Claude Code con `claude plugin install deps-review --marketplace guarriellocristianmichele/supah-skills --scope user`. Richiede Python 3.10 o superiore, git e, per risultati completi, il package manager del progetto (npm, pnpm o yarn).
+Installazione: `npx skills@latest add guarriellocristianmichele/supah-skills -s deps-review`, oppure come plugin di Claude Code con `claude plugin install deps-review --marketplace guarriellocristianmichele/supah-skills --scope user`. Richiede Python 3.10 o superiore, git e, per risultati completi, il package manager del progetto (npm, pnpm, yarn o Composer). Copre i progetti npm, pnpm e yarn e i progetti Composer, come le applicazioni Laravel e Symfony.
 
-- Prima usa i comandi del package manager (`npm outdated --json`, `npm audit --json` o gli equivalenti di pnpm e yarn), poi completa con OSV, per gli advisory mancanti e la prima versione corretta, e con il registry di npm per il link al repository.
+- Prima usa i comandi del package manager (`npm outdated --json`, `npm audit --json`, gli equivalenti di pnpm e yarn, oppure `composer outdated --direct --format=json` e `composer audit --format=json` sul `composer.lock`), poi completa con OSV, per gli advisory mancanti e la prima versione corretta, e con il registry di npm o Packagist per il link al repository. Composer indica l'ultima versione ma non quella più recente ammessa dal vincolo, quindi `wanted` resta `unknown` quando l'ultima versione non rientra nel vincolo.
 - Alla prima esecuzione chiede cosa può uscire dalla macchina e ricorda la risposta: `allow` (comandi del package manager più OSV e registry, solo per i pacchetti pubblici), `package-manager` (solo i comandi del package manager) oppure `offline` (niente rete).
-- I pacchetti del tuo scope, quelli di scope o registry privati indicati in `.npmrc`, `.yarnrc` o `.yarnrc.yml`, quelli che il lockfile risolve da un altro registry o da un URL di tarball e le dipendenze da percorso locale, workspace, git o URL non finiscono mai in una richiesta: il report li elenca sotto `not sent` con il motivo.
-- Non esegue mai codice del progetto: con un pnpmfile (anche solo citato in `.npmrc`, `pnpm-workspace.yaml` o `package.json`), con `yarnPath` o `plugins` in `.yarnrc.yml` o con `yarn-path` in `.yarnrc` salta i comandi del package manager e usa registry e OSV. Con `npmScopes` in `.yarnrc.yml` nessun pacchetto con scope esce dalla macchina. Il package manager viene dal `PATH`, mai da dentro il repository. Una cartella `.deps-review/` tracciata da git o che è un link viene rifiutata prima di fare qualsiasi cosa, e quando git non può confermare che la cartella è fuori dal repository la scelta salvata non vale e la domanda torna.
+- I pacchetti del tuo scope, quelli di scope o registry privati indicati in `.npmrc`, `.yarnrc` o `.yarnrc.yml`, quelli che il lockfile risolve da un altro registry o da un URL di tarball e le dipendenze da percorso locale, workspace, git o URL non finiscono mai in una richiesta. Per Composer vale lo stesso per ogni pacchetto che il `composer.lock` non ha preso da Packagist (repository Composer privato, repository VCS, pacchetto path o artifact), per i pacchetti del tuo vendor se non vengono da Packagist e per quelli non ancora nel lock quando `repositories`, Packagist disattivato o un host in `auth.json` indicano un'altra fonte, e lo stesso vale se uno di questi file non si riesce a leggere. Il report li elenca sotto `not sent` con il motivo.
+- Non esegue mai codice del progetto: con un pnpmfile (anche solo citato in `.npmrc`, `pnpm-workspace.yaml` o `package.json`), con `yarnPath` o `plugins` in `.yarnrc.yml` o con `yarn-path` in `.yarnrc` salta i comandi del package manager e usa registry e OSV. Composer gira senza plugin e script, e con un repository `path` o `artifact`, o con un URL locale, non viene lanciato, perché eseguirebbe git dentro quella cartella. Con `npmScopes` in `.yarnrc.yml` nessun pacchetto con scope esce dalla macchina. Il package manager viene dal `PATH`, mai da dentro il repository. Una cartella `.deps-review/` tracciata da git o che è un link viene rifiutata prima di fare qualsiasi cosa, e quando git non può confermare che la cartella è fuori dal repository la scelta salvata non vale e la domanda torna.
 - Lo stato resta in `.deps-review/` alla radice del repository, esclusa da git tramite `.git/info/exclude`. Ogni problema tiene il suo numero `DEP-` tra un'esecuzione e l'altra, e ogni esecuzione finisce con il comando successivo da lanciare.

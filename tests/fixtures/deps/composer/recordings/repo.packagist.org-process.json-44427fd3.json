@@ -1,0 +1,190 @@
+{
+  "request": {
+    "method": "GET",
+    "url": "https://repo.packagist.org/p2/symfony/process.json"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "minified": "composer/2.0",
+      "packages": {
+        "symfony/process": [
+          {
+            "name": "symfony/process",
+            "description": "Executes commands in sub-processes",
+            "keywords": [],
+            "homepage": "https://symfony.com",
+            "version": "v8.2.2",
+            "version_normalized": "8.2.2.0",
+            "license": [
+              "MIT"
+            ],
+            "authors": [
+              {
+                "name": "Fabien Potencier",
+                "email": "fabien@symfony.com"
+              },
+              {
+                "name": "Symfony Community",
+                "homepage": "https://symfony.com/contributors"
+              }
+            ],
+            "source": {
+              "url": "https://github.com/symfony/process.git",
+              "type": "git",
+              "reference": "c21d3df8c98c303cfe0dc215979fd79a5ebda99d"
+            },
+            "dist": {
+              "url": "https://api.github.com/repos/symfony/process/zipball/c21d3df8c98c303cfe0dc215979fd79a5ebda99d",
+              "type": "zip",
+              "shasum": "",
+              "reference": "c21d3df8c98c303cfe0dc215979fd79a5ebda99d"
+            },
+            "type": "library",
+            "support": {
+              "source": "https://github.com/symfony/process/tree/v8.2.2"
+            },
+            "funding": [
+              {
+                "url": "https://symfony.com/sponsor",
+                "type": "custom"
+              },
+              {
+                "url": "https://github.com/fabpot",
+                "type": "github"
+              },
+              {
+                "url": "https://github.com/nicolas-grekas",
+                "type": "github"
+              },
+              {
+                "url": "https://tidelift.com/funding/github/packagist/symfony/symfony",
+                "type": "tidelift"
+              }
+            ],
+            "time": "2026-12-15T16:58:10+00:00",
+            "published-time": "2026-12-16T08:39:58+00:00",
+            "autoload": {
+              "psr-4": {
+                "Symfony\\Component\\Process\\": ""
+              },
+              "exclude-from-classmap": [
+                "/Tests/"
+              ]
+            },
+            "require": {
+              "php": ">=8.4.1"
+            },
+            "require-dev": {
+              "symfony/config": "^7.4|^8.0",
+              "symfony/dependency-injection": "^8.1"
+            },
+            "conflict": {
+              "symfony/dependency-injection": "<8.1"
+            }
+          },
+          {
+            "version": "v8.2.1",
+            "version_normalized": "8.2.1.0",
+            "source": {
+              "url": "https://github.com/symfony/process.git",
+              "type": "git",
+              "reference": "34dfb1675eb910775c77fed852e9d7195e95ea50"
+            },
+            "dist": {
+              "url": "https://api.github.com/repos/symfony/process/zipball/34dfb1675eb910775c77fed852e9d7195e95ea50",
+              "type": "zip",
+              "shasum": "",
+              "reference": "34dfb1675eb910775c77fed852e9d7195e95ea50"
+            },
+            "support": {
+              "source": "https://github.com/symfony/process/tree/v8.2.1"
+            },
+            "time": "2026-12-08T09:44:47+00:00",
+            "published-time": "2026-12-10T12:19:20+00:00"
+          },
+          {
+            "version": "v8.2.0",
+            "version_normalized": "8.2.0.0",
+            "source": {
+              "url": "https://github.com/symfony/process.git",
+              "type": "git",
+              "reference": "2c176461fd9614ffa1bb292ca7c95205d0e928c9"
+            },
+            "dist": {
+              "url": "https://api.github.com/repos/symfony/process/zipball/2c176461fd9614ffa1bb292ca7c95205d0e928c9",
+              "type": "zip",
+              "shasum": "",
+              "reference": "2c176461fd9614ffa1bb292ca7c95205d0e928c9"
+            },
+            "support": {
+              "source": "https://github.com/symfony/process/tree/v8.2.0"
+            },
+            "time": "2026-11-23T09:50:06+00:00",
+            "published-time": "2026-11-28T12:12:23+00:00"
+          },
+          {
+            "version": "v8.2.0-RC1",
+            "version_normalized": "8.2.0.0-RC1",
+            "support": {
+              "source": "https://github.com/symfony/process/tree/v8.2.0-RC1"
+            },
+            "published-time": "2026-11-25T09:34:22+00:00"
+          },
+          {
+            "version": "v8.2.0-BETA1",
+            "version_normalized": "8.2.0.0-beta1",
+            "source": {
+              "url": "https://github.com/symfony/process.git",
+              "type": "git",
+              "reference": "c9fb4cfeb0fe4b6fdacd0113b46fd54eaa04835f"
+            },
+            "dist": {
+              "url": "https://api.github.com/repos/symfony/process/zipball/c9fb4cfeb0fe4b6fdacd0113b46fd54eaa04835f",
+              "type": "zip",
+              "shasum": "",
+              "reference": "c9fb4cfeb0fe4b6fdacd0113b46fd54eaa04835f"
+            },
+            "support": {
+              "source": "https://github.com/symfony/process/tree/v8.2.0-BETA1"
+            },
+            "time": "2026-11-03T14:34:49+00:00",
+            "published-time": "2026-11-04T12:33:47+00:00"
+          },
+          {
+            "version": "v8.1.15",
+            "version_normalized": "8.1.15.0",
+            "source": {
+              "url": "https://github.com/symfony/process.git",
+              "type": "git",
+              "reference": "40b982efba3bbccf83995c31cd27d0dfa52b7335"
+            },
+            "dist": {
+              "url": "https://api.github.com/repos/symfony/process/zipball/40b982efba3bbccf83995c31cd27d0dfa52b7335",
+              "type": "zip",
+              "shasum": "",
+              "reference": "40b982efba3bbccf83995c31cd27d0dfa52b7335"
+            },
+            "support": {
+              "source": "https://github.com/symfony/process/tree/v8.1.15"
+            },
+            "time": "2026-12-15T16:55:30+00:00",
+            "published-time": "2026-12-16T08:34:57+00:00",
+            "require-dev": "__unset",
+            "conflict": "__unset"
+          }
+        ]
+      },
+      "security-advisories": [
+        {
+          "advisoryId": "PKSA-rkkf-636k-qjb3",
+          "affectedVersions": "<5.4.51|>=6.4,<6.4.33|>=7.3,<7.3.11|>=7.4,<7.4.5|>=8.0,<8.0.5"
+        },
+        {
+          "advisoryId": "PKSA-wws7-mr54-jsny",
+          "affectedVersions": ">=2.0.0,<3.0.0|>=3.0.0,<4.0.0|>=4.0.0,<5.0.0|>=5.0.0,<5.1.0|>=5.1.0,<5.2.0|>=5.2.0,<5.3.0|>=5.3.0,<5.4.0|>=5.4.0,<5.4.46|>=6.0.0,<6.1.0|>=6.1.0,<6.2.0|>=6.2.0,<6.3.0|>=6.3.0,<6.4.0|>=6.4.0,<6.4.14|>=7.0.0,<7.1.0|>=7.1.0,<7.1.7"
+        }
+      ]
+    }
+  }
+}

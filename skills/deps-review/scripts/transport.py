@@ -110,7 +110,8 @@ class Transport:
         path = urllib.parse.unquote(urllib.parse.urlsplit(url).path)
         carried = list(strings(body)) + [path]
         for name in self.private_names:
-            if any(s == name for s in carried) or path.endswith("/" + name) or ("/" + name + "/") in path:
+            # a path segment, with or without a suffix: Packagist asks for /p2/<vendor>/<name>.json
+            if any(s == name for s in carried) or re.search("/%s(?=$|[/.~@])" % re.escape(name), path):
                 raise PrivacyError("refused to send the private package %s to %s" % (name, url))
         for scope in self.private_scopes:
             if any(s.startswith(scope + "/") for s in carried) or ("/" + scope + "/") in path:

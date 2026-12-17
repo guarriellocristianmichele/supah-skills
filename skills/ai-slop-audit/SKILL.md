@@ -1,7 +1,7 @@
 ---
 name: ai-slop-audit
-description: Evidence-backed audit and cleanup of needless complexity across a codebase (dead code, duplication, wrappers, comment noise, tautological tests). Modes audit, plan, publish (GitHub issues), fix <ID> (or several batches in parallel, merged into one branch), verify.
-argument-hint: "audit [path] | plan | publish [B<n>…] | fix <SLOP-ID[,ID]|B<n>|#issue> | fix <B<n>…|#map|all> | verify"
+description: Evidence-backed audit and cleanup of needless complexity across a codebase (dead code, duplication, wrappers, comment noise, tautological tests). Modes audit, scheduled (the weekly audit-only run), plan, publish (GitHub issues), fix <ID> (or several batches in parallel, merged into one branch), verify.
+argument-hint: "audit [path] | scheduled | plan | publish [B<n>…] | fix <SLOP-ID[,ID]|B<n>|#issue> | fix <B<n>…|#map|all> | verify"
 arguments: [mode, target]
 disable-model-invocation: true
 effort: high
@@ -34,13 +34,14 @@ Read the mode's file in `${CLAUDE_SKILL_DIR}/` and follow it to its completion c
 | mode | file | writes |
 |---|---|---|
 | `audit [path]` | `AUDIT.md` | ledger |
+| `scheduled` | `SCHEDULED.md` | ledger, the report issue |
 | `plan` | `PLAN.md` | ledger |
 | `publish [batches]` | `PUBLISH.md` | issue tracker, ledger |
 | `fix <IDs>` | `FIX.md` | code the IDs name, ledger |
 | `fix <B<n>…\|#map\|all>` | `FIX.md` (Several batches) | an integration branch, ledger |
 | `verify` | `VERIFY.md` | ledger |
 
-Code changes happen in `fix` only, for the IDs given; tracker writes in `publish` only, plus the pull request a several-batch `fix` offers at its end and, on the local route, the `State: done` line `fix` writes in a fixed batch's issue file. Any other mode: show the argument-hint and `STATUS.md`, then stop.
+Code changes happen in `fix` only, for the IDs given; tracker writes in `publish` only, plus the pull request a several-batch `fix` offers at its end and, on the local route, the `State: done` line `fix` writes in a fixed batch's issue file. The one other tracker write is the report issue `scheduled` keeps. Any other mode: show the argument-hint and `STATUS.md`, then stop.
 
 ## Ledger
 
@@ -50,7 +51,7 @@ Code changes happen in `fix` only, for the IDs given; tracker writes in `publish
 - `inventory.md`: `| module | paths | entrypoints | status |`, status `pending`, `scanned@<sha>` or `skipped:<reason>`.
 - `findings.md`: one block per finding, schema below. IDs `SLOP-001` upward, never reused.
 - `plan.md`: batches `B1` upward, each with `issue: #<n>` once published (the issue file's path on the local route).
-- `issues/`: on the local route, one `B<n>.md` per published batch and `map.md`; their local forms of `#<n>`, `Closes`, `Refs` and permalinks are in PUBLISH.md, Local issues.
+- `issues/`: on the local route, one `B<n>.md` per published batch, `map.md`, and `report.md` once `scheduled` has run; their local forms of `#<n>`, `Closes`, `Refs` and permalinks are in PUBLISH.md, Local issues.
 - `checks.md`: verification commands, baseline commit, baseline results.
 
 Finding status: `open` → `planned` → `fixed`; `stale`, `rejected:<reason>` or `handoff:<skill>` from any state.

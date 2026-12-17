@@ -1,0 +1,30 @@
+# Scheduled runs keep their state on the tracker
+
+A maintainer wants the code audit to run every week without remembering it. The audit's state is its ledger, `.slop-audit/`, which `.git/info/exclude` keeps out of every commit, so a cloud scheduled task, which clones the repository's default branch afresh on each run, starts with none of it. Without state, each run would judge the whole codebase again and report the same findings every week.
+
+The tracker already holds most of that state: `publish` writes each batch's findings into its issue, with the evidence and a marker, and the map issue names the audited commit. ai-slop-audit gains a mode, `scheduled`, that reads the tracker back as its ledger and keeps one more issue, the **report issue**, for what is not batched yet.
+
+## Decisions
+
+- One report issue per repository, found by the marker `<!-- ai-slop-audit: report -->` at the end of its body, as `publish` finds its own issues by theirs. Its body is the state the next run reads: the last audited commit (`Last run: @<sha>`) and the open findings outside the batches, in the ledger's finding schema. Each run that changes something adds one comment with the new and gone findings, so the issue's history is the audit's history.
+- A run with no code change since the last commit (`git diff --quiet <last> HEAD`) writes nothing. Silence on the report issue means nothing changed.
+- A run in a fresh clone rebuilds `.slop-audit/` from the issues: every inventory row starts at the last audited commit, so the audit's own rule (a row whose paths are unchanged moves to HEAD without a rescan) limits the scan to what changed. Batched findings come from the batch issues and take their status from the issue's state; the rest come from the report body. A finding already on the tracker is never judged again, and a person rejects one by editing its status in the body.
+- The run is audit-only. It writes the ledger and the report issue; code, commits, branches, pull requests, batch issues, labels and closing issues stay with a person, who runs `plan`, `publish` and `fix` from the report. `plan` in a fresh clone rebuilds the ledger the same way, so the report can be worked from any clone.
+- Nobody answers a scheduled run, so a question goes into the report with its options and the item waits.
+- The tracker is reached through `gh api` REST calls: the GitHub proxy of Claude Code's cloud sessions refuses GraphQL, which `gh issue` uses.
+- Projects without a tracker run the same mode on the local route: the report is the file `.slop-audit/issues/report.md` and the local ledger is the state. Its timer is cron or Task Scheduler running `claude -p "/ai-slop-audit scheduled"`. `/loop` does not fit: it fires only while its session stays open, and it hands a user-invoked skill to Claude as plain text.
+
+## Considered options
+
+- Commit the ledger to the repository, or to a branch of its own: rejected. The ledger stays untracked by design, and a scheduled run that commits or pushes is a run that writes to the repository, which the spec rules out.
+- One new issue per run: rejected. A weekly issue fills the tracker with copies of the same findings.
+- A GitHub Actions workflow on a `schedule` trigger: not chosen. It needs an API key stored as a repository secret and runs outside the session tools the skill is written for; a cloud scheduled task needs neither.
+- Rebuilding state from the map issue alone: rejected. The map lists batches, and findings outside any batch (report-only ones, those not planned yet) would be judged again every week.
+
+## Consequences
+
+- The run itself has no automated test: acceptance is one real scheduled run that opens or updates a single report issue, and a second run with no code change that adds nothing. `tests/test_audit_schedule.py` checks the instructions the agent follows.
+- Finding IDs on the tracker continue from the highest one seen there. A local ledger with unpublished findings numbers apart from it, so a person working from the report plans in a clone without `.slop-audit/`.
+- A report body past GitHub's 65,536 characters keeps each finding's header and location, and its full block stays in the comment that first reported it.
+- A history rewrite that drops the last audited commit turns the next run into a first run, and its comment says so.
+- `deps-review audit` follows the same pattern with a report issue and a marker of its own.

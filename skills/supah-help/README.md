@@ -50,6 +50,7 @@ With no arguments it asks which of four groups your situation is in (code, docs 
 | docs that may have drifted from the code | `/doc-truth` |
 | outdated dependencies, or which ones have a known vulnerability | `/deps-review audit` |
 | tests you don't trust | `/mutation-check <file> <test command>` |
+| code or a command that is too slow | `/perf-check <function or command> [test command]`: a benchmark, a profile, and only the changes that beat the noise |
 | fine text flagged as slop | keep with reason `fp`, `scan.py verdict`, now and then `scan.py audit` |
 | skills that learn from you and remember your corrections | nothing: each skill keeps lessons in `.supah/LESSONS.md`, each scanner moves a rule's tier after 30 of your verdicts |
 | many files, or a slow machine | `orchestrate` runs on its own; `/orchestrate` for your own jobs |

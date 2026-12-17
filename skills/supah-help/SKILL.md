@@ -1,6 +1,6 @@
 ---
 name: supah-help
-description: Ask which supah skill or flow fits your situation, and why. A router over ai-slop-audit, ai-slop-design, ai-slop-prose, buyer-panel, context-audit, deps-review, doc-truth, mutation-check, orchestrate and the slop-guard hooks, with how they pair with mattpocock/skills.
+description: Ask which supah skill or flow fits your situation, and why. A router over ai-slop-audit, ai-slop-design, ai-slop-prose, buyer-panel, context-audit, deps-review, doc-truth, mutation-check, orchestrate, perf-check and the slop-guard hooks, with how they pair with mattpocock/skills.
 argument-hint: "[what you are trying to do]"
 disable-model-invocation: true
 ---
@@ -43,6 +43,7 @@ Every recommendation follows these five habits. State the one behind each step y
 | docs that may no longer match the code (renamed scripts, dead links, removed flags) | `/doc-truth` | every claim is checked against the repository before anything is rewritten; a doc is fixed when the code changed on purpose, and the code is reported when it lost what the doc promises |
 | facing a pile of dependency updates, or wanting to know which installed packages are outdated or have a known vulnerability | `/deps-review audit` | the package manager's own commands come first, then OSV and the registry fill the gaps; every outdated version and advisory carries its source and link, the first run asks what may leave the machine, and private packages never do |
 | unsure whether the tests protect a refactor, or suspecting a test checks nothing | `/mutation-check <file> --function <name> <test command>` | each change the tests let through is a behaviour nobody checks; a survivor is called equivalent or a gap only after reading it |
+| holding code or a command that is too slow, or a claim that a change made it faster | `/perf-check <function, endpoint or command> [test command]` | "slow" becomes a benchmark median with its spread; the profile picks what to change, and a change stays only when it beats the noise with the tests green, so the report has before and after numbers for each one |
 
 ### Cleaning what people see: pages, design and text
 

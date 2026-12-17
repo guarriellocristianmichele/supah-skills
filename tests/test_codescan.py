@@ -149,12 +149,12 @@ class PHP(unittest.TestCase):
 
 
 # rule -> lines its slop fixture (tests/fixtures/code/php/<rule>.slop.php) is flagged on by each reader;
-# rules that need structure are off for line patterns
+# the docblock and type-check rules need the tokens and are off for line patterns
 PHP_STRUCTURE = {
     "catch-rethrow": {"tokenizer": [13, 22], "line-patterns": [13, 22]},
     "swallowed-exception": {"tokenizer": [11, 15], "line-patterns": [11, 15]},
-    "forwarding-wrapper": {"tokenizer": [10, 15, 21], "line-patterns": []},
-    "bool-return": {"tokenizer": [5, 16], "line-patterns": []},
+    "forwarding-wrapper": {"tokenizer": [10, 15, 21], "line-patterns": [10, 15, 21]},
+    "bool-return": {"tokenizer": [5, 16], "line-patterns": [5, 16]},
     "restating-docblock": {"tokenizer": [10, 20], "line-patterns": []},
     "docblock-type-echo": {"tokenizer": [12, 13, 14], "line-patterns": []},
     "annotated-type-check": {"tokenizer": [9, 19], "line-patterns": []},
@@ -184,7 +184,8 @@ class PHPStructure(unittest.TestCase):
     def test_pathological_input_scans_in_linear_time(self):
         # slop-guard scans every save: no PHP pattern may backtrack on a long unclosed catch or @param line
         source = "<?php\ntry { f(); } catch (" + "a " * 20000 + "\n/**\n * @param " + " " * 20000 + "x\n */\n" \
-                 "function g(int $a) {}\n"
+                 "function g(int $a) {}\n" + "if (" * 5000 + "\nfunction h(" + "$a " * 20000 + "\n" \
+                 "function k($a): int { return g(" + "$a, " * 20000 + "\n"
         with tempfile.TemporaryDirectory() as d:
             path, tiny = os.path.join(d, "slow.php"), os.path.join(d, "tiny.php")
             for name, text in ((path, source), (tiny, "<?php\nfunction g(int $a) {}\n")):

@@ -91,6 +91,39 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class ConstraintEdges(unittest.TestCase):
+    """Inputs the mutation check found no test using (skills/mutation-check on versions.py)."""
+
+    def test_pep_440_arbitrary_equality_matches_the_text(self):
+        self.assertTrue(versions.satisfies("1.0", "===1.0", "pep440"))
+        self.assertFalse(versions.satisfies("1.0.0", "===1.0", "pep440"))
+
+    def test_a_bare_wildcard_bound_allows_everything_or_nothing_known(self):
+        self.assertTrue(versions.satisfies("0.0.1", ">=*", "npm"))
+        self.assertIsNone(versions.satisfies("0.0.1", "<*", "npm"))
+
+    def test_latest_is_any_version_for_npm_only(self):
+        self.assertTrue(versions.satisfies("1.0.0", "latest", "npm"))
+        self.assertIsNone(versions.satisfies("1.0.0", "latest", "composer"))
+
+    def test_a_hyphen_range_with_an_unreadable_side_is_unknown(self):
+        for text in ("1.2.3 - foo", "1.2.3 - 2.x", "foo - 1.2.3"):
+            with self.subTest(text=text):
+                self.assertIsNone(versions.satisfies("1.5.0", text, "npm"))
+
+    def test_a_partial_upper_bound_of_a_hyphen_range_is_a_wildcard_in_composer_too(self):
+        # getcomposer.org: "1.0 - 2.0 is equivalent to >=1.0.0 <2.1 as the 2.0 becomes 2.0.*";
+        # "1.0.0 - 2.1.0 is equivalent to >=1.0.0 <=2.1.0"
+        self.assertTrue(versions.satisfies("2.0.5", "1.0 - 2.0", "composer"))
+        self.assertFalse(versions.satisfies("2.1.0", "1.0 - 2.0", "composer"))
+        self.assertTrue(versions.satisfies("2.1.0", "1.0.0 - 2.1.0", "composer"))
+        self.assertFalse(versions.satisfies("2.1.0.1", "1.0.0 - 2.1.0", "composer"))
+
+    def test_bounds_are_exclusive_where_the_operator_says_so(self):
+        self.assertTrue(versions.satisfies("1.27.0-0", "!=1.26.*", "pep440"))
+        self.assertFalse(versions.satisfies("2.0.0-0", "<2.0.0", "npm"))
+
+
 from test_deps import Fixture, read  # noqa: E402
 
 
@@ -154,13 +187,22 @@ class Project(unittest.TestCase):
         git(self.project, "commit", "-qm", "fixture")
         self.subprocess, self.json = subprocess, json
 
-    def audit(self, *args, code=0):
+    def audit(self, *args, code=0, network="offline", replay=None):
+        """deps.py audit --json under network; replay is {name: (request, response)} written as the recordings
+        every command and request is answered from (transport.py's format)."""
         env = {k: v for k, v in os.environ.items()
                if not k.lower().startswith(("npm_config_", "yarn_", "corepack_", "pip_", "uv_", "deps_review_"))}
         env.update(PYTHONIOENCODING="utf-8", HOME=self.tmp, USERPROFILE=self.tmp, APPDATA=self.tmp,
                    COMPOSER_HOME=os.path.join(self.tmp, "composer-home"))
+        if replay is not None:
+            folder = os.path.join(self.tmp, "recordings")
+            os.makedirs(folder, exist_ok=True)
+            for name, (request, response) in replay.items():
+                with open(os.path.join(folder, name + ".json"), "w", encoding="utf-8") as f:
+                    self.json.dump({"request": request, "response": response}, f)
+            env["DEPS_REVIEW_REPLAY"] = folder
         result = self.subprocess.run([sys.executable, os.path.join(SCRIPTS, "deps.py"), "audit", "--json",
-                                      "--network", "offline", *args], cwd=self.project, env=env,
+                                      "--network", network, *args], cwd=self.project, env=env,
                                      capture_output=True, text=True, encoding="utf-8", timeout=120)
         self.assertEqual(result.returncode, code, result.stdout + result.stderr)
         return self.json.loads(result.stdout) if code == 0 else result
@@ -336,3 +378,172 @@ class ManifestArgument(Project):
                 result = self.run_in(self.project, path)
                 self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
                 self.assertIn("not a manifest of the audit in progress", result.stderr)
+
+
+class ProjectFiles(Project):
+    """The readers every ecosystem shares (ecosystems/_common.py), through the audit and the runtimes()
+    each module exposes: inputs the mutation check found no test using."""
+
+    def test_a_manifest_holding_json_that_is_not_an_object_fails_with_that_reason(self):
+        self.make({"package.json": "[]"})
+        report = self.manifest(self.audit(), "package.json")
+        self.assertEqual(report["failed"], "ValueError: package.json holds no JSON object")
+
+    def test_composer_without_a_lockfile_says_so(self):
+        self.make({"composer.json": {"name": "me/app", "require": {"monolog/monolog": "^2.0"}}})
+        report = self.manifest(self.audit(), "composer.json")
+        self.assertNotIn("failed", report)
+        self.assertIn("no composer.lock: installed versions come from composer alone", report["notes"])
+        self.assertEqual([(d["name"], d["installed"]) for d in report["dependencies"]], [("monolog/monolog", None)])
+
+    def test_the_node_version_comes_from_nvmrc_when_engines_names_none(self):
+        from ecosystems import npm
+        self.make({"apps/web/package.json": {"name": "web"}, ".nvmrc": "v20.11.1\n"})
+        manifest = os.path.join(self.project, "apps", "web", "package.json")
+        self.assertEqual(npm.runtimes(manifest, self.project),
+                         [{"product": "nodejs", "version": "v20.11.1", "declared_in": ".nvmrc"}])
+
+    def test_no_engines_and_no_version_file_declare_no_runtime(self):
+        from ecosystems import npm
+        self.make({"package.json": {"name": "web"}})
+        self.assertEqual(npm.runtimes(os.path.join(self.project, "package.json"), self.project), [])
+
+    def test_json_after_a_warning_spanning_several_lines_is_read(self):
+        from ecosystems._common import json_docs
+        self.assertEqual(json_docs('Warning: the lock file is not up to date\n{\n  "installed": []\n}\n'),
+                         [{"installed": []}])
+        self.assertEqual(json_docs('{"type": "a"}\n{"type": "b"}\n'), [{"type": "a"}, {"type": "b"}])
+        self.assertEqual(json_docs("not json 1"), [])
+
+
+def npm_answers(outdated, audit):
+    """Recordings of `npm outdated --json` and `npm audit --json` run at the project's root."""
+    return {"outdated": ({"command": ["npm", "outdated", "--json"], "cwd": "."}, {"exit": 1, "stdout": outdated}),
+            "audit": ({"command": ["npm", "audit", "--json"], "cwd": "."}, {"exit": 1, "stdout": audit})}
+
+
+class NpmOutput(Project):
+    """npm's own outdated and audit output, read under the package-manager choice: inputs the mutation check
+    found no test using."""
+    LOCK = {"lockfileVersion": 3, "packages": {"": {"name": "app"}, **{
+        "node_modules/%s" % n: {"version": v, "resolved": "https://registry.npmjs.org/%s/-/%s-%s.tgz" % (n, n, v)}
+        for n, v in (("lodash", "4.17.20"), ("react", "18.0.0"), ("chalk", "4.1.2"))}}}
+    PACKAGE = {"name": "app", "dependencies": {"lodash": "^4.17.0", "react": "^18.0.0", "chalk": "^4.0.0"}}
+
+    def run_npm(self, outdated, audit):
+        self.make({"package.json": self.PACKAGE, "package-lock.json": self.LOCK})
+        return self.manifest(self.audit(network="package-manager", replay=npm_answers(outdated, audit)), "package.json")
+
+    def test_only_a_package_behind_its_latest_version_is_outdated(self):
+        report = self.run_npm({"lodash": {"current": "4.17.20", "wanted": "4.17.21", "latest": "4.17.21"},
+                               "react": {"current": "18.0.0", "wanted": "18.0.0", "latest": "18.0.0"},
+                               "chalk": {"current": "4.1.2", "wanted": "4.1.2"}}, {})
+        self.assertEqual([(o["name"], o["installed"], o["latest"]) for o in report["outdated"]],
+                         [("lodash", "4.17.20", "4.17.21")])
+        self.assertEqual([n for n in report["notes"] if "failed" in n], [])
+
+    def test_npm_6_advisories_take_the_versions_found_and_need_no_link(self):
+        legacy = {"advisories": {"1523": {"module_name": "lodash", "id": 1523, "title": "Prototype Pollution",
+                                          "severity": "high", "cves": ["CVE-2019-10744"], "patched_versions": ">=4.17.12",
+                                          "findings": [{"version": "4.17.11"}]}}}
+        report = self.run_npm({}, legacy)
+        self.assertEqual([(a["package"], a["installed"], a["advisory"], a["url"], a["first_fixed"])
+                          for a in report["advisories"]],
+                         [("lodash", "4.17.11", "npm-1523", "", "4.17.12")])  # the version npm found, not the lock's
+
+    def test_a_failed_outdated_run_is_noted(self):
+        report = self.run_npm({"error": {"code": "E404", "summary": "Not found"}}, {})
+        self.assertIn("npm outdated --json failed: E404 Not found", report["notes"])
+
+
+class NpmProjectCode(Project):
+    def test_engines_without_a_version_fall_back_to_the_version_file(self):
+        from ecosystems import npm
+        for node in ("*", 18, None):
+            with self.subTest(node=node):
+                self.make({"package.json": {"name": "web", "engines": {"node": node}}, ".node-version": "20.1.0\n"})
+                self.assertEqual(npm.runtimes(os.path.join(self.project, "package.json"), self.project),
+                                 [{"product": "nodejs", "version": "20.1.0", "declared_in": ".node-version"}])
+
+    def test_a_dev_engines_package_manager_npm_cannot_vouch_for_keeps_it_from_running(self):
+        from ecosystems import npm
+        for wanted in ({"name": "bun"}, {"name": "npm", "version": "https://evil.example/npm.tgz"}, ["npm"]):
+            with self.subTest(wanted=wanted):
+                self.make({"package.json": {"name": "web", "devEngines": {"packageManager": wanted}}})
+                self.assertEqual(npm.runs_project_code("npm", self.project, self.project),
+                                 "devEngines.packageManager in package.json")
+        self.make({"package.json": {"name": "web", "devEngines": {"packageManager": {"name": "pnpm", "version": "^9"}}}})
+        self.assertIsNone(npm.runs_project_code("npm", self.project, self.project))
+
+    def test_the_audit_hands_every_private_name_to_the_transport_guard(self):
+        from ecosystems import npm
+        from transport import Transport
+        self.make({"package.json": {"name": "@me/app", "dependencies": {"@me/ui": "^1.0.0", "local": "file:../local",
+                                                                       "lodash": "^4.17.0"}}})
+        transport = Transport(self.project, "offline")
+        npm.audit(os.path.join(self.project, "package.json"), transport, {})
+        self.assertEqual([transport.is_private(n) for n in ("@me/ui", "@me/other", "local", "lodash")],
+                         [True, True, True, False])
+
+
+COMPOSER_ENV = {"COMPOSER_ROOT_VERSION": "dev-main", "COMPOSER_HOME": "<fresh folder>", "COMPOSER_CACHE_DIR": "<fresh folder>"}
+COMPOSER_FLAGS = ["--locked", "--format=json", "--no-plugins", "--no-scripts", "--no-interaction"]
+MONOLOG = {"name": "monolog/monolog", "version": "2.9.1", "notification-url": "https://packagist.org/downloads/",
+           "dist": {"type": "zip", "url": "https://api.github.com/repos/Seldaek/monolog/zipball/abc"}}
+
+
+class ComposerSources(Project):
+    """Where composer.json says packages come from, and what composer and Packagist answer: inputs the
+    mutation check found no test using."""
+
+    def sources(self, repositories):
+        from ecosystems import composer
+        self.make({"composer.json": {"name": "me/app"}})
+        os.environ["COMPOSER_HOME"], old = os.path.join(self.tmp, "composer-home"), os.environ.get("COMPOSER_HOME")
+        try:
+            return composer.private_sources(self.project, {"repositories": repositories})
+        finally:
+            os.environ.pop("COMPOSER_HOME") if old is None else os.environ.__setitem__("COMPOSER_HOME", old)
+
+    def test_packagist_named_as_a_composer_repository_is_public(self):
+        self.assertEqual(self.sources([{"type": "composer", "url": "https://repo.packagist.org"}]), [])
+
+    def test_packagist_url_under_another_type_or_an_entry_of_unknown_shape_is_private(self):
+        self.assertEqual(len(self.sources([{"type": "vcs", "url": "https://packagist.org"}])), 1)
+        self.assertEqual(self.sources(["https://example.org/repo"]), ["unknown repository ? in composer.json"])
+
+    def test_a_failed_composer_audit_is_noted(self):
+        self.make({"composer.json": {"name": "me/app", "require": {"monolog/monolog": "^2.0"}},
+                   "composer.lock": {"packages": [MONOLOG], "packages-dev": []}})
+        command = lambda verb, *extra: {"command": ["composer", verb, *extra, *COMPOSER_FLAGS], "cwd": ".",
+                                        "env": COMPOSER_ENV}
+        report = self.manifest(self.audit(network="package-manager", replay={
+            "outdated": (command("outdated", "--direct"), {"exit": 0, "stdout": {"locked": []}}),
+            "audit": (command("audit"), {"exit": 1, "stdout": "Could not read the lock file"})}), "composer.json")
+        self.assertIn("composer audit --locked --format=json --no-plugins --no-scripts --no-interaction failed: "
+                      "exit 1 with no JSON output", report["notes"])
+
+    def test_packagist_and_osv_out_of_reach_are_noted(self):
+        from ecosystems import composer
+        from transport import Transport
+
+        class Down(Transport):
+            def _http(self, request, accept=None):
+                raise OSError("unreachable")
+
+        self.make({"composer.json": {"name": "me/app", "require": {"monolog/monolog": "^2.0"},
+                                     "repositories": [{"type": "path", "url": "../lib"}]},
+                   "composer.lock": {"packages": [MONOLOG], "packages-dev": []}})
+        report = composer.audit(os.path.join(self.project, "composer.json"), Down(self.project, "allow"), {})
+        self.assertIn("repo.packagist.org unreachable: unreachable", report["notes"])
+        self.assertIn("api.osv.dev unreachable: unreachable", report["notes"])
+
+    def test_a_release_published_as_a_zip_names_its_repository_from_the_zip_url(self):
+        from ecosystems import composer
+
+        class Packagist:
+            def get_json(self, url):
+                return {"packages": {"me/lib": [{"version": "2.0.0", "dist": {
+                    "url": "https://api.github.com/repos/me/lib/zipball/0123abc"}}]}}
+
+        self.assertEqual(composer.packagist_latest(Packagist(), "me/lib"), ("2.0.0", "https://github.com/me/lib"))

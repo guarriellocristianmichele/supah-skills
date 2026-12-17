@@ -139,7 +139,7 @@ def constraint(text, flavor):
             if low is None or high is None or high[1] or not high[0]:
                 return None
             numbers = high[0]
-            full = len(numbers) >= 3 or flavor == "composer"
+            full = len(numbers) >= 3  # a partial upper bound is a wildcard: `1.0 - 2.0` means <2.1 (npm, Composer)
             alternatives.append(low + [("<=", _bound(numbers, high[2])) if full else ("<", _bump(numbers, len(numbers) - 1))])
             continue
         terms = []

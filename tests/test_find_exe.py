@@ -6,6 +6,7 @@ import importlib.util
 import os
 import re
 import shutil
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -19,9 +20,16 @@ EXE = "git.exe" if os.name == "nt" else "git"
 
 
 def load(name):
+    """The script as a module, its own folder on sys.path while it loads (transport imports ecosystems), so
+    the test passes alone as well as after the tests that put that folder there."""
     spec = importlib.util.spec_from_file_location("planting_" + name, SCRIPTS[name])
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    folder = os.path.dirname(SCRIPTS[name])
+    sys.path.insert(0, folder)
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.path.remove(folder)
     return module
 
 

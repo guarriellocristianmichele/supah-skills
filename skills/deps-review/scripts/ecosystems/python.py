@@ -450,10 +450,9 @@ def installed(site):
             url = direct.get("url") or ""
             reason = "vcs" if "vcs_info" in direct else "path" if "dir_info" in direct or url.startswith("file:") else "url"
         found[name] = (version, reason, editable)
-    # a develop install leaves an .egg-link, a PEP 660 one an __editable__ .pth: an .egg-info alone proves nothing
+    # editable only with proof tied to the distribution: its direct_url.json above, or a develop install's
+    # .egg-link; an .egg-info or an __editable__ .pth alone proves nothing
     linked = {canonical(os.path.basename(p)[:-len(".egg-link")]) for p in glob.glob(os.path.join(site, "*.egg-link"))}
-    linked |= {canonical(re.sub(r"^__editable__\.|(-[^-]*)?\.pth$", "", os.path.basename(p)))
-               for p in glob.glob(os.path.join(site, "__editable__.*.pth"))}
     for name in linked:
         version, reason, _ = found.get(name, (None, None, False))
         found[name] = (version, reason or "path", True)

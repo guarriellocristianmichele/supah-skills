@@ -426,10 +426,18 @@ class Python(Fixture):
         report = self.audit("--network", "allow")
         self.assertNotIn(PIP_LIST, report["network"]["commands"])
 
-    def test_an_editable_install_with_its_pth_file_lets_pip_list_run(self):
+    def test_an_editable_pth_file_alone_is_not_an_editable_install(self):
         self.install("acme_billing-3.2.0.dist-info", {"METADATA": "Metadata-Version: 2.1\nName: acme-billing\nVersion: 3.2.0\n"})
         site = os.path.join(self.project, ".venv", "Lib", "site-packages")
         self.write(os.path.join(site, "__editable__.acme_billing-3.2.0.pth"), "/home/dev/acme-billing/src\n")
+        report = self.audit("--network", "allow")
+        self.assertNotIn(PIP_LIST, report["network"]["commands"])
+
+    def test_a_private_package_installed_with_an_egg_link_lets_pip_list_run(self):
+        # a develop install: pip list --exclude-editable leaves it out of every index query
+        self.install("acme_billing.egg-info", {"PKG-INFO": "Metadata-Version: 1.1\nName: acme-billing\nVersion: 3.2.0\n"})
+        site = os.path.join(self.project, ".venv", "Lib", "site-packages")
+        self.write(os.path.join(site, "acme-billing.egg-link"), "/home/dev/acme-billing\n.\n")
         report = self.audit("--network", "allow")
         self.assertIn(PIP_LIST, report["network"]["commands"])
 

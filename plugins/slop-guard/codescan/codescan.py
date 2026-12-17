@@ -88,15 +88,11 @@ def name_words(name):
 
 
 def tier_of(rule, lang):
-    """The calibrated tier; for a language with no calibration entry yet, the rule's lowest calibrated
-    tier in the other languages (judged precision is per rule, ADR 0010); else the designed tier."""
+    """The calibrated tier of the rule in this language (ADR 0010), else the designed tier."""
     tier = RULES[rule][1]
     if os.path.exists(CALIBRATION_FILE) and not os.environ.get("SUPAH_CODE_NO_CALIBRATION"):
         with open(CALIBRATION_FILE, encoding="utf-8") as f:
-            rules = json.load(f).get("rules", {})
-        own = rules.get("%s/%s" % (rule, lang))
-        others = [v["tier"] for k, v in rules.items() if k.rpartition("/")[0] == rule and "tier" in v]
-        tier = own["tier"] if own and "tier" in own else max(others, key="SMW".index) if others else tier
+            tier = json.load(f).get("rules", {}).get("%s/%s" % (rule, lang), {}).get("tier", tier)
     return tier
 
 

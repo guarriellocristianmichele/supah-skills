@@ -31,7 +31,7 @@ A small group of findings fixed and reverted together, and published as one issu
 _Avoid_: ticket (the tracker's word), PR, chunk
 
 **Report-only**:
-A category whose findings are falsified, reported and kept in the ledger, while `plan` puts them in no batch; a new category ships this way until a judged sample measures its precision at 70% or more, and `unpinned-input` stays this way for good.
+A finding that is falsified, reported and kept in the ledger while `plan` puts it in no batch: every finding of a new model-judged category until a judged sample measures its precision at 70% or more, an `inconsistent-errors` finding with no written convention, and every `unpinned-input` finding for good.
 _Avoid_: advisory, warning-only
 
 **Configured analyzer**:

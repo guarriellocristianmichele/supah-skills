@@ -29,10 +29,11 @@ class Definitions(unittest.TestCase):
                 self.assertIn("Evidence:", body)
                 self.assertIn("Cure:", body)
 
-    def test_each_category_ships_report_only(self):
+    def test_dead_and_duplicate_config_are_planned_and_unpinned_input_is_report_only(self):
+        # story 80: infrastructure findings go through the same plan and fix flow as code findings
         for name in INFRASTRUCTURE:
             with self.subTest(name):
-                self.assertTrue(category(name).startswith(" (report-only)"))
+                self.assertEqual(category(name).startswith(" (report-only)"), name == "unpinned-input")
 
     def test_dead_config_covers_env_variables_docker_stages_and_ci_jobs(self):
         body = category("dead-config")

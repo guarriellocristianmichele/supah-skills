@@ -1,0 +1,75 @@
+{
+  "request": {
+    "method": "GET",
+    "url": "https://api.osv.dev/v1/vulns/GHSA-5phf-pp7p-vc2r"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": "GHSA-5phf-pp7p-vc2r",
+      "summary": "Using default SSLContext for HTTPS requests in an HTTPS proxy doesn't verify certificate hostname for proxy connection",
+      "aliases": [
+        "CVE-2021-28363",
+        "PYSEC-2021-59"
+      ],
+      "modified": "2026-07-08T06:28:26.820684687Z",
+      "published": "2021-03-19T19:42:11Z",
+      "database_specific": {
+        "severity": "MODERATE",
+        "github_reviewed": true,
+        "github_reviewed_at": "2021-03-19T19:41:48Z",
+        "nvd_published_at": "2021-03-15T18:15:00Z",
+        "cwe_ids": [
+          "CWE-295"
+        ]
+      },
+      "references": [
+        {
+          "type": "WEB",
+          "url": "https://github.com/urllib3/urllib3/security/advisories/GHSA-5phf-pp7p-vc2r"
+        },
+        {
+          "type": "ADVISORY",
+          "url": "https://nvd.nist.gov/vuln/detail/CVE-2021-28363"
+        },
+        {
+          "type": "WEB",
+          "url": "https://github.com/urllib3/urllib3/commit/8d65ea1ecf6e2cdc27d42124e587c1b83a3118b0"
+        }
+      ],
+      "affected": [
+        {
+          "package": {
+            "name": "urllib3",
+            "ecosystem": "PyPI",
+            "purl": "pkg:pypi/urllib3"
+          },
+          "ranges": [
+            {
+              "type": "ECOSYSTEM",
+              "events": [
+                {
+                  "introduced": "1.26.0"
+                },
+                {
+                  "fixed": "1.26.4"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "schema_version": "1.9.0",
+      "severity": [
+        {
+          "type": "CVSS_V3",
+          "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:L/A:N"
+        },
+        {
+          "type": "CVSS_V4",
+          "score": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,71 @@
+{
+  "request": {
+    "method": "GET",
+    "url": "https://api.osv.dev/v1/vulns/GHSA-gm62-xv2j-4w53"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": "GHSA-gm62-xv2j-4w53",
+      "summary": "urllib3 allows an unbounded number of links in the decompression chain",
+      "aliases": [
+        "CVE-2025-66418",
+        "PYSEC-2026-1998"
+      ],
+      "modified": "2026-09-10T03:50:58.741847479Z",
+      "published": "2025-12-05T18:15:19Z",
+      "database_specific": {
+        "github_reviewed_at": "2025-12-05T18:15:19Z",
+        "nvd_published_at": "2025-12-05T16:15:51Z",
+        "cwe_ids": [
+          "CWE-770"
+        ],
+        "severity": "HIGH",
+        "github_reviewed": true
+      },
+      "references": [
+        {
+          "type": "WEB",
+          "url": "https://github.com/urllib3/urllib3/security/advisories/GHSA-gm62-xv2j-4w53"
+        },
+        {
+          "type": "ADVISORY",
+          "url": "https://nvd.nist.gov/vuln/detail/CVE-2025-66418"
+        },
+        {
+          "type": "WEB",
+          "url": "https://github.com/urllib3/urllib3/commit/24d7b67eac89f94e11003424bcf0d8f7b72222a8"
+        }
+      ],
+      "affected": [
+        {
+          "package": {
+            "name": "urllib3",
+            "ecosystem": "PyPI",
+            "purl": "pkg:pypi/urllib3"
+          },
+          "ranges": [
+            {
+              "type": "ECOSYSTEM",
+              "events": [
+                {
+                  "introduced": "1.24"
+                },
+                {
+                  "fixed": "2.6.0"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "schema_version": "1.9.0",
+      "severity": [
+        {
+          "type": "CVSS_V4",
+          "score": "CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:N/VI:N/VA:H/SC:N/SI:N/SA:H"
+        }
+      ]
+    }
+  }
+}

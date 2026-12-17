@@ -1,0 +1,72 @@
+{
+  "request": {
+    "method": "GET",
+    "url": "https://api.osv.dev/v1/vulns/GHSA-xgmm-8j9v-c9wx"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": "GHSA-xgmm-8j9v-c9wx",
+      "summary": "PyJWT: Public-key JWK accepted as HMAC secret enables forged HS256 tokens when mixed families are allowed",
+      "aliases": [
+        "CVE-2026-48526",
+        "PYSEC-2026-179"
+      ],
+      "modified": "2026-09-10T03:51:09.678127621Z",
+      "published": "2026-06-15T19:28:06Z",
+      "database_specific": {
+        "github_reviewed": true,
+        "github_reviewed_at": "2026-06-15T19:28:06Z",
+        "nvd_published_at": "2026-05-28T16:16:29Z",
+        "cwe_ids": [
+          "CWE-287",
+          "CWE-347"
+        ],
+        "severity": "HIGH"
+      },
+      "references": [
+        {
+          "type": "WEB",
+          "url": "https://github.com/jpadilla/pyjwt/security/advisories/GHSA-xgmm-8j9v-c9wx"
+        },
+        {
+          "type": "ADVISORY",
+          "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-48526"
+        },
+        {
+          "type": "WEB",
+          "url": "https://github.com/pypa/advisory-database/tree/main/vulns/pyjwt/PYSEC-2026-179.yaml"
+        }
+      ],
+      "affected": [
+        {
+          "package": {
+            "name": "pyjwt",
+            "ecosystem": "PyPI",
+            "purl": "pkg:pypi/pyjwt"
+          },
+          "ranges": [
+            {
+              "type": "ECOSYSTEM",
+              "events": [
+                {
+                  "introduced": "0"
+                },
+                {
+                  "fixed": "2.13.0"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "schema_version": "1.9.0",
+      "severity": [
+        {
+          "type": "CVSS_V3",
+          "score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:N"
+        }
+      ]
+    }
+  }
+}

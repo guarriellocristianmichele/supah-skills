@@ -1,0 +1,78 @@
+{
+  "request": {
+    "method": "GET",
+    "url": "https://api.osv.dev/v1/vulns/PYSEC-2023-192"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": "PYSEC-2023-192",
+      "aliases": [
+        "CVE-2023-43804",
+        "GHSA-v845-jxx5-vc9f"
+      ],
+      "modified": "2023-11-08T04:13:33.452167Z",
+      "published": "2023-10-04T17:15:00Z",
+      "references": [
+        {
+          "type": "ADVISORY",
+          "url": "https://github.com/urllib3/urllib3/security/advisories/GHSA-v845-jxx5-vc9f"
+        },
+        {
+          "type": "WEB",
+          "url": "https://lists.debian.org/debian-lts-announce/2023/10/msg00012.html"
+        }
+      ],
+      "affected": [
+        {
+          "package": {
+            "name": "urllib3",
+            "ecosystem": "PyPI",
+            "purl": "pkg:pypi/urllib3"
+          },
+          "ranges": [
+            {
+              "type": "GIT",
+              "repo": "https://github.com/urllib3/urllib3",
+              "events": [
+                {
+                  "introduced": "0"
+                },
+                {
+                  "fixed": "644124ecd0b6e417c527191f866daa05a5a2056d"
+                },
+                {
+                  "fixed": "01220354d389cd05474713f8c982d05c9b17aafb"
+                }
+              ]
+            },
+            {
+              "type": "ECOSYSTEM",
+              "events": [
+                {
+                  "introduced": "2.0.0"
+                },
+                {
+                  "fixed": "2.0.6"
+                },
+                {
+                  "introduced": "0"
+                },
+                {
+                  "fixed": "1.26.17"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "schema_version": "1.7.3",
+      "severity": [
+        {
+          "type": "CVSS_V3",
+          "score": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:N"
+        }
+      ]
+    }
+  }
+}

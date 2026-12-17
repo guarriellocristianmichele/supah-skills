@@ -1,0 +1,28 @@
+[project]
+name = "shopfront-api"
+version = "0.1.0"
+description = "The shop's HTTP API"
+requires-python = ">=3.10"
+dependencies = [
+    "requests>=2.25,<3",
+    "acme-utils",
+]
+
+[project.optional-dependencies]
+billing = ["acme-billing>=3.2"]
+
+[dependency-groups]
+dev = ["pyjwt>=2.0"]
+
+[tool.uv.sources]
+acme-utils = { path = "libs/acme-utils", editable = true }
+acme-billing = { index = "acme" }
+
+[[tool.uv.index]]
+name = "acme"
+url = "https://pypi.acme.example/simple"
+explicit = true
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"

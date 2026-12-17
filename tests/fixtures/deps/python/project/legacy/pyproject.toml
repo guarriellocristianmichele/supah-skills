@@ -1,0 +1,23 @@
+[tool.poetry]
+name = "shopfront-legacy"
+version = "0.3.0"
+description = "The old checkout worker"
+authors = ["Shopfront <dev@shopfront.example>"]
+package-mode = false
+
+[tool.poetry.dependencies]
+python = "^3.10"
+urllib3 = "1.26.2"
+acme-ledger = { version = "^2.1", source = "acme" }
+
+[tool.poetry.group.dev.dependencies]
+pyjwt = "2.0.0"
+
+[[tool.poetry.source]]
+name = "acme"
+url = "https://pypi.acme.example/simple"
+priority = "explicit"
+
+[build-system]
+requires = ["poetry-core>=2.0"]
+build-backend = "poetry.core.masonry.api"

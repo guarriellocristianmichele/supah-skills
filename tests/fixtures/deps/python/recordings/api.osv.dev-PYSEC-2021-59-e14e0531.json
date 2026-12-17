@@ -1,0 +1,63 @@
+{
+  "request": {
+    "method": "GET",
+    "url": "https://api.osv.dev/v1/vulns/PYSEC-2021-59"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": "PYSEC-2021-59",
+      "aliases": [
+        "CVE-2021-28363",
+        "GHSA-5phf-pp7p-vc2r"
+      ],
+      "modified": "2023-11-08T04:05:29.804412Z",
+      "published": "2021-03-15T18:15:00Z",
+      "references": [
+        {
+          "type": "WEB",
+          "url": "https://github.com/urllib3/urllib3/commits/main"
+        },
+        {
+          "type": "ADVISORY",
+          "url": "https://github.com/urllib3/urllib3/security/advisories/GHSA-5phf-pp7p-vc2r"
+        }
+      ],
+      "affected": [
+        {
+          "package": {
+            "name": "urllib3",
+            "ecosystem": "PyPI",
+            "purl": "pkg:pypi/urllib3"
+          },
+          "ranges": [
+            {
+              "type": "GIT",
+              "repo": "https://github.com/urllib3/urllib3",
+              "events": [
+                {
+                  "introduced": "0"
+                },
+                {
+                  "fixed": "8d65ea1ecf6e2cdc27d42124e587c1b83a3118b0"
+                }
+              ]
+            },
+            {
+              "type": "ECOSYSTEM",
+              "events": [
+                {
+                  "introduced": "1.26.0"
+                },
+                {
+                  "fixed": "1.26.4"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "schema_version": "1.7.3"
+    }
+  }
+}

@@ -10,9 +10,10 @@ claims alone: the author must be the Dependabot or Renovate app itself, the bran
 repository, every commit must be the app's and verified, the file list complete, and the diff
 (pulls/N/files) a plain version bump of the named packages: manifest lines change only in their
 versions, lockfile lines only inside those packages' entries (placed by the checkout's own lockfile),
-each locked at the target, each download URL with its scheme, host and path shape. Every check fails
-closed. A verdict is advisory evidence, never a substitute for reading the diff. The files a pull request
-changes say which manifests it touches; each of those is audited as `audit` does, and every package is
+each changed line one key: the version (the target), a hash, or a download URL with its scheme, host and
+path shape. Every check fails closed. A verdict is advisory evidence, never a substitute for reading the
+diff. The files a pull request changes say which manifests it touches; each of those is audited as
+`audit` does, and every package is
 judged at the pull request's version with impact.upgrade: the advisories it fixes, the sourced benefits
 and announced breaking changes of the releases up to that version, and the code that uses a changed API.
 
@@ -160,22 +161,13 @@ def shown(items, limit=MAX_SHOWN):
 
 # -- the diff a pull request makes -------------------------------------------------------------------------
 
-LOCK_VERSION = re.compile(r'^\s*"?version"?\s*[:=]?\s*"v?([^"]+)"')
 LOCK_FREE = re.compile(r'^\s*"content-hash":')  # composer.lock's hash of composer.json, which changes with it
 URL_IN = re.compile(r"[a-z][a-z+.-]*://[^\s\"'#,]+", re.I)
-# a lockfile line that says where an entry downloads from or how it is checked; the first three name a place
-LOCATOR = re.compile(r'(?<![\w-])"?(resolved|tarball|url|integrity|resolution|checksum|reference|shasum)"?\s*[:= ]', re.I)
-PLACE = re.compile(r'(?<![\w-])"?(?:resolved|tarball|url)"?\s*[:= ]\s*["\']?([^"\'\s,}]*)', re.I)
+# inside a named entry, a changed line must hold exactly one key and its value, the key one of these
+PAIR = re.compile(r"""^\s*(["']?)([\w.-]+)\1\s*(?::\s*|=\s*|\s+)("[^"]*"|'[^']*'|[^\s"',{}\[\]]+)\s*,?\s*$""")
+HASH_KEYS = {"integrity", "checksum", "shasum", "hash"}
+URL_KEYS = {"resolved", "tarball", "url"}
 JSON_KEY = re.compile(r'^\s*"([^"]+)"\s*:')
-# inside a named entry, the other lines a version bump may change: structure, metadata, dependency ranges
-ENTRY_KEY = re.compile(r"""^\s*["']?([\w@./-]+)["']?\s*(?:[:=]\s*|\s+)(.*?)\s*,?\s*$""")
-STRUCTURE = re.compile(r"^\s*(?:[\[\]{}(),]*|\[package\.(?:dependencies|optional-dependencies|extras)\])\s*$")
-METADATA = {"dev", "devoptional", "optional", "peer", "license", "time", "description", "engines", "funding",
-            "keywords", "homepage", "upload-time", "size"}
-SECTIONS = {"dependencies", "devdependencies", "optionaldependencies", "peerdependencies", "peerdependenciesmeta",
-            "require", "require-dev", "dev-dependencies", "optional-dependencies", "extras", "os", "cpu"}
-RANGE = re.compile(r"""["']?(?=[^"']*\d)[\w^~<>=!*|., +-]{1,80}["']?""")
-UV_DEPENDENCY = re.compile(r'^\s*\{\s*name\s*=\s*"[^"]+"(?:\s*,\s*(?:marker|extra|specifier|version)\s*=\s*(?:"[^"]*"|\[[^\]]*\]))*\s*\},?\s*$')
 ROOT = ""  # package-lock.json's entry for the project itself, which lists its dependencies' ranges
 
 
@@ -270,22 +262,6 @@ def admits(op, version, target):
     return a[:2] == b[:2]
 
 
-def harmless(line):
-    """Whether a changed line inside a named package's lockfile entry is structure, metadata or one of its
-    dependency ranges: anything else (a source, a link, a path, an install script) is read by hand."""
-    if STRUCTURE.match(line) or UV_DEPENDENCY.match(line):
-        return True
-    key = ENTRY_KEY.match(line)
-    if not key:
-        return False
-    name, value = key.group(1).lower(), key.group(2)
-    if name in METADATA:
-        return True
-    if name in SECTIONS:
-        return value in ("", "{", "[", "{}", "[]")
-    return bool(RANGE.fullmatch(value))
-
-
 def place(url):
     """(scheme, host, path with versions and hashes masked) of a download URL, or None when it cannot be read."""
     try:
@@ -322,16 +298,16 @@ def enclosing(lines, header, number):
 def lock_problems(name, header, patch, targets, local):
     """A lockfile diff, failing closed: every changed line must sit inside the entry of a package the pull
     request names (the enclosing entry decides, never a name found in the line), no other entry may be
-    added or removed, each named entry is locked at its target, its download and integrity lines are the
-    ones it had apart from versions and hashes (none dropped, none added), each download is an absolute
-    http(s) URL, every URL keeps the scheme, host and path shape its entry had, and any other line it
-    changes is structure, metadata or a dependency range (harmless). A hunk that starts
-    inside an entry is placed by the checkout's own lockfile (local), whose lines must match the hunk's old
-    side; any doubt leaves the lines unowned."""
+    added or removed, and inside a named entry each changed line holds one key and its value: its version
+    (the target), an integrity hash or a download URL (PAIR). Its download and integrity lines are the ones
+    it had apart from versions and hashes (none dropped, none added), each download is an absolute http(s)
+    URL, and every URL keeps the scheme, host and path shape its entry had; a line that only moves within
+    the entry is no change. A hunk that starts inside an entry is placed by the checkout's own lockfile
+    (local), whose lines must match the hunk's old side; any doubt leaves the lines unowned."""
     foreign, wrong, entries, moved = [], [], [], []
     before, after = {}, []
     locators = {}  # entry: ([removed lines], [added lines]), versions and hashes masked
-    others = {}  # entry: ([removed lines], [added lines]) that are no version, download, metadata or range
+    others = {}  # entry: ([removed lines], [added lines]) that are no version, hash or download line
     entry, old, stale = None, None, False
     for raw in patch[:impact.MAX_BODY * 10].splitlines():
         if raw.startswith("@@"):
@@ -355,15 +331,20 @@ def lock_problems(name, header, patch, targets, local):
         owned = entry in targets or bool(LOCK_FREE.match(line)) or (entry == ROOT and key and key.group(1).lower() in targets)
         if not owned:
             foreign.append(line.strip())
-        version = LOCK_VERSION.match(line)
-        if sign == "+" and version and entry in targets and version.group(1) != targets[entry].lstrip("v"):
-            wrong.append("%s %s" % (entry, version.group(1)))
-        if owned and entry in targets and LOCATOR.search(line):
+        pair = PAIR.match(line) if entry in targets else None
+        field = pair.group(2).lower() if pair else None
+        value = pair.group(3).strip("\"'") if pair else None
+        if entry in targets and LOCK_FREE.match(line):
+            pass
+        elif field == "version":
+            if sign == "+" and value.lstrip("vV") != targets[entry].lstrip("vV"):
+                wrong.append("%s %s" % (entry, value))
+        elif field in HASH_KEYS or field in URL_KEYS:
             # in any case: a host's case means nothing, and each URL's path is compared as written below
             locators.setdefault(entry, ([], []))[sign == "+"].append(normal(line.strip()).lower())
-            if sign == "+":
-                moved += [p for p in PLACE.findall(line) if not re.match(r"https?://", p, re.I)]
-        elif entry in targets and not version and not LOCK_FREE.match(line) and not harmless(line):
+            if sign == "+" and field in URL_KEYS and not re.match(r"https?://", value, re.I):
+                moved.append(value)
+        elif entry in targets:
             others.setdefault(entry, ([], []))[sign == "+"].append(line.strip())
         for url in URL_IN.findall(line):
             if sign == "-":
@@ -388,7 +369,7 @@ def lock_problems(name, header, patch, targets, local):
         problems.append("%s downloads from a new place or one it cannot read: %s" % (label, shown(moved, 3)))
     left = [line for old, new in others.values() for line in leftover(old, new) + leftover(new, old)]
     if left:
-        problems.append("%s changes a named entry beyond its version, download and dependencies: %s" % (label, shown(left, 3)))
+        problems.append("%s changes a named entry beyond its version, hashes and downloads: %s" % (label, shown(left, 3)))
     changed = sorted(e for e, (old, new) in locators.items() if sorted(old) != sorted(new))
     if changed:
         problems.append("%s changes how %s is downloaded or checked: read it" % (label, shown(changed, 3)))

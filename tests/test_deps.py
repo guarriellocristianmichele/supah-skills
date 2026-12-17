@@ -730,9 +730,12 @@ class BotPullRequests(Fixture):
     def test_every_bot_pull_request_gets_one_verdict(self):
         report = self.prs()
         self.assertEqual({n: p["verdict"] for n, p in self.pulls(report).items()},
-                         {21: "merge", 22: "update-code", 23: "merge", 24: "check", 25: "check", 27: "check"})
+                         {21: "merge", 22: "check", 23: "merge", 24: "check", 25: "check", 27: "check"})
         self.assertEqual(report["skipped"], 1)  # #26, opened by a person on a feature branch
-        self.assertEqual([p["number"] for p in report["pulls"]][:3], [21, 23, 22])  # merges first, then code changes
+        self.assertEqual([p["number"] for p in report["pulls"]][:2], [21, 23])  # merges first
+        chalk = self.pulls(report)[22]  # a major: chalk 5 drops its own dependencies, a change read by hand
+        self.assertIn("changes a named entry beyond its version", " ".join(chalk["reasons"]))
+        self.assertEqual([u["verdict"] for u in chalk["updates"]], ["update-code"])
 
     def test_a_security_upgrade_carries_its_advisories_up_to_the_pull_requests_version(self):
         pulls = self.pulls()
@@ -810,7 +813,7 @@ class BotPullRequests(Fixture):
                 with open(path, "w", encoding="utf-8") as f:
                     json.dump(recording, f)
         chalk = self.pulls(self.prs(replay=copy))[22]
-        self.assertEqual(chalk["verdict"], "wait", chalk["reasons"])
+        self.assertEqual([u["verdict"] for u in chalk["updates"]], ["wait"], chalk["reasons"])
 
     def test_the_run_ends_with_the_next_command_and_never_a_merge(self):
         result = self.deps("prs", "--network", "allow")
@@ -1584,13 +1587,15 @@ class ManifestDiffs(unittest.TestCase):
 
 
 class LockDiffs(unittest.TestCase):
-    """Inside a named package's lockfile entry, only its version, download, integrity and dependency lines may
-    change; anything that says where the package comes from is checked by hand."""
+    """Inside a named package's lockfile entry, a changed line holds one key and its value: the version, a hash
+    or a download URL. Anything else, a second key on the line included, is checked by hand."""
 
+    YARN = ('# yarn lockfile v1\n\n\nlodash@^4.17.20:\n  version "4.17.20"\n'
+            '  resolved "https://registry.yarnpkg.com/lodash/-/lodash-4.17.20.tgz#%s"\n'
+            '  integrity sha512-%s==\n') % ("a" * 40, "A" * 86)
     UV = ('version = 1\n\n[[package]]\nname = "requests"\nversion = "2.31.0"\n'
           'source = { registry = "https://pypi.org/simple" }\n'
-          'sdist = { url = "https://files.pythonhosted.org/packages/9d/be/requests-2.31.0.tar.gz", hash = "sha256:%s" }\n'
-          'dependencies = [\n    { name = "idna" },\n]\n') % ("a" * 64)
+          'sdist = { url = "https://files.pythonhosted.org/packages/9d/be/requests-2.31.0.tar.gz", hash = "sha256:%s" }\n') % ("a" * 64)
 
     def setUp(self):
         sys.path.insert(0, os.path.dirname(DEPS))
@@ -1600,28 +1605,35 @@ class LockDiffs(unittest.TestCase):
         self.modules, self.prs = ecosystems.load(), prs
         self.root = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.root, True)
-        with open(os.path.join(self.root, "uv.lock"), "w", encoding="utf-8", newline="\n") as f:
-            f.write(self.UV)
 
-    def problems(self, *changes):
-        lines = self.UV.splitlines()
-        patch = ["@@ -3,9 +3,9 @@"]
-        for line in lines[2:]:
+    def problems(self, filename, text, moves, *changes):
+        with open(os.path.join(self.root, filename), "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+        patch = ["@@ -1,%d +1,%d @@" % (len(text.splitlines()), len(text.splitlines()))]
+        for line in text.splitlines():
             new = next((n for o, n in changes if o == line), None)
             patch += [" " + line] if new is None else ["-" + line, "+" + new]
-        return self.prs.diff_problems([{"filename": "uv.lock", "status": "modified", "patch": "\n".join(patch)}],
-                                      {"requests": ("2.31.0", "2.32.3")}, self.modules, self.root)
+        return self.prs.diff_problems([{"filename": filename, "status": "modified", "patch": "\n".join(patch)}],
+                                      moves, self.modules, self.root)
 
-    def bump(self):
-        return [('version = "2.31.0"', 'version = "2.32.3"'),
-                (self.UV.splitlines()[6], self.UV.splitlines()[6].replace("2.31.0", "2.32.3").replace("a" * 64, "b" * 64))]
+    def yarn(self, *extra):
+        lines = self.YARN.splitlines()
+        bump = [(lines[4], lines[4].replace("4.17.20", "4.17.21")),
+                (lines[5], lines[5].replace("4.17.20", "4.17.21").replace("a" * 40, "b" * 40)),
+                (lines[6], lines[6].replace("A" * 86, "B" * 86))]
+        return self.problems("yarn.lock", self.YARN, {"lodash": ("4.17.20", "4.17.21")}, *(list(extra) + bump))
 
-    def test_a_version_and_download_bump_passes(self):
-        self.assertEqual(self.problems(*self.bump()), [])
+    def test_a_version_hash_and_download_bump_passes(self):
+        self.assertEqual(self.yarn(), [])
+
+    def test_a_second_key_on_a_line_is_checked(self):
+        line = self.YARN.splitlines()[6]
+        self.assertNotEqual(self.yarn((line, line.replace("A" * 86, "B" * 86) + ', "link": true')), [])
 
     def test_a_changed_source_is_checked(self):
-        found = self.problems(*self.bump(), ('source = { registry = "https://pypi.org/simple" }', 'source = { path = "../requests" }'))
-        self.assertNotEqual(found, [])
+        lines = self.UV.splitlines()
+        found = self.problems("uv.lock", self.UV, {"requests": ("2.31.0", "2.32.3")},
+                              (lines[4], 'version = "2.32.3"'), (lines[5], 'source = { path = "../requests" }'))
         self.assertIn("source", " ".join(found))
 
 

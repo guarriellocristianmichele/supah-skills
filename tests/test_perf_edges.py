@@ -80,6 +80,15 @@ class Boundaries(Scratch):
         self.assertIn("tests fail, so nothing was measured: line 4 | line 5 | line 6 | line 7 | line 8", out.stderr)
 
 
+class PairedBoundaries(Scratch):
+    pairs = test_perf.Paired.pairs
+
+    def test_a_loss_exactly_at_the_floor_is_slower(self):
+        # every pair loses, by 25% exactly (1.25 / 1.0 has no rounding): a loss of the floor counts
+        data, code = self.pairs([1.0] * 8, [1.25] * 8, "--min-gain", "25")
+        self.assertEqual((data["verdict"], data["change_pct"], code), ("slower", 25.0, 1))
+
+
 class PairedFailure(Scratch):
     def test_a_side_that_fails_stops_the_pairs_with_exit_3(self):
         os.makedirs(os.path.join(self.dir, "before"))

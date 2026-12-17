@@ -1,0 +1,22 @@
+{
+  "request": {
+    "command": [
+      "npm",
+      "outdated",
+      "--json"
+    ],
+    "cwd": "apps/admin"
+  },
+  "response": {
+    "exit": 1,
+    "stdout": {
+      "minimist": {
+        "current": "1.2.7",
+        "wanted": "1.2.7",
+        "latest": "1.2.8",
+        "dependent": "admin",
+        "location": "C:\\dev\\mono\\apps\\admin\\node_modules\\minimist"
+      }
+    }
+  }
+}

@@ -3,22 +3,30 @@ exclude file. findings.json is the source of truth; findings.md, inventory.md an
 from it for people and agents to read.
 
   network.json    the network choice: {"choice", "date"}
-  inventory.md    | manifest | ecosystem | manager | status |, status audited@<sha>, failed:<reason> or pending
+  run.json        the current or last audit run: {"scope", "started", "complete", "skipped", "manifests":
+                  [{"path", "ecosystem", "manager", "status", "report"}]}; a run left incomplete is resumed
+  inventory.md    | manifest | ecosystem | manager | status |, from run.json: status audited@<sha>,
+                  failed:<reason> or pending
   findings.json   {"next": <n>, "findings": [...], "support": {<manifest>: [...]}}: every finding with id
                   DEP-<nnn> (never reused), key, finding (outdated or advisory), status (open, planned,
                   fixed) and the report's fields; an outdated finding carries `impact` (impact.py), and
                   support holds each audited manifest's end-of-life dates
   findings.md     the same findings, one block each, then the end-of-life dates
   STATUS.md       at most 15 lines: last mode and HEAD, network choice, coverage, counts, next action
+  lock            exists while one process writes a checkpoint: parallel audits of one run take turns
 Stdlib only."""
+import contextlib
 import datetime
 import json
 import os
 import subprocess
+import time
 
 from transport import find_exe
 
 FOLDER = ".deps-review"
+LOCK_WAIT = 120  # seconds a checkpoint waits for another process's
+LOCK_STALE = 60  # a lock older than this was left by a process that died while writing
 ICASE = ":(icase)%s" % FOLDER  # .Deps-Review/ is the same folder on a case-insensitive checkout
 SEVERITY_ORDER = ("critical", "high", "moderate", "low", "info", "unknown")
 
@@ -96,6 +104,33 @@ class Ledger:
 
     def write_json(self, name, data):
         self.write(name, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+
+    @contextlib.contextmanager
+    def lock(self):
+        """Hold the ledger while reading and writing it: audits of one run's manifests in parallel processes
+        (orchestrate workers) each checkpoint in turn. A checkpoint takes milliseconds, so a lock older than
+        LOCK_STALE belongs to a process that died."""
+        path = self.path("lock")
+        deadline = time.monotonic() + LOCK_WAIT
+        while True:
+            try:
+                fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                break
+            except FileExistsError:
+                try:
+                    if time.time() - os.path.getmtime(path) > LOCK_STALE:
+                        os.remove(path)
+                        continue
+                except OSError:
+                    continue  # released meanwhile
+                if time.monotonic() > deadline:
+                    raise TimeoutError("%s/lock held for more than %d s" % (FOLDER, LOCK_WAIT))
+                time.sleep(0.05)
+        try:
+            yield
+        finally:
+            os.close(fd)
+            os.remove(path)
 
     # -- network choice --------------------------------------------------------------------------------
 

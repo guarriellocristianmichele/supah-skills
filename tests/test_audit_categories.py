@@ -80,10 +80,64 @@ class Definitions(unittest.TestCase):
         self.assertIn("change the code", cure)
         self.assertIn("baseline", cure)
 
-    def test_each_category_ships_report_only_until_measured(self):
-        for name in ENGINEERING:
+    def test_each_category_ships_only_at_its_measured_precision(self):
+        for name, (judged, real) in measured().items():
             with self.subTest(name):
-                self.assertTrue(category(name).startswith(" (report-only)"))
+                ships = judged >= MIN_JUDGED and real >= PRECISION_BAR * judged
+                self.assertEqual(not category(name).startswith(" (report-only)"), ships)
+
+
+# the judged sample (ADR 0024): counts only, per category, over real repositories
+SAMPLE = ("docs", "research", "2026-12-engineering-precision.md")
+MIN_JUDGED, PRECISION_BAR = 8, 0.70
+
+
+def table(text, heading):
+    """The rows of the first Markdown table under `## <heading>`, as lists of cell texts."""
+    section = text.split("\n## %s\n" % heading, 1)[1].split("\n## ", 1)[0]
+    rows = [line.strip().strip("|").split("|") for line in section.splitlines() if line.startswith("|")]
+    return [[cell.strip().strip("`") for cell in row] for row in rows[2:]]
+
+
+def measured():
+    """{category: (judged, real)} from the sample's totals table."""
+    return {row[0]: (int(row[1]), int(row[2])) for row in table(doc(*SAMPLE), "Precision")}
+
+
+class Sample(unittest.TestCase):
+    def test_every_category_is_measured(self):
+        self.assertEqual(set(measured()), set(ENGINEERING))
+
+    def test_totals_add_up_the_per_repository_counts(self):
+        totals = {name: [0, 0] for name in ENGINEERING}
+        for row in table(doc(*SAMPLE), "Counts"):
+            totals[row[1]][0] += int(row[2])
+            totals[row[1]][1] += int(row[3])
+        self.assertEqual({name: tuple(n) for name, n in totals.items()}, measured())
+
+    def test_the_precision_column_and_status_follow_the_counts(self):
+        for row in table(doc(*SAMPLE), "Precision"):
+            judged, real = int(row[1]), int(row[2])
+            with self.subTest(row[0]):
+                self.assertEqual(row[3], "%d%%" % round(100 * real / judged) if judged else "-")
+                ships = judged >= MIN_JUDGED and real >= PRECISION_BAR * judged
+                self.assertEqual(row[4], "ships" if ships else "report-only")
+
+    def test_each_repository_is_named_with_its_commit(self):
+        repositories = table(doc(*SAMPLE), "Repositories")
+        self.assertGreaterEqual(len(repositories), 2)
+        for row in repositories:
+            with self.subTest(row[0]):
+                self.assertRegex(row[0], r"^[\w.-]+/[\w.-]+$")
+                self.assertRegex(row[2], r"^[0-9a-f]{40}$")
+        names = {row[0] for row in repositories}
+        self.assertEqual({row[0] for row in table(doc(*SAMPLE), "Counts")}, names)
+
+    def test_the_adr_records_each_category_and_the_sample(self):
+        adr = doc("docs", "adr", "0024-engineering-categories-ship-from-a-judged-sample.md")
+        for name in ENGINEERING:
+            self.assertIn("`%s`" % name, adr)
+        self.assertIn(SAMPLE[-1], adr)
 
 
 class Companions(unittest.TestCase):
@@ -126,6 +180,17 @@ class Workflow(unittest.TestCase):
         self.assertIn("at the level and with the rules its configuration sets", tooling)
         self.assertIn("An analyzer the project does not configure is never run", tooling)
         self.assertIn("the analyzer decides", tooling)
+
+    def test_tooling_never_lets_an_analyzer_edit_files(self):
+        tooling = step(doc("skills", "ai-slop-audit", "AUDIT.md"), 2, "Tooling")
+        self.assertIn("`ruff check --no-fix --output-format=json <files>`", tooling)
+
+    def test_errors_from_an_incomplete_install_are_a_setup_line_not_findings(self):
+        # the judged sample (ADR 0024): every tsc error collected from axios came from sub-projects whose own
+        # dependencies were not installed ("Cannot find module", then the implicit-any errors that follow)
+        tooling = step(doc("skills", "ai-slop-audit", "AUDIT.md"), 2, "Tooling")
+        self.assertIn("cannot resolve", tooling)
+        self.assertIn("a setup line in the report", tooling)
 
     def test_falsify_leaves_the_analyzers_verdict_standing(self):
         falsify = step(doc("skills", "ai-slop-audit", "AUDIT.md"), 5, "Falsify")

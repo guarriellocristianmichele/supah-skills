@@ -71,13 +71,16 @@ def prose_items(path, texts):
 
 
 def new_lines(source, texts):
-    """Line numbers of the saved file that hold the text just written."""
+    """Line numbers of the saved file that hold the text just written, at every place it appears (an edit
+    may write text the file already held above it). The file is read with newlines as \\n, so the text is too."""
     lines = set()
     for text in texts:
+        text = text.replace("\r\n", "\n").replace("\r", "\n")
         at = source.find(text) if text else -1
-        if at >= 0:
+        while at >= 0:
             first = source.count("\n", 0, at) + 1
             lines.update(range(first, first + text.count("\n") + 1))
+            at = source.find(text, at + 1)
     return lines
 
 

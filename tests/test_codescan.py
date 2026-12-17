@@ -349,6 +349,155 @@ class BadInput(unittest.TestCase):
         self.assertEqual(json.loads(out.stdout)[0]["file"], path)
 
 
+# tests/fixtures/code/edges/<file> -> every (rule, line) it is flagged on, all tiers; a PHP file lists each
+# reader's. Each file holds syntax that once fooled a reader: comment markers in strings, heredoc and HTML,
+# regex literals and JSX text, generics and function types, overloads and stubs.
+EDGES = {
+    "strings.php": [("step-comment", 32)],
+    "inline-html.php": [("step-comment", 22), ("emoji-output", 25)],
+    "modern.clean.php": [],
+    "modern.slop.php": {"tokenizer": [("forwarding-wrapper", 9), ("unused-parameter", 16), ("unused-parameter", 27)],
+                        "line-patterns": [("forwarding-wrapper", 9)]},  # unused-parameter needs the tokens
+    "view.blade.php": [("step-comment", 6)],
+    "strings.js": [("unused-parameter", 12), ("unused-parameter", 16), ("emoji-output", 26), ("step-comment", 29)],
+    "component.jsx": [("placeholder", 5), ("unused-parameter", 16)],
+    "classes.js": [("async-without-await", 40)],
+    "types.ts": [("unused-parameter", 9), ("unused-parameter", 15)],
+    "api.d.ts": [],
+    "stubs.py": [("unused-parameter", 60)],
+}
+
+
+def hits_of(path, env=None):
+    r, _ = scan(path, env=env)
+    return sorted((h["rule"], h["line"]) for h in r["hits"]), r
+
+
+def write_bytes(folder, name, data):
+    path = os.path.join(folder, name)
+    with open(path, "wb") as f:
+        f.write(data)
+    return path
+
+
+class EdgeCases(unittest.TestCase):
+    """Syntax at the edge of each reader: what it must flag and what it must leave alone."""
+    readers = PHP.readers
+
+    def test_each_edge_fixture_is_flagged_exactly_where_expected(self):
+        for name, expected in EDGES.items():
+            php = name.endswith(".php") and not name.endswith(".blade.php")
+            for reader, env in (self.readers() if php else [("own", None)]):
+                with self.subTest(name=name, reader=reader):
+                    want = expected[reader] if isinstance(expected, dict) else expected
+                    got, r = hits_of(os.path.join(FIX, "edges", name), env)
+                    self.assertEqual(got, sorted(want))
+                    if php:
+                        self.assertEqual(r["reader"], reader)
+
+    def test_line_endings_and_byte_order_marks_keep_lines_and_rules(self):
+        # a step comment on line 3 and a function with an unused parameter on line 4, written five ways
+        body = ["x = 1", "", "# Step 1: Read the file", "def f(a, b):", "    return a", ""]
+        cases = {"lf.py": "\n".join(body).encode(), "crlf.py": "\r\n".join(body).encode(),
+                 "bom.py": b"\xef\xbb\xbf" + "\n".join(body).encode(),
+                 "formfeed.py": "\n".join(body).replace("x = 1", "x = 1  \x0c").encode(),
+                 "tabs.py": "\n".join(body).replace("    ", "\t").encode()}
+        with tempfile.TemporaryDirectory() as d:
+            for name, data in cases.items():
+                with self.subTest(name=name):
+                    got, r = hits_of(write_bytes(d, name, data))
+                    self.assertIsNone(r["skipped"])
+                    self.assertEqual(got, [("step-comment", 3), ("unused-parameter", 4)])
+                    self.assertEqual([h["context"] for h in r["hits"]], ["# Step 1: Read the file", "def f(a, b):"])
+
+    def test_a_line_separator_inside_a_string_is_not_a_new_line(self):
+        # editors, git and the tokenizers count \n only; U+2028 and a form feed once shifted every later line
+        with tempfile.TemporaryDirectory() as d:
+            js = write_bytes(d, "sep.js", "const s = 'a\u2028b';\n// Step 1: Read it\nfunction f(a, b) {\n"
+                                          "  return a;\n}\n".encode())
+            php = write_bytes(d, "sep.php", "<?php\n$s = 'a\x0cb';\n// Step 1: Read the file\n"
+                                            "function f($a, $b) { return $a; }\n".encode())
+            self.assertEqual(hits_of(js)[0], [("step-comment", 2), ("unused-parameter", 3)])
+            for reader, env in self.readers():
+                with self.subTest(reader=reader):
+                    got = [h for h in hits_of(php, env)[0] if h[0] == "step-comment"]
+                    self.assertEqual(got, [("step-comment", 3)])
+
+    def test_scan_text_reads_crlf_the_same_as_lf(self):
+        # the calibration and other callers pass text that was never through a text-mode read
+        sys.path.insert(0, os.path.dirname(SCAN))
+        import codescan
+        for name, text in (("a.py", "# Step 1: Read the file\ndef f(a, b):\n    return a\n"),
+                           ("a.ts", "// Step 1: Read the file\nfunction f(a, b) {\n  return a;\n}\n"),
+                           ("a.php", "<?php\n// Step 1: Read the file\nfunction f($a) { return g($a); }\n")):
+            with self.subTest(name=name):
+                lf = [(h["rule"], h["line"], h["context"]) for h in codescan.scan_text(text, name)["hits"]]
+                crlf = [(h["rule"], h["line"], h["context"])
+                        for h in codescan.scan_text(text.replace("\n", "\r\n"), name)["hits"]]
+                self.assertTrue(lf)
+                self.assertEqual(crlf, lf)
+
+    def test_unicode_identifiers_are_read(self):
+        with tempfile.TemporaryDirectory() as d:
+            py = write_bytes(d, "u.py", "def größe(länge, breite):\n    return länge\n".encode())
+            js = write_bytes(d, "u.js", "function größe(länge, breite) {\n  return länge;\n}\n".encode())
+            self.assertEqual(hits_of(py)[1]["hits"][0]["match"], "größe: unused breite")
+            self.assertEqual(hits_of(js)[1]["hits"][0]["match"], "größe: unused breite")
+
+    def test_empty_files_have_no_hit(self):
+        with tempfile.TemporaryDirectory() as d:
+            for name in ("e.py", "e.js", "e.ts", "e.d.ts", "e.php", "e.blade.php"):
+                for reader, env in self.readers():
+                    with self.subTest(name=name, reader=reader):
+                        got, r = hits_of(write_bytes(d, name, b""), env)
+                        self.assertEqual((got, r["skipped"]), ([], None))
+
+    def test_an_unclosed_php_body_is_not_guessed(self):
+        # as in JavaScript: a body that never closes may hold the parameter's use further on
+        with tempfile.TemporaryDirectory() as d:
+            path = write_bytes(d, "open.php", b"<?php\nfunction f($a, $b) {\n    // Step 1: Read\n    return $a;\n")
+            for reader, env in self.readers():
+                with self.subTest(reader=reader):
+                    self.assertEqual(hits_of(path, env)[0], [("step-comment", 3)])
+
+    def test_a_minified_one_line_file_is_read(self):
+        source = "!function(e){var n=function(r,t){return r};console.log(\"✅ \"+n(e))}(a);" * 2000
+        with tempfile.TemporaryDirectory() as d:
+            path = write_bytes(d, "bundle.min.js", source.encode())
+            started = time.monotonic()
+            got, _ = hits_of(path)
+            self.assertLess(time.monotonic() - started, 10.0)
+        self.assertEqual(got, [("emoji-output", 1)])  # one hit per rule and line
+
+    def elapsed(self, source, name):
+        """Seconds one in-process scan takes (a file just written can wait seconds on a virus scanner)."""
+        sys.path.insert(0, os.path.dirname(SCAN))
+        import codescan
+        started = time.monotonic()
+        codescan.scan_text(source, name, tokens=False)
+        return time.monotonic() - started
+
+    def test_pathological_javascript_scans_in_linear_time(self):
+        # each of these took 8 to 70 s before (a bracket matched by scanning to the file's end once per
+        # function, a return type matched up to the next brace): slop-guard scans on every save. Linear
+        # reading takes well under a second; a quadratic one, minutes
+        cases = {"unclosed.js": "async function f(){" * 5000, "ifs.js": "if (" * 20000,
+                 "types.ts": "function f(): void;\n" * 5000, "regex.js": "a = /[" * 20000,
+                 "generic.ts": "function f<" * 20000, "jsx.jsx": "x=(<a>" * 20000, "attrs.jsx": "x=(<a " + "b " * 50000,
+                 "classes.js": "class " + "a " * 20000}
+        for name, source in cases.items():
+            with self.subTest(name=name):
+                self.assertLess(self.elapsed(source, name), 5.0)
+
+    def test_pathological_php_scans_in_linear_time_by_line_patterns(self):
+        cases = {"heredoc.php": "<?php\n" + "$a = <<<EOT\n" * 20000, "tags.php": "<?php ?>" * 20000,
+                 "string.php": "<?php\n$a = '" + "x\n" * 50000,
+                 "forward.php": "<?php\n" + "function f($a) { return g(" * 10000}
+        for name, source in cases.items():
+            with self.subTest(name=name):
+                self.assertLess(self.elapsed(source, name), 5.0)
+
+
 WRAPPER = "def get_json(url):\n    return fetch_json(url)\n"
 
 

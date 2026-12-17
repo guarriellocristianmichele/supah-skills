@@ -334,6 +334,124 @@ class SweepDoc(unittest.TestCase):
         self.assertIn("one rule alone is not enough evidence", tells)
 
 
+def scan_snippet(text, lang, name="note.md"):
+    """Hits of one text written to a temporary file, scanned at the designed tiers."""
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, name)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+        return json.loads(run("--json", "--lang", lang, path).stdout)[0]["hits"]
+
+
+def hits_of(hits, rule):
+    return [h for h in hits if h["rule"] == rule]
+
+
+class HumanizerGaps(unittest.TestCase):
+    """Patterns from the humanizer comparison (docs/research/2026-12-humanizer-comparison.md)."""
+
+    def test_three_sentences_opening_on_the_same_word_in_one_paragraph(self):
+        hits = scan_snippet("We moved the backup job to Sunday. We kept the old script for a week. "
+                            "We deleted it once the first run passed.\n", "en")
+        found = hits_of(hits, "repeated-opener")
+        self.assertEqual(len(found), 1, hits)
+        self.assertEqual((found[0]["category"], found[0]["tier"]), ("rhythm", "W"))  # anaphora can be deliberate
+        self.assertTrue(found[0]["match"].startswith("We deleted"), found[0])
+
+    def test_repeated_openers_across_paragraphs_or_articles_are_not_hits(self):
+        hits = scan_snippet("We moved the job. We kept the script.\n\nWe deleted it later.\n\n"
+                            "The job runs on Sunday. The script is gone. The log stays for a month.\n", "en")
+        self.assertEqual(hits_of(hits, "repeated-opener"), [], hits)
+
+    def test_italian_repeated_openers(self):
+        hits = scan_snippet("Abbiamo spostato il backup alla domenica. Abbiamo tenuto il vecchio script. "
+                            "Abbiamo cancellato tutto dopo la prima esecuzione.\n", "it")
+        self.assertEqual(len(hits_of(hits, "repeated-opener")), 1, hits)
+
+    def test_a_first_sentence_that_only_says_the_heading_matters(self):
+        hits = scan_snippet("# Notes\n\n## Backups\n\nBackups are essential. The job copies the database at 02:00.\n\n"
+                            "## Logging\n\nLogging matters.\n", "en")
+        found = hits_of(hits, "heading-echo")
+        self.assertEqual([h["line"] for h in found], [5, 9], hits)
+        self.assertEqual(found[0]["match"], "Backups are essential.")
+        self.assertEqual(found[0]["category"], "framing")
+
+    def test_a_first_sentence_that_starts_with_the_heading_and_says_something(self):
+        hits = scan_snippet("## Install\n\nInstall with the script in the release folder.\n\n"
+                            "## Backups\n\nBackups are taken at 02:00 and kept for a month.\n", "en")
+        self.assertEqual(hits_of(hits, "heading-echo"), [], hits)
+
+    def test_italian_heading_echo(self):
+        hits = scan_snippet("## Sicurezza\n\nLa sicurezza è fondamentale. Le chiavi ruotano ogni mese.\n\n"
+                            "## Backup\n\nIl backup parte alle 2 di notte.\n", "it")
+        self.assertEqual([h["line"] for h in hits_of(hits, "heading-echo")], [3], hits)
+
+    def test_landscape_counts_toward_density_not_as_a_marked_word(self):
+        # as a marked word it tipped a human answer over the evidence bar (2026-12 calibration)
+        text = " ".join(["The hiring landscape changed after the merger and the team grew."] * 30) + "\n"
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "note.md")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(text)
+            r = json.loads(run("--json", "--lang", "en", path).stdout)[0]
+        self.assertEqual(hits_of(r["hits"], "marked-word"), [])
+        self.assertIn("style_words_per_1k", r["flags"])
+
+    def test_new_patterns_stay_linear_on_pathological_input(self):
+        import time
+        text = ("## " + " " * 40000 + "#x\n" + "## Backups\n\n" * 3000 + "We go. " * 20000 + "\n"
+                + ("less a, " * 5000) + "\n")
+        started = time.monotonic()
+        scan_snippet(text, "en")
+        self.assertLess(time.monotonic() - started, 10)
+
+    def assert_each_line_hits(self, lang, cases):
+        """cases: (line of text, rule it must raise, or None for a line that must raise none of the rules)."""
+        watched = {rule for _, rule in cases if rule}
+        for line, rule in cases:
+            with self.subTest(line=line):
+                found = {h["rule"] for h in scan_snippet(line + "\n", lang)} & watched
+                self.assertEqual(found, {rule} if rule else set())
+
+    def test_english_line_patterns(self):
+        self.assert_each_line_hits("en", [
+            ("We're excited to announce the spring schedule for the reading group.", "staged-opener"),
+            ("Here's what you need to know about the new parking rules.", "staged-opener"),
+            ("The part nobody tells you about is the paperwork.", "staged-opener"),
+            ("You're absolutely right, the date is wrong.", None),  # a Reddit reply in the human corpus
+            ("Want me to expand the section on refunds?", "chat-residue"),
+            ("The queue now drains in four minutes. Let that sink in.", "importance-flag"),
+            ("Less paperwork, more time with patients.", "rather-than-merely"),
+            ("Information about the founder is not publicly available.", "source-gap"),
+            ("I couldn't find any information about the second owner.", "source-gap"),
+            ("The table below compares the three price plans.", "meta-text"),
+            ("The table below summarizes the releases.", None),  # human licence text (fixtures/human-en.txt)
+            ("Some might argue that a weekly meeting is enough.", "strawman"),
+            ("Don't get me wrong, the old system worked.", "strawman"),
+            ("At its core, the plan is about saving money.", "deep-saying"),
+            ("Trust is the currency of a small team.", "deep-saying"),
+            ("The meeting ran long -- nobody had read the agenda.", "hyphen-as-dash"),
+            ("Some of the parts arrived late, and the rest came on Monday.", None),
+            ("The core of the reactor was cooled with sea water.", None),
+            ("We announced the schedule on Friday.", None),
+            ("Run the script with --json to get the raw hits.", None),
+        ])
+
+    def test_italian_line_patterns(self):
+        self.assert_each_line_hits("it", [
+            ("Ecco cosa devi sapere sul nuovo orario della biblioteca.", "staged-opener"),
+            ("Siamo entusiasti di annunciare il programma di primavera del circolo.", "staged-opener"),
+            ("Meno burocrazia, più tempo con i pazienti.", "rather-than-merely"),
+            ("Non ho trovato informazioni sul secondo proprietario della casa.", "source-gap"),
+            ("La tabella qui sotto confronta i tre piani tariffari del servizio.", "meta-text"),
+            ("Di seguito trovi i passaggi per chiedere il rimborso.", "meta-text"),
+            ("Qualcuno potrebbe obiettare che una riunione a settimana basta.", "strawman"),
+            ("Non fraintendermi, il vecchio sistema funzionava.", "strawman"),
+            ("Siamo lieti di annunciare la nascita di Marco.", None),
+            ("Di seguito il testo integrale della lettera del sindaco.", None),
+        ])
+
+
 class BadInput(unittest.TestCase):
     """A missing path, a directory or a file that is not UTF-8: one line on stderr, the other files go on, exit 2."""
 

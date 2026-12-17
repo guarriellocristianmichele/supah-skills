@@ -1,0 +1,91 @@
+{
+  "request": {
+    "method": "GET",
+    "url": "https://api.osv.dev/v1/vulns/GHSA-34jh-p97f-mpxf"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": "GHSA-34jh-p97f-mpxf",
+      "summary": "urllib3's Proxy-Authorization request header isn't stripped during cross-origin redirects",
+      "aliases": [
+        "CVE-2024-37891",
+        "PYSEC-2026-1995"
+      ],
+      "modified": "2026-09-10T03:50:14.811193644Z",
+      "published": "2024-06-17T21:37:20Z",
+      "database_specific": {
+        "cwe_ids": [
+          "CWE-669"
+        ],
+        "severity": "MODERATE",
+        "github_reviewed": true,
+        "github_reviewed_at": "2024-06-17T21:37:20Z",
+        "nvd_published_at": "2024-06-17T20:15:13Z"
+      },
+      "references": [
+        {
+          "type": "WEB",
+          "url": "https://github.com/urllib3/urllib3/security/advisories/GHSA-34jh-p97f-mpxf"
+        },
+        {
+          "type": "ADVISORY",
+          "url": "https://nvd.nist.gov/vuln/detail/CVE-2024-37891"
+        },
+        {
+          "type": "WEB",
+          "url": "https://github.com/urllib3/urllib3/commit/40b6d1605814dd1db0a46e202d6e56f2e4c9a468"
+        }
+      ],
+      "affected": [
+        {
+          "package": {
+            "name": "urllib3",
+            "ecosystem": "PyPI",
+            "purl": "pkg:pypi/urllib3"
+          },
+          "ranges": [
+            {
+              "type": "ECOSYSTEM",
+              "events": [
+                {
+                  "introduced": "0"
+                },
+                {
+                  "fixed": "1.26.19"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "package": {
+            "name": "urllib3",
+            "ecosystem": "PyPI",
+            "purl": "pkg:pypi/urllib3"
+          },
+          "ranges": [
+            {
+              "type": "ECOSYSTEM",
+              "events": [
+                {
+                  "introduced": "2.0.0"
+                },
+                {
+                  "fixed": "2.2.2"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "schema_version": "1.9.0",
+      "severity": [
+        {
+          "type": "CVSS_V3",
+          "score": "CVSS:3.1/AV:N/AC:H/PR:H/UI:N/S:U/C:H/I:N/A:N"
+        }
+      ]
+    }
+  }
+}

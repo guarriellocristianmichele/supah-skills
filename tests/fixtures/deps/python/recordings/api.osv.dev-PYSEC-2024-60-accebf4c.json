@@ -1,0 +1,65 @@
+{
+  "request": {
+    "method": "GET",
+    "url": "https://api.osv.dev/v1/vulns/PYSEC-2024-60"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": "PYSEC-2024-60",
+      "aliases": [
+        "CVE-2024-3651",
+        "GHSA-jjg7-2v4v-x38h"
+      ],
+      "modified": "2026-06-10T17:01:21.102419358Z",
+      "published": "2024-07-07T18:15:00Z",
+      "references": [
+        {
+          "type": "ADVISORY",
+          "url": "https://github.com/advisories/GHSA-jjg7-2v4v-x38h"
+        }
+      ],
+      "affected": [
+        {
+          "package": {
+            "name": "idna",
+            "ecosystem": "PyPI",
+            "purl": "pkg:pypi/idna"
+          },
+          "ranges": [
+            {
+              "type": "GIT",
+              "repo": "https://github.com/kjd/idna",
+              "events": [
+                {
+                  "introduced": "0"
+                },
+                {
+                  "fixed": "1d365e17e10d72d0b7876316fc7b9ca0eebdd38d"
+                }
+              ]
+            },
+            {
+              "type": "ECOSYSTEM",
+              "events": [
+                {
+                  "introduced": "0.1"
+                },
+                {
+                  "fixed": "3.7"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "schema_version": "1.7.5",
+      "severity": [
+        {
+          "type": "CVSS_V3",
+          "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H"
+        }
+      ]
+    }
+  }
+}

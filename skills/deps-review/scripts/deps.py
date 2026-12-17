@@ -68,10 +68,11 @@ def next_step(reports, choice):
         return "`/deps-review audit` (%s failed: %s)" % (failed[0]["path"], failed[0]["failed"])
     module = {m.NAME: m for m in ecosystems.load()}
     for report in reports:
-        fixable = [a for a in report["advisories"] if a["first_fixed"]]
-        if fixable:
-            a = fixable[0]
+        for a in (a for a in report["advisories"] if a["first_fixed"]):
+            # None when the name or version is not one the ecosystem would quote safely into a shell
             command = module[report["ecosystem"]].upgrade_command(report["manager"], a["package"], a["first_fixed"])
+            if not command:
+                continue
             where = os.path.dirname(report["path"])
             return "`%s`%s, then `/deps-review audit` (fixes %s, %s, in %s %s)" % (
                 command, " in " + where if where else "", a["advisory"], a["severity"], a["package"], a["installed"])

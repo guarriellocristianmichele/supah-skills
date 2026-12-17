@@ -65,7 +65,9 @@ RULES = {
     "annotated-isinstance": ("defensive-check", "M", "py"),
     "annotated-type-check": ("defensive-check", "M", "php"),
     "forwarding-wrapper": ("wrapper", "M", "py js php"),
-    "bool-return": ("verbose-logic", "W", "py php"),
+    "bool-return": ("verbose-logic", "W", "py js php"),
+    "async-without-await": ("verbose-logic", "M", "py js"),
+    "unused-parameter": ("dead-code", "W", "py js php"),
 }
 
 VERBS = ("open|load|return|call|create|get|set|initiali[sz]e|init|check|loop|iterate|increment|import|define|"
@@ -183,12 +185,67 @@ def forwards(fn):
     return bool(params) and args == params
 
 
+def stub(body):
+    """A body that only documents or refuses: docstrings, pass, ..., raise NotImplementedError."""
+    for s in body:
+        if isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant) or isinstance(s, ast.Pass):
+            continue
+        exc = s.exc.func if isinstance(s, ast.Raise) and isinstance(s.exc, ast.Call) else getattr(s, "exc", None)
+        if not (isinstance(s, ast.Raise) and isinstance(exc, ast.Name) and exc.id == "NotImplementedError"):
+            return False
+    return True
+
+
+def own_scope(fn):
+    """The nodes of fn's body, without the bodies of the functions, lambdas and classes nested in it."""
+    todo = list(fn.body)
+    while todo:
+        node = todo.pop()
+        yield node
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)):
+            todo.extend(ast.iter_child_nodes(node))
+
+
+def free_signature(fn, cls):
+    """False when something outside fn may fix its signature or its async: a decorator other than
+    staticmethod or classmethod (a framework registers it), a class with bases (an override or an
+    interface), a dunder (a protocol), a stub (an abstract method)."""
+    if any(not (isinstance(d, ast.Name) and d.id in ("staticmethod", "classmethod")) for d in fn.decorator_list):
+        return False
+    if cls is not None and (cls.keywords or any(not (isinstance(b, ast.Name) and b.id == "object")
+                                                for b in cls.bases)):
+        return False
+    return not fn.name.startswith("__") and not stub(fn.body)
+
+
+def never_awaits(fn):
+    return not any(isinstance(n, (ast.Await, ast.AsyncFor, ast.AsyncWith, ast.Yield, ast.YieldFrom))
+                   or isinstance(n, ast.comprehension) and n.is_async for n in own_scope(fn))
+
+
+def unused_params(fn):
+    """Named parameters the body never reads; *args, **kwargs, self, cls and _names are left out, and so
+    are test functions (pytest passes fixtures by name) and bodies that read locals() or vars()."""
+    if fn.name.startswith("test"):
+        return []
+    a = fn.args
+    params = [p.arg for p in a.posonlyargs + a.args + a.kwonlyargs if p.arg not in ("self", "cls")
+              and not p.arg.startswith("_")]
+    read = {n.id for s in fn.body for n in ast.walk(s) if isinstance(n, ast.Name)}
+    if read & {"locals", "vars"}:
+        return []
+    return [p for p in params if p not in read]
+
+
 def py_hits(source):
     with warnings.catch_warnings():  # invalid escapes in the scanned code are not our report
         warnings.simplefilter("ignore")
         tree = ast.parse(source)
     lines = source.splitlines()
     hits = py_comments(source)
+    owner = {id(f): c for c in ast.walk(tree) if isinstance(c, ast.ClassDef) for f in c.body}
+    nested = {id(n) for f in ast.walk(tree) if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef))
+              for n in own_scope(f) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}  # callbacks, mostly
     for node in ast.walk(tree):
         if isinstance(node, ast.Try) or type(node).__name__ == "TryStar":
             for i, handler in enumerate(node.handlers):
@@ -205,6 +262,12 @@ def py_hits(source):
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             if forwards(node):
                 hits.append(("forwarding-wrapper", node.lineno, "def %s" % node.name))
+            if free_signature(node, owner.get(id(node))):
+                if isinstance(node, ast.AsyncFunctionDef) and never_awaits(node):
+                    hits.append(("async-without-await", node.lineno, "async def %s" % node.name))
+                unused = [] if id(node) in nested else unused_params(node)
+                if unused:
+                    hits.append(("unused-parameter", node.lineno, "%s: unused %s" % (node.name, ", ".join(unused))))
             doc = ast.get_docstring(node)
             if doc and "\n" not in doc.strip() and len(doc.split()) >= 2 and "(" not in doc:
                 words = {w.lower() for w in WORD.findall(doc)} - STOPWORDS
@@ -234,6 +297,188 @@ JS_CATCH_RETHROW = re.compile(r"catch\s*\(\s*(\w+)\s*\)\s*\{\s*throw\s+\1\s*;?\s
 JS_EMPTY_CATCH = re.compile(r"catch\s*(\(\s*\w*\s*\))?\s*\{\s*\}")
 JS_FORWARD = re.compile(r"(?:export\s+)?(?:async\s+)?function\s+(\w+)\s*\(([^)]*)\)\s*(?::\s*[^{]+)?\{\s*"
                         r"return\s+(?:await\s+)?([\w.]+)\s*\(([^)]*)\)\s*;?\s*\}")
+
+
+JS_ASYNC = re.compile(r"\basync\s+(?:function\b\s*(?P<gen>\*)?\s*(?P<fn>[\w$]*)\s*\(|(?P<mgen>\*)?\s*"
+                      r"(?P<method>[\w$]+)\s*\(|(?P<arrow>\()|(?P<single>[\w$]+)\s*=>)")
+JS_FUNCTION = re.compile(r"\bfunction\b\s*\*?\s*([\w$]+)\s*\(")
+JS_SUBCLASS = re.compile(r"\bclass\b[^{;]*\b(?:extends|implements)\b[^{]*\{")
+JS_BOOL_RETURN = re.compile(r"\s*(?P<b1>\{\s*)?return\s+(?P<v1>true|false)\s*;?\s*(?(b1)\})\s*else\s*"
+                            r"(?P<b2>\{\s*)?return\s+(?P<v2>true|false)\s*(?:;\s*(?(b2)\})|(?(b2)\}|(?=\n)))")
+
+
+def js_code(source):
+    """The source with comments and the text of strings blanked, newlines kept, so patterns see code
+    only. The expressions in a template literal's ${...} stay code. A quote ends at the line's end, so a
+    regex literal holding one blanks no more than the rest of its line."""
+    out, i, n, depth, templates = list(source), 0, len(source), 0, []
+
+    def blank(a, b):
+        for k in range(a, min(b, n)):
+            if out[k] != "\n":
+                out[k] = " "
+
+    while i < n:
+        c = source[i]
+        if source.startswith("//", i):
+            j = source.find("\n", i)
+            j = n if j < 0 else j
+        elif source.startswith("/*", i):
+            j = source.find("*/", i + 2)
+            j = n if j < 0 else j + 2
+        elif c in "'\"":
+            j = i + 1
+            while j < n and source[j] not in (c, "\n"):
+                j += 2 if source[j] == "\\" else 1
+            blank(i + 1, j)
+            i = j + 1
+            continue
+        elif c == "`" or c == "}" and templates and templates[-1] == depth:
+            if c == "}":
+                templates.pop()
+            j = i + 1
+            while j < n and source[j] != "`" and not source.startswith("${", j):
+                j += 2 if source[j] == "\\" else 1
+            blank(i + 1, j)
+            if source.startswith("${", j):
+                templates.append(depth)
+                i = j + 2
+            else:
+                i = j + 1
+            continue
+        else:
+            depth += {"{": 1, "}": -1}.get(c, 0)
+            i += 1
+            continue
+        blank(i, j)
+        i = j
+    return "".join(out)
+
+
+def closing(code, at):
+    """The index of the bracket closing the one at code[at], or None."""
+    pairs = {"(": ")", "{": "}", "[": "]"}
+    stack = []
+    for i in range(at, len(code)):
+        c = code[i]
+        if c in pairs:
+            stack.append(pairs[c])
+        elif c in ")}]":
+            if not stack or stack.pop() != c:
+                return None
+            if not stack:
+                return i
+    return None
+
+
+def js_body(code, i, arrow):
+    """The index of the { that opens a body after a parameter list closed at i, past a type annotation;
+    None for a declaration with no body or an arrow with an expression body."""
+    angle = 0
+    while i < len(code):
+        if code.startswith("=>", i):
+            if not arrow or angle > 0:
+                return None
+            j = i + 2
+            while j < len(code) and code[j].isspace():
+                j += 1
+            return j if code[j:j + 1] == "{" else None
+        c = code[i]
+        angle += {"<": 1, ">": -1}.get(c, 0)
+        if angle <= 0:
+            if c == "{":
+                return None if arrow else i
+            if c in ";)}=,":
+                return None
+        i += 1
+    return None
+
+
+def js_split(params):
+    """Parameters split at top-level commas, so a generic type's comma stays inside its parameter."""
+    parts, depth, start = [], 0, 0
+    for i, c in enumerate(params):
+        depth += {"(": 1, "[": 1, "{": 1, "<": 1, ")": -1, "]": -1, "}": -1, ">": -1}.get(c, 0)
+        if c == "," and depth == 0:
+            parts.append(params[start:i])
+            start = i + 1
+    return parts + [params[start:]]
+
+
+def js_line(code, at):
+    return code.count("\n", 0, at) + 1
+
+
+def js_async_hits(code):
+    """async functions, arrows and methods whose braced body never awaits; generators, empty bodies and
+    methods of a class that extends or implements another (an override keeps its async) are left out."""
+    subclass = []
+    for m in JS_SUBCLASS.finditer(code):
+        end = closing(code, m.end() - 1)
+        subclass.append((m.end(), end if end is not None else len(code)))
+    hits = []
+    for m in JS_ASYNC.finditer(code):
+        if m.group("gen") or m.group("mgen"):
+            continue
+        if m.group("method") and any(a <= m.start() < b for a, b in subclass):
+            continue
+        if m.group("single"):
+            start = m.end() - 2
+        else:
+            close = closing(code, m.end() - 1)
+            if close is None:
+                continue
+            start = close + 1
+        body = js_body(code, start, arrow=not (m.group("fn") is not None or m.group("method")))
+        end = closing(code, body) if body is not None else None
+        if end is None or not code[body + 1:end].strip() or re.search(r"\bawait\b", code[body:end]):
+            continue
+        name = m.group("fn") or m.group("method")
+        if not name:
+            before = re.search(r"([\w$]+)\s*[:=]\s*$", code[:m.start()].rsplit("\n", 1)[-1])
+            name = before.group(1) if before else "arrow"
+        hits.append(("async-without-await", js_line(code, m.start()), "async %s" % name))
+    return hits
+
+
+def js_unused_hits(code):
+    """Named function declarations only (arrows and anonymous functions are mostly callbacks, methods may
+    be overrides); only the parameters after the last one read, since earlier ones hold a position."""
+    hits = []
+    for m in JS_FUNCTION.finditer(code):
+        close = closing(code, m.end() - 1)
+        body = js_body(code, close + 1, arrow=False) if close is not None else None
+        end = closing(code, body) if body is not None else None
+        if end is None or not code[body + 1:end].strip() or re.search(r"\b(arguments|eval)\b", code[body:end]):
+            continue
+        params, names, later = js_split(code[m.end():close]), [], []
+        for k, part in enumerate(params):
+            name = re.match(r"\s*([\w$]+)\s*\??\s*(?:[:=]|$)", part)
+            names.append(name.group(1) if name and name.group(1) != "this" else None)
+            later.append(",".join(params[k + 1:]))
+        used = [n is None or n.startswith("_") or re.search(r"(?<![\w$])%s(?![\w$])" % re.escape(n),
+                                                             later[k] + code[body:end])
+                for k, n in enumerate(names)]
+        unused = []
+        for k in range(len(names) - 1, -1, -1):
+            if used[k]:
+                break
+            unused.insert(0, names[k])
+        if unused:
+            hits.append(("unused-parameter", js_line(code, m.start()),
+                         "%s: unused %s" % (m.group(1), ", ".join(unused))))
+    return hits
+
+
+def js_bool_return_hits(code, source):
+    hits = []
+    for m in re.finditer(r"\bif\s*\(", code):
+        close = closing(code, m.end() - 1)
+        tail = JS_BOOL_RETURN.match(code, close + 1) if close is not None else None
+        if tail and tail.group("v1") != tail.group("v2"):
+            hits.append(("bool-return", js_line(code, m.start()),
+                         re.sub(r"\s+", " ", source[m.start():tail.end()]).strip()))
+    return hits
 
 
 def js_params(text):
@@ -268,7 +513,8 @@ def js_hits(source):
         params, args = js_params(m.group(2)), js_params(m.group(4))
         if params and params == args:
             hits.append(("forwarding-wrapper", flat.count("\n", 0, m.start()) + 1, "function %s" % m.group(1)))
-    return hits
+    code = js_code(source)
+    return hits + js_async_hits(code) + js_unused_hits(code) + js_bool_return_hits(code, source)
 
 
 # ---------- PHP ----------
@@ -339,6 +585,79 @@ def php_comment_text(line):
     return re.sub(r"^\s*(/\*+|\*+/?|//|#)", "", line).replace("*/", "").strip()
 
 
+PHP_PROMOTED = {"T_PUBLIC", "T_PROTECTED", "T_PRIVATE", "T_READONLY", "T_PUBLIC_SET", "T_PROTECTED_SET",
+                "T_PRIVATE_SET"}
+PHP_READS_ALL = {"compact", "func_get_args", "func_get_arg", "get_defined_vars", "extract"}
+
+
+def php_unused_hits(tokens):
+    """Named functions and methods whose trailing parameters the body never reads. Left out: closures and
+    arrow functions (callbacks), methods of a class that extends or implements another and of traits
+    (overrides, interfaces), magic methods, bodies that are empty or only throw, promoted constructor
+    parameters, variadics, and bodies that read variables by name ($$x, compact, func_get_args)."""
+    sig = [t for t in tokens if t[0] not in PHP_BLANK]
+    kinds = [t[0] for t in sig]
+
+    def close(at):
+        depth = 0
+        for k in range(at, len(sig)):
+            depth += {"(": 1, "{": 1, "T_CURLY_OPEN": 1, "T_DOLLAR_OPEN_CURLY_BRACES": 1, ")": -1, "}": -1}.get(kinds[k], 0)
+            if depth == 0:
+                return k
+        return None
+
+    fixed = []  # (start, end) of class bodies whose methods another type may fix
+    for k, kind in enumerate(kinds):
+        if kind in ("T_CLASS", "T_TRAIT", "T_ENUM") and (k == 0 or kinds[k - 1] not in ("T_DOUBLE_COLON",
+                                                                                     "T_PAAMAYIM_NEKUDOTAYIM")):
+            open_at = next((j for j in range(k, len(sig)) if kinds[j] in ("{", ";")), None)
+            if open_at is None or kinds[open_at] != "{":
+                continue
+            if kind == "T_TRAIT" or {"T_EXTENDS", "T_IMPLEMENTS"} & set(kinds[k:open_at]):
+                fixed.append((open_at, close(open_at) or len(sig)))
+    hits = []
+    for k, kind in enumerate(kinds):
+        if kind != "T_FUNCTION":
+            continue
+        j = k + 1
+        while j < len(sig) and kinds[j] in ("&", "T_AMPERSAND_NOT_FOLLOWED_BY_VAR_OR_VARARG",
+                                            "T_AMPERSAND_FOLLOWED_BY_VAR_OR_VARARG"):
+            j += 1
+        if j + 1 >= len(sig) or kinds[j] == "(" or kinds[j + 1] != "(":
+            continue  # a closure, or not a declaration
+        name = sig[j][1]
+        if name.startswith("__") or any(a < k < b for a, b in fixed):
+            continue
+        end = close(j + 1)
+        body = next((b for b in range(end or len(sig), len(sig)) if kinds[b] in ("{", ";")), None) if end else None
+        if body is None or kinds[body] != "{":
+            continue  # abstract or interface method
+        body_end = close(body) or len(sig)
+        inner = sig[body + 1:body_end]
+        if not inner or inner[0][0] == "T_THROW" and sum(t[0] == ";" for t in inner) == 1:
+            continue
+        if any(t[0] == "$" or t[0] in ("T_STRING", "T_NAME_FULLY_QUALIFIED")
+               and t[1].lower().lstrip("\\") in PHP_READS_ALL for t in inner):
+            continue
+        params, depth, start = [], 0, j + 2
+        for p in range(j + 1, end + 1):
+            depth += {"(": 1, ")": -1, "[": 1, "]": -1}.get(kinds[p], 0)
+            if kinds[p] == "T_VARIABLE" and depth == 1:
+                before = set(kinds[start:p])
+                params.append(None if before & (PHP_PROMOTED | {"T_ELLIPSIS"}) else sig[p][1])
+            if kinds[p] == "," and depth == 1:
+                start = p + 1
+        read = {t[1] for t in inner if t[0] == "T_VARIABLE"}
+        unused = []
+        for p in reversed(params):
+            if p is None or p in read:
+                break
+            unused.insert(0, p)
+        if unused:
+            hits.append(("unused-parameter", sig[k][2], "%s: unused %s" % (name, ", ".join(unused))))
+    return hits
+
+
 def php_token_hits(source, tokens):
     lines = source.splitlines()
     hits = []
@@ -367,7 +686,7 @@ def php_token_hits(source, tokens):
                    for t in statement):
                 start = next((t[2] for t in statement if t[0] not in PHP_BLANK), row)
                 hits.append(("emoji-output", start, lines[start - 1].strip()))
-    return hits + php_structure_hits(tokens, lines)
+    return hits + php_structure_hits(tokens, lines) + php_unused_hits(tokens)
 
 
 # Structural PHP rules read the tokens: catch blocks, functions with their parameters, return types and

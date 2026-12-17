@@ -197,6 +197,30 @@
    "codemirage_rate": 0.0027,
    "lr": 1.88
   },
+  "async-without-await/py": {
+   "tier": "W",
+   "precision": [
+    2,
+    10
+   ],
+   "human_rate": 0.008,
+   "human_upper": 0.0164,
+   "frontier_rate": 0.0,
+   "codemirage_rate": 0.0161,
+   "lr": 0.63
+  },
+  "unused-parameter/py": {
+   "tier": "W",
+   "precision": [
+    1,
+    12
+   ],
+   "human_rate": 0.0584,
+   "human_upper": 0.0759,
+   "frontier_rate": 0.0645,
+   "codemirage_rate": 0.096,
+   "lr": 1.19
+  },
   "placeholder/js": {
    "tier": "W",
    "precision": [
@@ -292,6 +316,42 @@
    "frontier_rate": 0.0189,
    "codemirage_rate": 0.0083,
    "lr": 5.24
+  },
+  "bool-return/js": {
+   "tier": "W",
+   "precision": [
+    0,
+    0
+   ],
+   "human_rate": 0.001,
+   "human_upper": 0.0056,
+   "frontier_rate": 0.0,
+   "codemirage_rate": 0.0,
+   "lr": 3.14
+  },
+  "async-without-await/js": {
+   "tier": "W",
+   "precision": [
+    6,
+    10
+   ],
+   "human_rate": 0.005,
+   "human_upper": 0.0117,
+   "frontier_rate": 0.0,
+   "codemirage_rate": 0.0225,
+   "lr": 0.86
+  },
+  "unused-parameter/js": {
+   "tier": "W",
+   "precision": [
+    6,
+    12
+   ],
+   "human_rate": 0.017,
+   "human_upper": 0.0271,
+   "frontier_rate": 0.0,
+   "codemirage_rate": 0.0092,
+   "lr": 0.27
   },
   "placeholder/php": {
    "tier": "S",
@@ -436,6 +496,18 @@
    "human_upper": 0.0056,
    "frontier_rate": 0.0,
    "codemirage_rate": 0.003,
+   "lr": null
+  },
+  "unused-parameter/php": {
+   "tier": "W",
+   "precision": [
+    3,
+    12
+   ],
+   "human_rate": 0.01,
+   "human_upper": 0.0183,
+   "frontier_rate": 0.0,
+   "codemirage_rate": 0.026,
    "lr": null
   }
  }

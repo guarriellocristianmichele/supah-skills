@@ -1,7 +1,7 @@
 ---
 name: deps-review
 description: Review a project's dependencies with sources and apply the upgrades with tests. Mode audit lists every outdated package (installed, wanted, latest) with what its upgrade brings and breaks in this code (file and line), every known advisory with its link and first fixed version, and end-of-life dates, for npm, pnpm, yarn, Composer and Python (pip, uv, Poetry); private packages never leave the machine. Mode plan orders the upgrades into batches each testable alone (security first), and publish turns them into issues plus a map issue after you approve the drafts, or into local files without GitHub. Mode prs judges the open Dependabot and Renovate pull requests with the same evidence (merge, update-code, check or wait). Mode upgrade applies one batch with the project's tests run before and after and stops when they get worse, or works several batches through orchestrate. Mode scheduled runs the audit on a weekly timer and keeps one report issue with the advisories and outdated packages that are new or gone.
-argument-hint: "audit [path] | plan | publish [B<n>…] | prs | upgrade B<n>… | all | scheduled [allow|package-manager|offline]"
+argument-hint: "audit [path] | plan | publish [B<n>…] | prs | upgrade B<n>…|all|#<map> | scheduled [allow|package-manager|offline]"
 arguments: [mode, target]
 disable-model-invocation: true
 allowed-tools: Read Grep Glob Bash(python *deps.py*) Bash(git rev-parse *) Bash(git status *) Bash(git diff *)

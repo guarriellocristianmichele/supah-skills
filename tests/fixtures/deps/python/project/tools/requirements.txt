@@ -1,0 +1,8 @@
+# Release tooling for the API, installed with pip in CI
+-r requirements-base.txt
+--index-url https://pypi.org/simple
+
+urllib3==1.26.2 \
+    --hash=sha256:19188f96923873c92ccb987120ec4acaa12f0461fa9ce5d3d0772bc965a39e08
+-e ../libs/acme-utils
+acme-deploy @ git+https://git.acme.example/platform/acme-deploy.git@v1.4.0

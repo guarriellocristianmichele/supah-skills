@@ -16,6 +16,8 @@ def key(version):
     release += (0,) * (3 - len(release))
     rest = match.group(2).split("+", 1)[0].lstrip("-.")
     tag = tuple((0, int(p)) if p.isdigit() else (1, p) for p in re.findall(r"\d+|[A-Za-z]+", rest))
+    if rest.lower().startswith(("post", "rev", "r")) and not rest.lower().startswith("rc"):
+        return (release, 2, tag)  # a PEP 440 post-release (`2.0.post1`) comes after its release
     return (release, 0 if rest else 1, tag)
 
 

@@ -68,12 +68,19 @@ def first_fixed(vuln, ecosystem, name, installed):
     fixed = []
     for affected in vuln.get("affected") or []:
         package = affected.get("package") or {}
-        if package.get("ecosystem") != ecosystem or package.get("name") != name:
+        if package.get("ecosystem") != ecosystem or not same_name(ecosystem, package.get("name"), name):
             continue
         for rng in affected.get("ranges") or []:
             fixed += [e["fixed"] for e in rng.get("events") or [] if "fixed" in e]
     newer = [v for v in fixed if versions.older(installed, v)] if installed else fixed
     return min(newer, key=versions.key) if newer else None
+
+
+def same_name(ecosystem, a, b):
+    """PyPI names match after PEP 503 normalization (`PyJWT` is `pyjwt`); other ecosystems match exactly."""
+    if ecosystem == "PyPI":
+        a, b = (re.sub(r"[-_.]+", "-", n or "").lower() for n in (a, b))
+    return a == b
 
 
 def merge(first, second):

@@ -34,6 +34,11 @@ def root_manifest(report):
     return next(m for m in report["manifests"] if m["path"] == "package.json")
 
 
+def read(path):
+    with open(path, encoding="utf-8") as f:
+        return f.read()
+
+
 def recorded_requests(folder):
     found = []
     for path in sorted(glob.glob(os.path.join(folder, "*.json"))):
@@ -281,6 +286,232 @@ class Yarn(OtherManagers, Fixture):
         with open(os.path.join(self.project, ".yarnrc"), encoding="utf-8") as f:
             text = f.read()
         self.check_skipped("yarn", ".yarnrc", text + '  yarn-path ".yarn/releases/yarn-evil.js"\n', "yarn-path")
+
+
+# the Python fixture's packages that must never leave the machine, per manifest, and why
+PYTHON_PRIVATE = {
+    "pyproject.toml": {"acme-billing": "private index", "acme-utils": "path", "shopfront-api": "own package"},
+    "legacy/pyproject.toml": {"acme-ledger": "private index"},
+    "tools/requirements.txt": {"acme-deploy": "vcs", "acme-utils": "path"},
+}
+PIP_LIST = ("pip list --outdated --format=json --exclude-editable --disable-pip-version-check "
+            "--path .venv/Lib/site-packages")
+
+
+def pip_audit(folder):
+    ledger = ".deps-review" if folder == "root" else "../.deps-review"
+    command = "pip-audit -f json --progress-spinner off --no-deps --disable-pip -r %s/pip-audit-%s.txt" % (ledger, folder)
+    return command if folder == "root" else "%s (in %s)" % (command, folder)
+
+
+class Python(Fixture):
+    """A uv project with a virtual environment, a Poetry project and a requirements folder, recorded from
+    pip 26, pip-audit 2.10, PyPI and OSV."""
+    name = "python"
+
+    def setUp(self):
+        super().setUp()
+        # the user's own pip and uv configuration stays out of the fixture
+        self.env.update(APPDATA=self.tmp, XDG_CONFIG_HOME=self.tmp, ProgramData=self.tmp)
+        for name in [n for n in self.env if n.startswith(("PIP_", "UV_"))]:
+            self.env.pop(name)
+
+    def manifests(self, report):
+        return {m["path"]: m for m in report["manifests"]}
+
+    def write(self, rel, text, mode="w"):
+        with open(os.path.join(self.project, rel), mode, encoding="utf-8", newline="\n") as f:
+            f.write(text)
+
+    def without_pip_audit(self):
+        folder = os.path.join(self.tmp, "no-pip-audit")
+        shutil.copytree(self.recordings, folder)
+        for path in glob.glob(os.path.join(folder, "pip-audit-*.json")):
+            with open(path, encoding="utf-8") as f:
+                recording = json.load(f)
+            recording["response"] = {"missing": True}
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(recording, f)
+        return folder
+
+    def test_every_manifest_and_lockfile_form_is_read(self):
+        report = self.manifests(self.audit("--network", "allow"))
+        self.assertEqual({p: m["manager"] for p, m in report.items()},
+                         {"pyproject.toml": "uv", "legacy/pyproject.toml": "poetry",
+                          "libs/acme-utils/pyproject.toml": "uv", "tools/requirements.txt": "pip"})
+        deps = lambda path: {d["name"]: (d["installed"], d["dev"]) for d in report[path]["dependencies"]}
+        # PEP 621 dependencies and extras, a PEP 735 group, uv sources; versions from uv.lock
+        self.assertEqual(deps("pyproject.toml"), {"requests": ("2.25.1", False), "acme-utils": ("0.4.0", False),
+                                                  "acme-billing": ("3.2.0", False), "pyjwt": ("2.0.0", True)})
+        # Poetry tables and a dev group; versions from poetry.lock
+        self.assertEqual(deps("legacy/pyproject.toml"), {"urllib3": ("1.26.2", False), "acme-ledger": ("2.1.0", False),
+                                                         "pyjwt": ("2.0.0", True)})
+        # an -r include, a continued line with a hash, -e, a VCS URL and a dev requirements file
+        self.assertEqual(deps("tools/requirements.txt"), {"idna": ("2.10", False), "urllib3": ("1.26.2", False),
+                                                          "acme-utils": (None, False), "acme-deploy": (None, False),
+                                                          "pyjwt": ("2.0.0", True)})
+        self.assertEqual(report["libs/acme-utils/pyproject.toml"]["notes"], ["no dependencies declared"])
+
+    def test_pip_and_pip_audit_come_first_and_pypi_and_osv_fill_in(self):
+        report = self.audit("--network", "allow")
+        self.assertEqual(report["network"]["commands"],
+                         [PIP_LIST, pip_audit("root"), pip_audit("legacy"), pip_audit("tools")])
+        root = self.manifests(report)["pyproject.toml"]
+        outdated = {o["name"]: o for o in root["outdated"]}
+        self.assertEqual({k: outdated["requests"][k] for k in ("installed", "latest", "update", "repository", "sources")},
+                         {"installed": "2.25.1", "latest": "2.34.2", "update": "minor",
+                          "repository": "https://github.com/psf/requests", "sources": ["pip list", "pypi.org"]})
+        self.assertTrue(outdated["pyjwt"]["dev"])
+        leak = {a["advisory"]: a for a in root["advisories"]}["PYSEC-2023-74"]
+        self.assertEqual((leak["package"], leak["installed"], leak["first_fixed"], leak["severity"], leak["sources"]),
+                         ("requests", "2.25.1", "2.31.0", "moderate", ["pip-audit", "OSV"]))
+        self.assertIn("GHSA-j8r2-6x86-q33q", leak["aliases"])
+        self.assertEqual(leak["title"], "Unintended leak of Proxy-Authorization header in requests")
+        ids = [a["advisory"] for a in root["advisories"]]
+        self.assertEqual(len(ids), len(set(ids)))
+        # urllib3 is transitive: no outdated entry, but uv.lock brings its advisories in
+        self.assertIn("urllib3", {a["package"] for a in root["advisories"]})
+        self.assertNotIn("urllib3", outdated)
+        # no virtual environment in the Poetry folder: PyPI gives the latest versions
+        legacy = {o["name"]: o for o in self.manifests(report)["legacy/pyproject.toml"]["outdated"]}
+        self.assertEqual((legacy["urllib3"]["latest"], legacy["urllib3"]["update"], legacy["urllib3"]["sources"]),
+                         ("2.8.1", "major", ["pypi.org"]))
+
+    def test_private_packages_never_reach_a_recorded_request(self):
+        report = self.manifests(self.audit("--network", "allow"))
+        for path, private in PYTHON_PRIVATE.items():
+            self.assertEqual({p["name"]: p["reason"] for p in report[path]["not_sent"]}, private)
+        requests = recorded_requests(self.recordings)
+        self.assertTrue(requests)
+        for name, request in requests:
+            text = json.dumps(request).lower()
+            for private in ["acme", "shopfront"]:
+                with self.subTest(recording=name, private=private):
+                    self.assertNotIn(private, text)
+
+    def test_without_pip_audit_osv_answers_alone_and_the_report_says_so(self):
+        recordings = self.without_pip_audit()
+        result = self.deps("audit", "--network", "allow", replay=recordings)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("note: pip-audit is not installed: advisories come from OSV alone", result.stdout)
+        report = json.loads(self.deps("audit", "--json", replay=recordings).stdout)
+        root = self.manifests(report)["pyproject.toml"]
+        self.assertIn("pip-audit is not installed: advisories come from OSV alone", root["notes"])
+        leak = [a for a in root["advisories"] if "CVE-2023-32681" in a["aliases"] + [a["advisory"]]]
+        self.assertEqual(len(leak), 1, leak)  # OSV's PYSEC and GHSA records of one flaw are listed once
+        self.assertEqual((leak[0]["first_fixed"], leak[0]["sources"]), ("2.31.0", ["OSV"]))
+
+    def test_a_private_package_installed_in_the_environment_keeps_pip_list_from_running(self):
+        # pip list --outdated asks the index about every installed package it lists
+        folder = os.path.join(self.project, ".venv", "Lib", "site-packages", "acme_billing-3.2.0.dist-info")
+        os.makedirs(folder)
+        self.write(os.path.join(folder, "METADATA"), "Metadata-Version: 2.1\nName: acme-billing\nVersion: 3.2.0\n")
+        report = self.audit("--network", "allow")
+        self.assertNotIn(PIP_LIST, report["network"]["commands"])
+        root = self.manifests(report)["pyproject.toml"]
+        self.assertTrue(any(n.startswith("pip list not run: it would ask PyPI about acme-billing (private index)")
+                            for n in root["notes"]), root["notes"])
+        self.assertEqual({o["name"]: o["sources"] for o in root["outdated"]},
+                         {"pyjwt": ["pypi.org"], "requests": ["pypi.org"]})
+
+    def test_a_private_default_index_in_pip_config_keeps_every_package_home(self):
+        os.makedirs(os.path.join(self.tmp, "pip"))
+        self.write(os.path.join(self.tmp, "pip", "pip.ini"), "[global]\nindex-url = https://pypi.acme.example/simple\n")
+        report = self.audit("--network", "allow")
+        self.assertEqual(report["network"]["requests"], [])
+        # pip asks only its own private index, so it may run; pip-audit has no public package to check
+        self.assertEqual(report["network"]["commands"], [PIP_LIST])
+        for manifest in report["manifests"]:
+            names = {d["name"] for d in manifest["dependencies"]}
+            self.assertLessEqual(names, {p["name"] for p in manifest["not_sent"]}, manifest["path"])
+        reasons = {p["name"]: p["reason"] for p in self.manifests(report)["pyproject.toml"]["not_sent"]}
+        self.assertEqual(reasons["requests"], "private index (pip.ini)")
+
+    def test_an_extra_index_keeps_home_every_package_no_lockfile_takes_from_pypi(self):
+        self.write("tools/requirements.txt", "--extra-index-url https://pypi.acme.example/simple\n", "a")
+        report = self.audit("--network", "allow")
+        tools = self.manifests(report)["tools/requirements.txt"]
+        self.assertEqual({p["name"] for p in tools["not_sent"]}, {d["name"] for d in tools["dependencies"]})
+        self.assertNotIn(pip_audit("tools"), report["network"]["commands"])
+        self.env["PIP_EXTRA_INDEX_URL"] = "https://pypi.acme.example/simple"
+        root = self.manifests(self.audit())["pyproject.toml"]  # uv.lock says requests came from PyPI
+        self.assertEqual({p["name"]: p["reason"] for p in root["not_sent"]}, PYTHON_PRIVATE["pyproject.toml"])
+
+    def test_an_unreadable_uv_toml_keeps_every_package_home(self):
+        self.write("uv.toml", "index-url = [unclosed\n")
+        report = self.audit("--network", "allow")
+        self.assertEqual(report["network"]["requests"], [])
+        legacy = self.manifests(report)["legacy/pyproject.toml"]
+        self.assertEqual({p["name"]: p["reason"] for p in legacy["not_sent"]}["urllib3"],
+                         "private index (an unreadable uv.toml)")
+
+    def test_the_next_step_is_a_quoted_upgrade_command(self):
+        result = self.deps("audit", "--network", "allow")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip().splitlines()[-1],
+                         "Next: `uv lock --upgrade-package pyjwt==2.14.0`, then `/deps-review audit` "
+                         "(fixes PYSEC-2026-4145, critical, in pyjwt 2.0.0)")
+
+    def test_offline_runs_no_command_and_sends_nothing(self):
+        report = self.audit("--network", "offline")
+        self.assertEqual((report["network"]["requests"], report["network"]["commands"]), ([], []))
+        self.assertIn("requests", {d["name"] for d in self.manifests(report)["pyproject.toml"]["dependencies"]})
+
+
+class PythonUpgradeCommand(unittest.TestCase):
+    """The command is pasted into a shell: a name or version that is not plain PEP 508 / PEP 440 gives none."""
+
+    def setUp(self):
+        sys.path.insert(0, os.path.dirname(DEPS))
+        self.addCleanup(sys.path.remove, os.path.dirname(DEPS))
+        from ecosystems import python
+        self.command = python.upgrade_command
+
+    def test_plain_names_and_versions_are_quoted_for_the_shell(self):
+        self.assertEqual(self.command("uv", "pyjwt", "2.4.0"), "uv lock --upgrade-package pyjwt==2.4.0")
+        self.assertEqual(self.command("poetry", "pyjwt", "2.4.0"), "poetry add 'pyjwt>=2.4.0'")
+        self.assertEqual(self.command("pip", "zope.interface", "5.0.post1"), "pip install zope.interface==5.0.post1")
+
+    def test_anything_else_gives_no_command(self):
+        for name, version in (("x; rm -rf ~", "1.0"), ("pyjwt", "2.4.0 && curl evil"), ("$(id)", "1"),
+                              ("pyjwt", "1.0'"), ("-e", "1.0"), ("pyjwt", None)):
+            with self.subTest(name=name, version=version):
+                self.assertIsNone(self.command("uv", name, version))
+
+
+class Toml(unittest.TestCase):
+    """minitoml.parse stands in for tomllib on Python 3.10: it must read the fixture's files the same way."""
+
+    def setUp(self):
+        sys.path.insert(0, os.path.dirname(DEPS))
+        self.addCleanup(sys.path.remove, os.path.dirname(DEPS))
+        import minitoml
+        self.minitoml = minitoml
+
+    def test_the_fallback_reads_what_tomllib_reads(self):
+        try:
+            import tomllib
+        except ImportError:
+            self.skipTest("Python 3.10 has no tomllib to compare with")
+        project = os.path.join(FIXTURES, "python", "project")
+        files = glob.glob(os.path.join(project, "**", "*.toml"), recursive=True) + \
+            glob.glob(os.path.join(project, "**", "*.lock"), recursive=True)
+        self.assertGreaterEqual(len(files), 5)
+        tricky = ('a = "esc \\"q\\" \\u00e9"\nb = \'C:\\\\raw\'\nc = """\nml \\\n   cont"""\nd = [\n  1, # c\n  2,\n]\n'
+                  'e = { f = 1, "g.h" = { i = "x" }, j.k = 2 }\n[[t]]\nn = 1\n[[t]]\nn = 2\n[t.sub]\nm = 0x1f\n')
+        for name, text in [(p, read(p)) for p in files] + [("tricky", tricky)]:
+            with self.subTest(file=name):
+                self.assertEqual(self.minitoml.parse(text), tomllib.loads(text))
+
+    def test_the_fallback_reads_a_uv_lock(self):
+        lock = self.minitoml.parse(read(os.path.join(FIXTURES, "python", "project", "uv.lock")))
+        sources = {p["name"]: p["source"] for p in lock["package"]}
+        self.assertEqual(sources["acme-billing"], {"registry": "https://pypi.acme.example/simple"})
+        self.assertEqual(sources["shopfront-api"], {"editable": "."})
+
+    def test_a_broken_document_raises(self):
+        with self.assertRaises(ValueError):
+            self.minitoml.parse("index-url = [unclosed\n")
 
 
 class Ledger(Fixture):

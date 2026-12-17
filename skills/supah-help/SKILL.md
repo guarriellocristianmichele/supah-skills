@@ -1,6 +1,6 @@
 ---
 name: supah-help
-description: Ask which supah skill or flow fits your situation, and why. A router over ai-slop-audit, ai-slop-design, ai-slop-prose, buyer-panel, context-audit, doc-truth, mutation-check, orchestrate, perf-check and the slop-guard hooks, with how they pair with mattpocock/skills.
+description: Ask which supah skill or flow fits your situation, and why. A router over ai-slop-audit, ai-slop-design, ai-slop-prose, buyer-panel, context-audit, deps-review, doc-truth, mutation-check, orchestrate, perf-check and the slop-guard hooks, with how they pair with mattpocock/skills.
 argument-hint: "[what you are trying to do]"
 disable-model-invocation: true
 ---
@@ -17,7 +17,7 @@ The user describes a situation (`$ARGUMENTS`; Claude Code fills it in, elsewhere
 
 Read the SKILL.md of every skill you recommend (in this skill's sibling folders, `${CLAUDE_SKILL_DIR}/../<skill>/SKILL.md`, or wherever it is installed) before describing what it does or saying a step can be skipped; the lines here orient, the SKILL.md decides.
 
-Every command sequence you write follows the Next step rule at each step: `/clear` after each command that leaves its state in `.slop-audit/`, `.slop-design/`, `.buyer-panel/` or `.orchestrator/` (an audit, a plan, a publish, a fix or sweep, a buyer-panel round).
+Every command sequence you write follows the Next step rule at each step: `/clear` after each command that leaves its state in `.slop-audit/`, `.slop-design/`, `.deps-review/`, `.buyer-panel/` or `.orchestrator/` (an audit, a plan, a publish, a fix or sweep, a buyer-panel round).
 
 When no row fits and no skill here covers the situation, say so in one line instead of stretching a flow to fit it: name the Boundaries line that covers it, or a skill outside this set that does (a mattpocock skill such as `writing-for-agents` or `/improve-codebase-architecture`, or one the user already has installed), and recommend no supah command.
 
@@ -41,6 +41,7 @@ Every recommendation follows these five habits. State the one behind each step y
 | sharing that cleanup with a team or with agents | after `plan`: `/clear`, `/ai-slop-audit publish`, then `/clear` and work them all with `fix #<map>`, or one at a time with `fix #<n>` or `/implement #<n>` | issues carry their own done-when checks and evidence, so whoever picks one up needs no local state |
 | holding a plan with many batches, too slow to work one command at a time | after a plan: `/clear` → `/ai-slop-audit fix all` or `/ai-slop-design sweep all` (or the map issue: `fix #<map>`, `sweep #<map>`) | the batches run as a blocker graph: each starts when its blockers are merged, batches sharing a file wait for each other, a failed batch holds back only its dependents, and one pull request closes the done issues after you say yes |
 | docs that may no longer match the code (renamed scripts, dead links, removed flags) | `/doc-truth` | every claim is checked against the repository before anything is rewritten; a doc is fixed when the code changed on purpose, and the code is reported when it lost what the doc promises |
+| facing a pile of dependency updates, or wanting to know which installed packages are outdated or have a known vulnerability | `/deps-review audit` | the package manager's own commands come first, then OSV and the registry fill the gaps; every outdated version and advisory carries its source and link, the first run asks what may leave the machine, and private packages never do |
 | unsure whether the tests protect a refactor, or suspecting a test checks nothing | `/mutation-check <file> --function <name> <test command>` | each change the tests let through is a behaviour nobody checks; a survivor is called equivalent or a gap only after reading it |
 | holding code or a command that is too slow, or a claim that a change made it faster | `/perf-check <function, endpoint or command> [test command]` | "slow" becomes a benchmark median with its spread; the profile picks what to change, and a change stays only when it beats the noise with the tests green, so the report has before and after numbers for each one |
 

@@ -13,7 +13,8 @@ from unittest import mock
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPTS = {name: os.path.join(ROOT, "skills", skill, "scripts", name + ".py")
            for skill, name in (("mutation-check", "mutate"), ("doc-truth", "doctruth"),
-                               ("ai-slop-design", "designscan"), ("ai-slop-audit", "codescan"))}
+                               ("ai-slop-design", "designscan"), ("ai-slop-audit", "codescan"),
+                               ("deps-review", "transport"))}
 EXE = "git.exe" if os.name == "nt" else "git"
 
 

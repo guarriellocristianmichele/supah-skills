@@ -137,11 +137,12 @@ RULES = [
     ("analogy-opener", "framing", "M", "en", r"\b(Think of it (as|like)|Imagine a world (where|in which)|Picture this)\b", I),
     ("analogy-opener", "framing", "M", "it", r"\b(Immagina un mondo|Pensalo come|Immagina di)\b", I),
 
-    # formatting: markdown tells
-    ("bold-lead-bullet", "formatting", "M", "any", r"^\s*(?:[-*+]|\d+\.)\s+\*\*[^*\n]{1,60}(?::\*\*|\*\*\s*[:—–-])", M),
+    # formatting: markdown tells; `[^\S\n]*`, not `\s*`, after `^`: a hit starts on its own line, and a run of
+    # blank lines is not read again from each of its line starts (quadratic)
+    ("bold-lead-bullet", "formatting", "M", "any", r"^[^\S\n]*(?:[-*+]|\d+\.)\s+\*\*[^*\n]{1,60}(?::\*\*|\*\*\s*[:—–-])", M),
     # a whole line in bold used as a heading: 48 of 80 Claude answers, 0 of 1,145 human Italian documents
-    ("bold-heading", "formatting", "M", "any", r"^\s*\*\*[^*\n]{3,60}\*\*:?\s*$", M),
-    ("emoji-marker", "formatting", "M", "any", r"^(?:#{1,6}\s*|\s*[-*+]\s+)[\U0001F300-\U0001FAFF☀-➿✅✨]", M),
+    ("bold-heading", "formatting", "M", "any", r"^[^\S\n]*\*\*[^*\n]{3,60}\*\*:?\s*$", M),
+    ("emoji-marker", "formatting", "M", "any", r"^(?:#{1,6}\s*|[^\S\n]*[-*+]\s+)[\U0001F300-\U0001FAFF☀-➿✅✨]", M),
 
     # punctuation: dashes, symbols, spacing, accents
     ("em-dash", "punctuation", "M", "any", r"\s?—\s?", 0),
@@ -260,10 +261,19 @@ def detect_lang(text):
     return max(score, key=score.get)
 
 
+# a label line or a list marker, with the blank lines before it; the body is optional so that one match takes
+# a whole run of blank lines (an unmatched run is kept as it is) instead of a failed try from each line start
+LABEL_LINE = re.compile(r"^\s*(?:(#{1,6}\s.*|\|.*|\[[^\]]*\]\([^)]*\)\s*)$)?", M)
+LIST_MARKER = re.compile(r"^\s*(?:([-*+]|\d+\.)\s+)?", M)
+
+
+def drop_found(pattern, text):
+    return pattern.sub(lambda m: "" if m.group(1) is not None else m.group(0), text)
+
+
 def sentences(text):
     # headings, table rows and link-only lines are labels, not sentences
-    flat = re.sub(r"^\s*(#{1,6}\s.*|\|.*|\[[^\]]*\]\([^)]*\)\s*)$", "", text, flags=M)
-    flat = re.sub(r"^\s*([-*+]|\d+\.)\s+", "", flat, flags=M)
+    flat = drop_found(LIST_MARKER, drop_found(LABEL_LINE, text))
     parts = re.split(r"(?<=[.!?…])\s+(?=[\"“«(]?[A-ZÀ-Ý0-9])|\n\s*\n", flat)
     return [p.strip() for p in parts if re.search(r"\w", p)]
 

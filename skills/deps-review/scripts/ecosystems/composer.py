@@ -16,7 +16,15 @@ NAME = "composer"
 MANIFESTS = ("composer.json",)
 COMMANDS = ("composer outdated --direct --format=json", "composer audit --format=json")
 HOSTS = ("repo.packagist.org",)
-PACKAGIST = "https://repo.packagist.org"
+PURL = "composer"  # package URL type: frameworks are matched against endoflife.date's pkg:composer/ identifiers
+
+
+def purl(name):
+    """The package URL of name: the vendor is the namespace, and Composer names are case-insensitive."""
+    return "pkg:composer/" + "/".join(urllib.parse.quote(part) for part in name.lower().split("/", 1))
+
+
+PACKAGIST ="https://repo.packagist.org"
 PACKAGIST_DOWNLOADS = "https://packagist.org/downloads/"
 PUBLIC_REPOSITORIES = ("https://packagist.org", "https://repo.packagist.org", "http://packagist.org",
                        "http://repo.packagist.org")

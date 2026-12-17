@@ -1,0 +1,156 @@
+{
+  "request": {
+    "method": "GET",
+    "url": "https://endoflife.date/api/v1/identifiers/purl/"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "schema_version": "1.2.1",
+      "generated_at": "2026-12-17T06:45:40+00:00",
+      "total": 20,
+      "result": [
+        {
+          "identifier": "pkg:composer/api-platform/core",
+          "product": {
+            "name": "api-platform",
+            "uri": "https://endoflife.date/api/v1/products/api-platform"
+          }
+        },
+        {
+          "identifier": "pkg:composer/behat/behat",
+          "product": {
+            "name": "behat",
+            "uri": "https://endoflife.date/api/v1/products/behat"
+          }
+        },
+        {
+          "identifier": "pkg:composer/twbs/bootstrap",
+          "product": {
+            "name": "bootstrap",
+            "uri": "https://endoflife.date/api/v1/products/bootstrap"
+          }
+        },
+        {
+          "identifier": "pkg:composer/cachethq/cachet",
+          "product": {
+            "name": "cachet",
+            "uri": "https://endoflife.date/api/v1/products/cachet"
+          }
+        },
+        {
+          "identifier": "pkg:composer/composer/composer",
+          "product": {
+            "name": "composer",
+            "uri": "https://endoflife.date/api/v1/products/composer"
+          }
+        },
+        {
+          "identifier": "pkg:composer/concrete5/core",
+          "product": {
+            "name": "concrete-cms",
+            "uri": "https://endoflife.date/api/v1/products/concrete-cms"
+          }
+        },
+        {
+          "identifier": "pkg:composer/drupal/core",
+          "product": {
+            "name": "drupal",
+            "uri": "https://endoflife.date/api/v1/products/drupal"
+          }
+        },
+        {
+          "identifier": "pkg:composer/drush/drush",
+          "product": {
+            "name": "drush",
+            "uri": "https://endoflife.date/api/v1/products/drush"
+          }
+        },
+        {
+          "identifier": "pkg:composer/phpro/grumphp",
+          "product": {
+            "name": "grumphp",
+            "uri": "https://endoflife.date/api/v1/products/grumphp"
+          }
+        },
+        {
+          "identifier": "pkg:composer/guzzlehttp/guzzle",
+          "product": {
+            "name": "guzzle",
+            "uri": "https://endoflife.date/api/v1/products/guzzle"
+          }
+        },
+        {
+          "identifier": "pkg:composer/laravel/framework",
+          "product": {
+            "name": "laravel",
+            "uri": "https://endoflife.date/api/v1/products/laravel"
+          }
+        },
+        {
+          "identifier": "pkg:composer/livewire/livewire",
+          "product": {
+            "name": "livewire",
+            "uri": "https://endoflife.date/api/v1/products/livewire"
+          }
+        },
+        {
+          "identifier": "pkg:composer/neos/neos",
+          "product": {
+            "name": "neos",
+            "uri": "https://endoflife.date/api/v1/products/neos"
+          }
+        },
+        {
+          "identifier": "pkg:composer/phpmyadmin/phpmyadmin",
+          "product": {
+            "name": "phpmyadmin",
+            "uri": "https://endoflife.date/api/v1/products/phpmyadmin"
+          }
+        },
+        {
+          "identifier": "pkg:composer/consolidation/robo",
+          "product": {
+            "name": "robo",
+            "uri": "https://endoflife.date/api/v1/products/robo"
+          }
+        },
+        {
+          "identifier": "pkg:composer/silverstripe/cms",
+          "product": {
+            "name": "silverstripe",
+            "uri": "https://endoflife.date/api/v1/products/silverstripe"
+          }
+        },
+        {
+          "identifier": "pkg:composer/statamic/cms",
+          "product": {
+            "name": "statamic",
+            "uri": "https://endoflife.date/api/v1/products/statamic"
+          }
+        },
+        {
+          "identifier": "pkg:composer/sylius/sylius",
+          "product": {
+            "name": "sylius",
+            "uri": "https://endoflife.date/api/v1/products/sylius"
+          }
+        },
+        {
+          "identifier": "pkg:composer/twig/twig",
+          "product": {
+            "name": "twig",
+            "uri": "https://endoflife.date/api/v1/products/twig"
+          }
+        },
+        {
+          "identifier": "pkg:composer/typo3/cms",
+          "product": {
+            "name": "typo3",
+            "uri": "https://endoflife.date/api/v1/products/typo3"
+          }
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,87 @@
+{
+  "request": {
+    "command": [
+      "gh",
+      "api",
+      "repos/symfony/polyfill-mbstring/releases?per_page=30&page=1",
+      "--jq",
+      "[.[] | {tag_name, html_url, body, prerelease, draft}]"
+    ],
+    "cwd": "."
+  },
+  "response": {
+    "exit": 0,
+    "stdout": [
+      {
+        "body": "**Changelog** (https://github.com/symfony/polyfill-mbstring/compare/v1.43.3...v1.44.1)\n\n * bug #739  Return the string unchanged from mb_str_pad() when no padding is needed (@shaurya703)\n",
+        "draft": false,
+        "html_url": "https://github.com/symfony/polyfill-mbstring/releases/tag/v1.44.1",
+        "prerelease": false,
+        "tag_name": "v1.44.1"
+      },
+      {
+        "body": "**Changelog** (https://github.com/symfony/polyfill-mbstring/compare/v1.43.0...v1.43.3)\n\n * bug #722  Update the East Asian Width ranges of mb_strwidth() (@wleeaf)\n * bug #721  Use big-endian UCS-2 like ext/mbstring (@wleeaf)\n * bug #720  Use titlecase mappings for MB_CASE_TITLE (@wleeaf)\n",
+        "draft": false,
+        "html_url": "https://github.com/symfony/polyfill-mbstring/releases/tag/v1.43.3",
+        "prerelease": false,
+        "tag_name": "v1.43.3"
+      },
+      {
+        "body": "**Changelog** (https://github.com/symfony/polyfill-mbstring/compare/v1.38.2...v1.43.0)\n\n * bug #692  Fix ill-formed UTF-8 and array keys (@IonBazan)\n * bug #693  Fix search functions that ignore the needle, offset or encoding (@IonBazan)\n * bug #689 Align mb_trim(), Normalizer, odbc_connection_string_should_quote() and the uuid constants with native (@IonBazan, @nicolas-grekas)\n * bug #672  Reject oversized mb_str_split lengths (@thomas-chauchefoin-tob, @nicolas-grekas)\n * bug #670  Avoid excessive mb_str_pad allocations (@thomas-chauchefoin-tob, @nicolas-grekas)\n * bug #666  Reject malformed UTF-8 in mb_ord (@thomas-chauchefoin-tob, @nicolas-grekas)\n * bug #677  Add missing argument validation to mb_ord() and mb_chr() (@nicolas-grekas)\n * bug #679  Fix endless loops in mb_convert_case() and mb_encode_numericentity() (@nicolas-grekas)\n * bug #682  Reject code points above U+10FFFF in mb_check_encoding() (@nicolas-grekas)\n",
+        "draft": false,
+        "html_url": "https://github.com/symfony/polyfill-mbstring/releases/tag/v1.43.0",
+        "prerelease": false,
+        "tag_name": "v1.43.0"
+      },
+      {
+        "body": "**Changelog** (https://github.com/symfony/polyfill-mbstring/compare/v1.38.1...v1.38.2)\n\n * bug #623  Fix issues with mb_scrub() (@GPHemsley)\n * bug #622  Fix issues with mb_str_pad() (@GPHemsley)\n",
+        "draft": false,
+        "html_url": "https://github.com/symfony/polyfill-mbstring/releases/tag/v1.38.2",
+        "prerelease": false,
+        "tag_name": "v1.38.2"
+      },
+      {
+        "body": "**Changelog** (https://github.com/symfony/polyfill-mbstring/compare/v1.38.0...v1.38.1)\n\n * bug #619  Isolate PHP 7 mb_* declarations into bootstrap72.php (@nicolas-grekas)\n",
+        "draft": false,
+        "html_url": "https://github.com/symfony/polyfill-mbstring/releases/tag/v1.38.1",
+        "prerelease": false,
+        "tag_name": "v1.38.1"
+      },
+      {
+        "body": "**Changelog** (https://github.com/symfony/polyfill-mbstring/compare/v1.34.0...v1.38.0)\n\n * bug #610  Fall back to plain iconv when //IGNORE is unsupported (on musl) (@nicolas-grekas)\n * bug #607  Make mb_convert_encoding($s, $y, 'HTML-ENTITIES') match native output (@nicolas-grekas)\n * bug #603  Accept null in mb_* polyfills (@nicolas-grekas)\n * bug #596  Fix mb_strlen() for invalid UTF-8 input (@nicolas-grekas)\n",
+        "draft": false,
+        "html_url": "https://github.com/symfony/polyfill-mbstring/releases/tag/v1.38.0",
+        "prerelease": false,
+        "tag_name": "v1.38.0"
+      },
+      {
+        "body": "**Changelog** (https://github.com/symfony/polyfill-mbstring/compare/v1.33.0...v1.34.0)\n\n * bug #501 mbstring polyfills must not raise value errors in PHP 7 (@derrabus)\n",
+        "draft": false,
+        "html_url": "https://github.com/symfony/polyfill-mbstring/releases/tag/v1.34.0",
+        "prerelease": false,
+        "tag_name": "v1.34.0"
+      },
+      {
+        "body": "**Changelog** (https://github.com/symfony/polyfill-mbstring/compare/v1.36.0...v1.37.0)\n\n * no significant changes\n",
+        "draft": false,
+        "html_url": "https://github.com/symfony/polyfill-mbstring/releases/tag/v1.37.0",
+        "prerelease": false,
+        "tag_name": "v1.37.0"
+      },
+      {
+        "body": "**Changelog** (https://github.com/symfony/polyfill-mbstring/compare/v1.35.0...v1.36.0)\n\n * no significant changes\n",
+        "draft": false,
+        "html_url": "https://github.com/symfony/polyfill-mbstring/releases/tag/v1.36.0",
+        "prerelease": false,
+        "tag_name": "v1.36.0"
+      },
+      {
+        "body": "**Changelog** (https://github.com/symfony/polyfill-mbstring/compare/v1.34.0...v1.35.0)\n\n * no significant changes\n",
+        "draft": false,
+        "html_url": "https://github.com/symfony/polyfill-mbstring/releases/tag/v1.35.0",
+        "prerelease": false,
+        "tag_name": "v1.35.0"
+      }
+    ]
+  }
+}

@@ -1,0 +1,227 @@
+{
+  "request": {
+    "command": [
+      "gh",
+      "api",
+      "repos/guzzle/guzzle/releases?per_page=30&page=1",
+      "--jq",
+      "[.[] | {tag_name, html_url, body, prerelease, draft}]"
+    ],
+    "cwd": "."
+  },
+  "response": {
+    "exit": 0,
+    "stdout": [
+      {
+        "body": "### Security\r\n\r\n- Stop reading `HTTP_PROXY` from `$_SERVER`, where CLI servers put the `Proxy` header (GHSA-jxpx-53gf-mvvw)\r\n",
+        "draft": false,
+        "html_url": "https://github.com/guzzle/guzzle/releases/tag/8.8.1",
+        "prerelease": false,
+        "tag_name": "8.8.1"
+      },
+      {
+        "body": "### Security\r\n\r\n- Stop reading `HTTP_PROXY` from `$_SERVER`, where CLI servers put the `Proxy` header (GHSA-jxpx-53gf-mvvw)\r\n",
+        "draft": false,
+        "html_url": "https://github.com/guzzle/guzzle/releases/tag/7.19.1",
+        "prerelease": false,
+        "tag_name": "7.19.1"
+      },
+      {
+        "body": "### Added\r\n\r\n- Add `proxy_tls` request option to control proxy certificate verification\r\n\r\n### Changed\r\n\r\n- Close stream handler connections when response creation or `on_headers` fails\r\n- Keep retried response bodies out of the `sink` during Digest authentication\r\n- Verify a stream handler TLS proxy against the proxy host name\r\n- Leave the `sink` untouched when a Digest response fails before its body\r\n- Wrap stream handler `progress` callback exceptions as the cURL handlers do\r\n- Reject HTTPS requests through a stream handler TLS proxy before connecting\r\n- Reject credentials in a stream handler raw transport proxy URL\r\n- Allow upper-case transport schemes in stream handler proxy URLs\r\n- Accept a CA directory for the `verify` option on the stream handler\r\n- Verify a stream handler IPv6 literal host against its bare address\r\n- Decode `x-gzip` responses in the stream handler\r\n- Use the system resolver for `force_ip_resolve` in the stream handler\r\n- Apply `force_ip_resolve` to the proxy connection in the stream handler\r\n- Report the caller's request on stream handler rejections\r\n- Allow the raw cURL `CURLOPT_PATH_AS_IS` option on libcurl 7.84.0 or newer\r\n- Check the libcurl version for `CURLOPT_SSL_OPTIONS` before reading the body\r\n- Adjusted `guzzlehttp/psr7` version constraint to `^3.6.2`\r\n\r\n### Fixed\r\n\r\n- Trim trailing whitespace from stream handler reason phrases\r\n- Reject a port of more than five characters in a stream handler HTTP proxy URL\r\n- Stop the stream handler mistaking a missing TLS file path for a network error\r\n- Keep URI credentials out of the request line on the stream handler\r\n- Send a plus sign in URI credentials unchanged on the stream handler\r\n",
+        "draft": false,
+        "html_url": "https://github.com/guzzle/guzzle/releases/tag/8.8.0",
+        "prerelease": false,
+        "tag_name": "8.8.0"
+      },
+      {
+        "body": "### Fixed\r\n\r\n- Remove every `Content-Encoding` casing from decoded responses\r\n- Stop the stream handler writing debug output for an empty `debug` value\r\n- Fix the stream handler giving up after a refused address without a timeout\r\n",
+        "draft": false,
+        "html_url": "https://github.com/guzzle/guzzle/releases/tag/8.7.1",
+        "prerelease": false,
+        "tag_name": "8.7.1"
+      },
+      {
+        "body": "### Changed\r\n\r\n- Remove deprecation for the raw cURL `CURLOPT_PATH_AS_IS` option on libcurl 7.84.0 or newer\r\n- Adjusted `guzzlehttp/psr7` version constraint to `^2.13.8`\r\n",
+        "draft": false,
+        "html_url": "https://github.com/guzzle/guzzle/releases/tag/7.19.0",
+        "prerelease": false,
+        "tag_name": "7.19.0"
+      },
+      {
+        "body": "### Added\r\n\r\n- Add `crypto_groups` request option to restrict TLS key exchange groups\r\n\r\n### Changed\r\n\r\n- Classify cURL responses cut off inside the header block as `NetworkException`\r\n- Classify unanswered stream handler requests as `NetworkException`\r\n- Reject stream handler response headers cut off by a closed connection\r\n- Stop the cURL handlers returning an earlier response when the next is cut off\r\n- Reject whitespace between a response header name and the colon\r\n- Allow TLS 1.3 for stream handler HTTPS requests sent through a proxy\r\n- Redact the request body in stream handler exception traces on PHP 8.2+\r\n- Redact the URL credentials in the cURL handlers' `on_stats` handler statistics\r\n- Stop the cURL handlers keeping an earlier response when the next never arrives\r\n- Stop treating the `101` of libcurl's cleartext HTTP/2 upgrade as the response\r\n- Redact the URL credentials in the stream handler's `debug` output\r\n- Fail `CurlMultiHandler` transfers in flight when a throwable interrupts them\r\n\r\n### Fixed\r\n\r\n- Stop libcurl resending streamed request bodies without rewinding them\r\n- Fix the stream handler returning an interim response as the final response\r\n- Stop reusing cURL connections after a 417 response to `Expect: 100-continue`\r\n- Stop reusing cURL connections when a 2xx response precedes the request body\r\n- Free `CurlHandler` transfers when a raw cURL callback throws\r\n",
+        "draft": false,
+        "html_url": "https://github.com/guzzle/guzzle/releases/tag/8.7.0",
+        "prerelease": false,
+        "tag_name": "8.7.0"
+      },
+      {
+        "body": "### Changed\r\n\r\n- Reject stream handler response headers cut off by a closed connection\r\n- Stop the stream handler attaching its stream context to connection exceptions\r\n- Redact the URL password in the cURL handlers' exception handler context\r\n- Stop reporting interim and proxy CONNECT responses for failed cURL transfers\r\n- Redact the URL password in the cURL handlers' `on_stats` handler statistics\r\n- Redact the URL password in the stream handler's `debug` output\r\n\r\n### Fixed\r\n\r\n- Stop libcurl resending streamed request bodies without rewinding them\r\n- Stop the cURL handlers returning an earlier response when the next is cut off\r\n- Stop the cURL handlers replaying unanswered tunneled requests\r\n- Fix the cURL handlers returning a proxy's CONNECT response as the result\r\n- Stop reusing cURL connections after a 417 response to `Expect: 100-continue`\r\n- Fix crashes and hangs when a cURL multi handler is destroyed mid-transfer\r\n- Stop reusing cURL connections when a 2xx response precedes the request body\r\n",
+        "draft": false,
+        "html_url": "https://github.com/guzzle/guzzle/releases/tag/7.18.0",
+        "prerelease": false,
+        "tag_name": "7.18.0"
+      },
+      {
+        "body": "### Fixed\r\n\r\n- Fix every later request failing with cURL error 65 on libcurl 8.14 and 8.15\r\n- Reject a TLS 1.3 `crypto_method` on the stream handler when PHP lacks TLS 1.3\r\n- Stop the stream handler mistaking `getaddrinfo` in a URL for a DNS failure\r\n- Hide the request URI query in stream handler errors when PHP rewrites the URL\r\n",
+        "draft": false,
+        "html_url": "https://github.com/guzzle/guzzle/releases/tag/8.6.5",
+        "prerelease": false,
+        "tag_name": "8.6.5"
+      },
+      {
+        "body": "### Fixed\r\n\r\n- Fix every later request failing with cURL error 65 on libcurl 8.14 and 8.15\r\n- Reject a TLS 1.3 `crypto_method` on the stream handler when PHP lacks TLS 1.3\r\n- Free cancelled cURL multi transfers without waiting for garbage collection\r\n- Free `CurlHandler` transfers when a callback throws during the transfer\r\n- Fail only the cURL transfer whose sink, request body or `progress` throws\r\n- Stop the cURL handlers reusing a connection after an upload is cut short\r\n",
+        "draft": false,
+        "html_url": "https://github.com/guzzle/guzzle/releases/tag/7.17.5",
+        "prerelease": false,
+        "tag_name": "7.17.5"
+      },
+      {
+        "body": "### Security\r\n\r\n- Prevent folded or malformed response header lines from being parsed as headers (GHSA-q8xj-qg45-4pvq)\r\n",
+        "draft": false,
+        "html_url": "https://github.com/guzzle/guzzle/releases/tag/8.6.4",
+        "prerelease": false,
+        "tag_name": "8.6.4"
+      },
+      {
+        "body": "### Fixed\r\n\r\n- Stop the cURL handlers replaying requests when a response header block is cut off\r\n- Decode stream handler gzip and deflate bodies regardless of case\r\n- Stop the cURL handlers adding a stale `Content-Length` to decoded responses\r\n- Stop the cURL handlers replaying unanswered tunneled requests\r\n\r\n### Changed\r\n\r\n- Adjusted `guzzlehttp/psr7` version constraint to `^3.6.1`\r\n",
+        "draft": false,
+        "html_url": "https://github.com/guzzle/guzzle/releases/tag/8.6.3",
+        "prerelease": false,
+        "tag_name": "8.6.3"
+      },
+      {
+        "body": "### Security\r\n\r\n- Prevent folded or malformed response header lines from being parsed as headers (GHSA-q8xj-qg45-4pvq)\r\n",
+        "draft": false,
+        "html_url": "https://github.com/guzzle/guzzle/releases/tag/7.17.4",
+        "prerelease": false,
+        "tag_name": "7.17.4"
+      },
+      {
+        "body": "### Fixed\r\n\r\n- Stop the cURL handlers replaying requests when a response header block is cut off\r\n- Fix the stream handler ignoring the `crypto_method` minimum TLS version\r\n- Reject stream handler `crypto_method` above raw `stream_context` TLS versions\r\n- Reject stream handler `crypto_method` above TLS 1.0 through a proxy on PHP 7.2\r\n- Decode stream handler gzip and deflate bodies regardless of case\r\n- Stop the cURL handlers adding a stale `Content-Length` to decoded responses\r\n- Fix stream handler truncating decoded bodies on mixed-case `Content-Length`\r\n\r\n### Changed\r\n\r\n- Adjusted `guzzlehttp/psr7` version constraint to `^2.13.7`\r\n",
+        "draft": false,
+        "html_url": "https://github.com/guzzle/guzzle/releases/tag/7.17.3",
+        "prerelease": false,
+        "tag_name": "7.17.3"
+      },
+      {
+        "body": "### Fixed\r\n\r\n- Stop libcurl replaying `Expect: 100-continue` requests after a 417 response\r\n- Ignore `Name` and `Value` attributes when parsing `Set-Cookie` headers\r\n",
+        "draft": false,
+        "html_url": "https://github.com/guzzle/guzzle/releases/tag/8.6.2",
+        "prerelease": false,
+        "tag_name": "8.6.2"
+      },
+      {
+        "body": "### Security\r\n\r\n- Prevent stream handler proxy credentials from reaching tunneled origins (GHSA-fhrc-5gm6-wm85)\r\n",
+        "draft": false,
+        "html_url": "https://github.com/guzzle/guzzle/releases/tag/8.6.1",
+        "prerelease": false,
+        "tag_name": "8.6.1"
+      },
+      {
+        "body": "### Fixed\r\n\r\n- Stop libcurl replaying `Expect: 100-continue` requests after a 417 response\r\n- Ignore `Name` and `Value` attributes when parsing `Set-Cookie` headers\r\n",
+        "draft": false,
+        "html_url": "https://github.com/guzzle/guzzle/releases/tag/7.17.2",
+        "prerelease": false,
+        "tag_name": "7.17.2"
+      },
+      {
+        "body": "### Security\r\n\r\n- Prevent stream handler proxy credentials from reaching tunneled origins (GHSA-fhrc-5gm6-wm85)\r\n",
+        "draft": false,
+        "html_url": "https://github.com/guzzle/guzzle/releases/tag/7.17.1",
+        "prerelease": false,
+        "tag_name": "7.17.1"
+      },
+      {
+        "body": "### Changed\r\n\r\n- Adjusted `guzzlehttp/promises` version constraint to `^3.2`\r\n- Adjusted `guzzlehttp/psr7` version constraint to `^3.6`\r\n- Remove every case variant when the cURL handlers remove a request header\r\n- Reject third-party URIs whose string form is malformed or names another origin\r\n- Reject request header names that are not HTTP tokens in the built-in handlers\r\n- Reject request methods that are not HTTP tokens in the built-in handlers\r\n- Redact proxy credentials that libcurl cuts off in cURL errors\r\n- Redact proxy credentials that libcurl names as the proxy host in cURL errors\r\n- Decode percent-encoded proxy credentials in the stream handler\r\n- Allow the raw cURL `CURLOPT_SSL_OPTIONS` option on libcurl 7.83.1 or newer\r\n- Convert internationalized hosts while parsing URI strings\r\n\r\n### Deprecated\r\n\r\n- Deprecated request URIs and `base_uri` values that start with a host and port\r\n- Deprecated `proxy` URLs whose host has non-ASCII data\r\n\r\n### Fixed\r\n\r\n- Reject cURL multi handler waits with `HandlerClosedException` after its destructor has run\r\n",
+        "draft": false,
+        "html_url": "https://github.com/guzzle/guzzle/releases/tag/8.6.0",
+        "prerelease": false,
+        "tag_name": "8.6.0"
+      },
+      {
+        "body": "### Changed\r\n\r\n- Adjusted `guzzlehttp/promises` version constraint to `^2.6.2`\r\n- Adjusted `guzzlehttp/psr7` version constraint to `^2.13.6`\r\n- Remove every case variant when the cURL handlers remove a request header\r\n- Reject third-party URIs whose string form is malformed or names another origin\r\n- Reject request header names that are not HTTP tokens in the built-in handlers\r\n- Redact proxy credentials that libcurl cuts off in cURL errors\r\n- Redact raw `CURLOPT_PRE_PROXY` credentials in cURL errors\r\n- Redact proxy credentials that libcurl names as the proxy host in cURL errors\r\n- Redact proxy passwords that begin with a raw `/`, `?` or `#` in cURL errors\r\n- Decode percent-encoded proxy credentials in the stream handler\r\n- Remove deprecation for the raw cURL `CURLOPT_SSL_OPTIONS` option on libcurl 7.83.1 or newer\r\n\r\n### Fixed\r\n\r\n- Stop cURL multi handler waits looping forever after its destructor has run\r\n",
+        "draft": false,
+        "html_url": "https://github.com/guzzle/guzzle/releases/tag/7.17.0",
+        "prerelease": false,
+        "tag_name": "7.17.0"
+      },
+      {
+        "body": "### Security\r\n\r\n- Reject hosts that `idn_conversion` converts to an invalid host (GHSA-2g6w-c7gx-fxj8)\r\n- Reject invalid hosts before parsing a URI string again (GHSA-2g6w-c7gx-fxj8)\r\n",
+        "draft": false,
+        "html_url": "https://github.com/guzzle/guzzle/releases/tag/8.5.5",
+        "prerelease": false,
+        "tag_name": "8.5.5"
+      },
+      {
+        "body": "### Security\r\n\r\n- Reject proxy credentials with percent-encoded control characters in the cURL handlers (GHSA-q8h8-pjjq-cq2h)\r\n- Reject malformed proxy URLs that older libcurl silently skips or misreads (GHSA-q8h8-pjjq-cq2h)\r\n",
+        "draft": false,
+        "html_url": "https://github.com/guzzle/guzzle/releases/tag/8.5.4",
+        "prerelease": false,
+        "tag_name": "8.5.4"
+      },
+      {
+        "body": "### Fixed\r\n\r\n- Reject hosts longer than 4096 bytes when `idn_conversion` is enabled\r\n- Fix `idn_conversion` failures escaping as `IntlException` or a PSR-7 exception\r\n- Stop servers from raising the `guzzlehttp/psr7` host deprecation\r\n\r\n### Changed\r\n\r\n- Adjusted `guzzlehttp/promises` version constraint to `^3.1.1`\r\n- Adjusted `guzzlehttp/psr7` version constraint to `^3.5.1`\r\n",
+        "draft": false,
+        "html_url": "https://github.com/guzzle/guzzle/releases/tag/8.5.3",
+        "prerelease": false,
+        "tag_name": "8.5.3"
+      },
+      {
+        "body": "### Security\r\n\r\n- Reject proxy credentials with percent-encoded control characters in the cURL handlers (GHSA-q8h8-pjjq-cq2h)\r\n- Reject malformed proxy URLs that older libcurl silently skips or misreads (GHSA-q8h8-pjjq-cq2h)\r\n",
+        "draft": false,
+        "html_url": "https://github.com/guzzle/guzzle/releases/tag/7.16.5",
+        "prerelease": false,
+        "tag_name": "7.16.5"
+      },
+      {
+        "body": "### Fixed\r\n\r\n- Reject hosts longer than 4096 bytes when `idn_conversion` is enabled\r\n- Fix `idn_conversion` failures escaping as `IntlException` or a PSR-7 exception\r\n- Redact proxy credentials in cURL errors when the proxy scheme has a plus sign\r\n\r\n### Changed\r\n\r\n- Adjusted `guzzlehttp/promises` version constraint to `^2.6.1`\r\n- Adjusted `guzzlehttp/psr7` version constraint to `^2.13.5`\r\n",
+        "draft": false,
+        "html_url": "https://github.com/guzzle/guzzle/releases/tag/7.16.4",
+        "prerelease": false,
+        "tag_name": "7.16.4"
+      },
+      {
+        "body": "### Security\r\n\r\n- Exclude URI fragments from stream handler request targets (GHSA-gqx6-m769-3x35)\r\n",
+        "draft": false,
+        "html_url": "https://github.com/guzzle/guzzle/releases/tag/8.5.2",
+        "prerelease": false,
+        "tag_name": "8.5.2"
+      },
+      {
+        "body": "### Fixed\r\n\r\n- Cancel cURL multi transfers whose synchronous wait throws instead of leaving them running\r\n- Reject CR, LF, and NUL in request header fields in the built-in handlers\r\n- Reject CR, LF, and NUL in request methods in the built-in handlers\r\n",
+        "draft": false,
+        "html_url": "https://github.com/guzzle/guzzle/releases/tag/8.5.1",
+        "prerelease": false,
+        "tag_name": "8.5.1"
+      },
+      {
+        "body": "### Security\r\n\r\n- Exclude URI fragments from stream handler request targets (GHSA-gqx6-m769-3x35)\r\n- Reject bracketed request URI hosts that are not IP literals (GHSA-hpvq-6rrx-pc47)\r\n\r\n### Changed\r\n\r\n- Adjusted `guzzlehttp/psr7` version constraint to `^2.13.4`\r\n",
+        "draft": false,
+        "html_url": "https://github.com/guzzle/guzzle/releases/tag/7.16.3",
+        "prerelease": false,
+        "tag_name": "7.16.3"
+      },
+      {
+        "body": "### Fixed\r\n\r\n- Cancel cURL multi transfers whose synchronous wait throws instead of leaving them running\r\n- Reject CR, LF, and NUL in request header fields in the built-in handlers\r\n- Reject CR, LF, and NUL in request methods in the built-in handlers\r\n\r\n### Changed\r\n\r\n- Adjusted `guzzlehttp/psr7` version constraint to `^2.13.3`\r\n",
+        "draft": false,
+        "html_url": "https://github.com/guzzle/guzzle/releases/tag/7.16.2",
+        "prerelease": false,
+        "tag_name": "7.16.2"
+      },
+      {
+        "body": "### Added\r\n\r\n- Add `Utils::setDefaultHandlerFactory()` to replace the default handler\r\n\r\n### Changed\r\n\r\n- Adjusted `guzzlehttp/psr7` version constraint to `^3.4`\r\n\r\n### Deprecated\r\n\r\n- Deprecated `Utils::defaultUserAgent()` in favor of `ClientInterface::MAJOR_VERSION`\r\n- Deprecated `Utils::headersFromLines()`, `Utils::normalizeHeaderKeys()`, `Utils::debugResource()`, and `Utils::normalizeProtocols()`\r\n",
+        "draft": false,
+        "html_url": "https://github.com/guzzle/guzzle/releases/tag/8.5.0",
+        "prerelease": false,
+        "tag_name": "8.5.0"
+      },
+      {
+        "body": "### Added\r\n\r\n- Add `max_idle_handles` client and cURL handler option to limit idle handles\r\n\r\n### Changed\r\n\r\n- Adjusted `guzzlehttp/psr7` version constraint to `^3.3`\r\n- Send longer-path cookies first in the `Cookie` header, like browsers and libcurl\r\n- Replace stored cookies in place so a refreshed cookie keeps its position in the `Cookie` header\r\n\r\n### Fixed\r\n\r\n- Fix overlapping stream handler transfers swallowing and mixing up PHP errors\r\n- Fix the stream handler sending an empty `From` header with no `from` ini set\r\n",
+        "draft": false,
+        "html_url": "https://github.com/guzzle/guzzle/releases/tag/8.4.0",
+        "prerelease": false,
+        "tag_name": "8.4.0"
+      }
+    ]
+  }
+}

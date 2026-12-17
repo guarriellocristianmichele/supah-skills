@@ -1,0 +1,227 @@
+{
+  "request": {
+    "command": [
+      "gh",
+      "api",
+      "repos/Seldaek/monolog/releases?per_page=30&page=1",
+      "--jq",
+      "[.[] | {tag_name, html_url, body, prerelease, draft}]"
+    ],
+    "cwd": "."
+  },
+  "response": {
+    "exit": 0,
+    "stdout": [
+      {
+        "body": "  * Security: Fixed `DeduplicationHandler`'s default store in the shared temp dir being shared and writable across users of a host: its name now includes the user id, it is skipped (records pass through) when it is a symlink or owned by another user, and planted future-dated entries no longer suppress records (#2109)\r\n  * Security: Fixed `MailHandler` choosing between text/html and text/plain from the first byte of the formatted body, which let a log message starting with `<` turn a plain-text mail into HTML, the content type now comes from the formatter (#2105)\r\n  * Added `useRfc5424Level()` to `NormalizerFormatter`-based formatters (JSON, line, Logstash, scalar) and `FluentdFormatter` to write RFC 5424 severities (0-7) instead of Monolog's internal level values, plus `Level::fromRFC5424Level()` (#2080)\r\n  * Added IPv6 address support to `SyslogUdpHandler` (#2125)\r\n  * Added support for elasticsearch/elasticsearch and ruflin/elastica 9 (#2129)\r\n  * Added `LineFormatter::getFormat()` (#2105)\r\n  * Added Psalm purity annotations to `Logger::toMonologLevel()` and `Level` (#2087)\r\n  * Fixed `ErrorHandler` not logging a fatal error, e.g. running out of memory, that follows a handled `E_USER_ERROR` (#2124)\r\n  * Fixed `FallbackGroupHandler` stopping at a handler whose level filters the record out, the record now goes to the next handler that handles it (#2133)\r\n  * Fixed `RotatingFileHandler` keeping one file more than `$maxFiles` after a rollover (#2132)\r\n  * Fixed `OverflowHandler::reset()` not clearing its buffer and thresholds, carrying records over between jobs in long-running workers (#2131)\r\n  * Fixed `ChromePHPFormatter` removing `file` and `line` from the record's `extra`, so handlers running after it lost them (#2128)\r\n  * Fixed `AmqpHandler` failing to publish GELF messages containing invalid UTF-8 (#2127)\r\n  * Fixed `TelegramBotHandler` cutting multibyte characters in half when splitting long messages (#2120)\r\n  * Fixed `JsonFormatter` and `NormalizerFormatter` logging enums without a backing value as `0`, they now log the case name (#2122)\r\n  * Fixed `JsonFormatter` and `NormalizerFormatter` triggering a PHP 8.5 deprecation when formatting `__PHP_Incomplete_Class` values (#2121)\r\n  * Fixed `HtmlFormatter` writing NaN values as `NAN` instead of `NaN` like the other formatters, which also triggered a warning on PHP 8.6 (#2113)\r\n  * Fixed `SlackHandler` and `SlackWebhookHandler` crashing when an `$excludeFields` path goes through a non-array value, e.g. `datetime.foo` (#2130)\r\n  * Fixed the `Logger::toMonologLevel()` error message for unknown levels not listing the numeric level values (#2111)\r\n\r\n**Full Changelog**: https://github.com/Seldaek/monolog/compare/3.13.0...3.14.0",
+        "draft": false,
+        "html_url": "https://github.com/Seldaek/monolog/releases/tag/3.14.0",
+        "prerelease": false,
+        "tag_name": "3.14.0"
+      },
+      {
+        "body": "  * Security: Fixed `LineFormatter` replacing placeholders found inside logged values, so a message or context value containing e.g. `%context.` could pull other fields into the line or strip everything up to the next `%`, often the whole context (#2099)\r\n  * Security: Fixed `RedactingFormatter` not redacting sensitive keys inside objects (public properties or `jsonSerialize()` output), nor secrets written with unicode/slash JSON escaping or with their line breaks replaced by `LineFormatter` (#2100)\r\n  * Security: Fixed `SyslogFormatter` writing line breaks in messages as-is, letting a message start what line-based consumers read as a second record, they are now replaced with spaces unless `includeStacktraces()` is enabled (#2098)\r\n  * BC Warning: `SyslogUdpHandler` now writes RFC 3164 timestamps in the record's timezone (the `Logger`'s) instead of UTC, as receivers read them as local time, set the `Logger` timezone to UTC to keep the previous output (#2101)\r\n  * Added Psalm taint analysis annotations marking the `StreamHandler` path and the `SocketHandler` connection string as sinks (#2086)\r\n  * Fixed `SocketHandler` throwing \"Write timed-out\" on every write after a single failed one until the process restarted, it now reconnects (#2089)\r\n  * Fixed `RotatingFileHandler` treating `[`, `*` and `?` in the log path as glob characters, which kept old files from being pruned and could delete matching files in another directory (#2094)\r\n  * Fixed `RotatingFileHandler` hourly date formats only rotating at midnight, for `FILE_PER_HOUR`, for variants like `YmdH`, and after switching formats with `setFilenameFormat()` (#2076, #2096)\r\n  * Fixed `JsonFormatter` dropping the trailing newline of every following record once formatting a batch had failed, which glued log lines together in long-running processes (#2083)\r\n  * Fixed `JsonFormatter` encoding `INF` and `NaN` as `0` (#2078)\r\n  * Fixed `HtmlFormatter` dropping the message, context keys or values that are not valid UTF-8, e.g. in the emails of mail handlers (#2095)\r\n  * Fixed `FilterHandler` not applying its own processors to records passed in a batch, e.g. when a `BufferHandler` or `FingersCrossedHandler` flushes into it (#2079)\r\n  * Fixed `ChromePHPHandler::handleBatch()` ignoring the handler level and sending every record (#2077)\r\n  * Fixed `PsrLogMessageProcessor` ignoring the given date format for dates that have `__toString()`, such as Monolog's own and Carbon dates (#2097)\r\n  * Fixed `SyslogUdpHandler` zero-padding the day in RFC 3164 timestamps (`Aug 07` instead of `Aug  7`) (#2084)\r\n\r\n**Full Changelog**: https://github.com/Seldaek/monolog/compare/3.12.1...3.13.0",
+        "draft": false,
+        "html_url": "https://github.com/Seldaek/monolog/releases/tag/3.13.0",
+        "prerelease": false,
+        "tag_name": "3.13.0"
+      },
+      {
+        "body": "  * Fixed `Logger` silently dropping every record for the rest of the process once the infinite loop guard aborted a nested logging cycle, which could hit long-running workers (#2072)\r\n  * Fixed `RedactingFormatter` letting secrets containing `&`, `<` or `>` through when wrapping an `HtmlFormatter` (#2069)\r\n  * Fixed `SocketHandler` throwing the writing timeout immediately when the first write made no progress, instead of waiting for the configured timeout (#2071)\r\n  * Fixed `RotatingFileHandler` computing the first rotation in the default timezone instead of the `$timezone` passed to the constructor (#2070)\r\n\r\n**Full Changelog**: https://github.com/Seldaek/monolog/compare/3.12.0...3.12.1",
+        "draft": false,
+        "html_url": "https://github.com/Seldaek/monolog/releases/tag/3.12.1",
+        "prerelease": false,
+        "tag_name": "3.12.1"
+      },
+      {
+        "body": "  * Added support for reading the timestamp of new records from a PSR-20 clock, via a new `$clock` constructor param and `Logger::setClock()` (#2065)\r\n  * Added support for `#[WithMonologChannel]` on constructor/method parameters, so a channel can be bound to a single argument instead of the whole class (#2068)\r\n  * Fixed `TelegramBotHandler` breaking HTML markup when truncating or splitting long messages, open tags are now closed at the end of a chunk and reopened in the next one (#2066)\r\n  * Fixed `RedactingFormatter` not redacting secrets nested inside array values of sensitive keys (#2067)\r\n\r\n**Full Changelog**: https://github.com/Seldaek/monolog/compare/3.11.0...3.12.0",
+        "draft": false,
+        "html_url": "https://github.com/Seldaek/monolog/releases/tag/3.12.0",
+        "prerelease": false,
+        "tag_name": "3.12.0"
+      },
+      {
+        "body": "  * Security: Fixed potential XSS in `BrowserConsoleHandler` when logging user provided content\r\n  * Added `RedactingFormatter` to automatically redact sensitive data from records, based on key names, `#[SensitiveParameter]` constructor params and/or regex patterns (#2041)\r\n  * Added `FrankenPhpHandler` to log records via FrankenPHP's frankenphp_log() function (#2056)\r\n  * Added `LogMonsterHandler` which complains if the code did not log enough records before the process/request ends, like a dead man's switch for logs (#2039)\r\n  * Added `FILE_PER_HOUR` rotation mode to `RotatingFileHandler` (#2040)\r\n  * Added `ErrorHandler::captureStackTraces()` to attach the stack trace of PHP errors to the records it generates (#2060)\r\n  * Added `NormalizerFormatter::setMaxTraceLength()` to limit how many stack trace frames are included when normalizing exceptions (#2015)\r\n  * Added extension points to `TelegramBotHandler` to change the API URL (e.g. for a self-hosted Bot API server) and to send extra curl headers (#2029)\r\n  * Added ability to override `IntrospectionProcessor`'s `SKIP_FUNCTIONS` in subclasses (#2050)\r\n  * Added `$maxLength` param to `SyslogUdpHandler`/`UdpSocket` to keep datagrams below the path MTU, as fragmented UDP packets are often dropped (#2049)\r\n  * Fixed `StreamHandler` truncating writes on non-blocking streams, it now loops until the whole record is written (#2016)\r\n  * Fixed stack trace frames without file/line being skipped, they are now reported as `internal[function]` entries so traces are not truncated or empty (#2061)\r\n  * Fixed `RotatingFileHandler` cleanup not finding files behind stream wrappers (e.g. private://) as glob() cannot see through those (#2058)\r\n  * Fixed `RotatingFileHandler` not using the configured timezone when computing the next rotation time (#2022)\r\n  * Fixed scalars being replaced by the \"Over N levels deep\" message instead of being output when the max normalization depth is reached (#2042)\r\n  * Fixed `DeduplicationHandler` failing with an undefined array key error when the store file is written to concurrently (#2020)\r\n  * Fixed `TelegramBotHandler` swallowing errors when the API returns a non-JSON response (#2030)\r\n  * Fixed `AbstractProcessingHandler::handle()` reading `$bubble` directly instead of calling `getBubble()`, so overrides of it were ignored (#2031)\r\n  * Fixed warning on PHP 8.5 when `ErrorHandler` sets the HTTP response code and a status line was already registered (#2027)\r\n\r\n**Full Changelog**: https://github.com/Seldaek/monolog/compare/3.10.0...3.11.0",
+        "draft": false,
+        "html_url": "https://github.com/Seldaek/monolog/releases/tag/3.11.0",
+        "prerelease": false,
+        "tag_name": "3.11.0"
+      },
+      {
+        "body": "* Fixed potential XSS in BrowserConsoleHandler when logging user content\r\n\r\n**Full Changelog**: https://github.com/Seldaek/monolog/compare/2.11.0...2.11.1",
+        "draft": false,
+        "html_url": "https://github.com/Seldaek/monolog/releases/tag/2.11.1",
+        "prerelease": false,
+        "tag_name": "2.11.1"
+      },
+      {
+        "body": "  * Added automatic directory cleanup in RotatingFileHandler (#2000)\r\n  * Added timezone-aware file rotation to RotatingFileHandler (#1982)\r\n  * Added support for mongodb/mongodb 2.0+ (#1998)\r\n  * Added NoDiscard attribute to TestHandler methods to ensure the result is used (#2013)\r\n  * Fixed JsonFormatter crashing if __toString throws while normalizing data (#1968)\r\n  * Fixed PHP 8.5 deprecation warnings (#1997, #2009)\r\n  * Fixed DeduplicatingHandler collecting duplicate logs if the file cannot be locked (2e97231)\r\n  * Fixed GelfMessageFormatter to use integers instead of bool for gelf 1.1 support (#1973)\r\n  * Fixed empty stack traces being output anyway (#1979)\r\n  * Fixed StreamHandler not reopening the file if the inode changed (#1963)\r\n  * Fixed TelegramBotHandler sending empty messages (#1992)\r\n  * Fixed file paths in stack traces containing backslashes on windows, always using / now to unify logs (#1980)\r\n  * Fixed RotatingFileHandler unlink errors not being suppressed correctly (#1999)\r\n\r\n**Full Changelog**: https://github.com/Seldaek/monolog/compare/3.9.0...3.10.0",
+        "draft": false,
+        "html_url": "https://github.com/Seldaek/monolog/releases/tag/3.10.0",
+        "prerelease": false,
+        "tag_name": "3.10.0"
+      },
+      {
+        "body": "  * Added support for mongodb/mongodb 2.0+\r\n  * Fixed deprecation warnings in PHP 8.4/8.5\r\n  * Fixed TelegramBotHandler sending empty messages (#1992)\r\n  * Fixed RotatingFileHandler unlink errors not being suppressed correctly (#1999)\r\n\r\n**Full Changelog**: https://github.com/Seldaek/monolog/compare/2.10.0...2.11.0",
+        "draft": false,
+        "html_url": "https://github.com/Seldaek/monolog/releases/tag/2.11.0",
+        "prerelease": false,
+        "tag_name": "2.11.0"
+      },
+      {
+        "body": "  * BC Warning: Fixed SendGridHandler to use the V3 API as V2 is now shut down, but this requires a new API key (#1952)\r\n  * Deprecated Monolog\\Test\\TestCase in favor of Monolog\\Test\\MonologTestCase (#1953)\r\n  * Added extension point for NativeMailerHandler::mail (#1948)\r\n  * Added setHandler method to BufferHandler to modify the nested handler at runtime (#1946)\r\n  * Fixed date format in ElasticsearchFormatter to use +00:00 vs +0000 tz identifiers (#1942)\r\n  * Fixed GelfMessageFormatter handling numeric context/extra keys (#1932)\r\n\r\n**Full Changelog**: https://github.com/Seldaek/monolog/compare/3.8.1...3.9.0",
+        "draft": false,
+        "html_url": "https://github.com/Seldaek/monolog/releases/tag/3.9.0",
+        "prerelease": false,
+        "tag_name": "3.9.0"
+      },
+      {
+        "body": "  * Deprecated Monolog\\DateTimeImmutable in favor of Monolog\\JsonSerializableDateTimeImmutable (#1928)\r\n  * Fixed gelf keys not being valid when context/extra data keys have spaces in them (#1927)\r\n  * Fixed empty lines appearing in the stack traces when a custom formatter returned null (#1925)\r\n\r\n**Full Changelog**: https://github.com/Seldaek/monolog/compare/3.8.0...3.8.1",
+        "draft": false,
+        "html_url": "https://github.com/Seldaek/monolog/releases/tag/3.8.1",
+        "prerelease": false,
+        "tag_name": "3.8.1"
+      },
+      {
+        "body": "  * Added `$fileOpenMode` param to `StreamHandler` to define a custom fopen mode to open the log file (#1913)\r\n  * Fixed PHP 8.4 deprecation notices (#1903)\r\n  * Added ability to extend/override `IntrospectionProcessor` (#1899)\r\n  * Added `$timeout` param to `ProcessHandler` to configure the stream_select() timeout to avoid blocking too long (default is 1.0 sec) (#1916)\r\n  * Fixed JsonFormatter batch handling to normalize records individually to make sure they look the same as if they were handled one by one - this leads to `JsonFormatter::normalizeRecord` now possibly returning `stdClass` instances instead of `[]` for empty context/extra data which may cause issues if you extend normalizeRecord, see https://github.com/Seldaek/monolog/pull/1906#issuecomment-2500046724 (#1906)\r\n  * Fixed `StreamHandler` handling of write failures so that it now closes/reopens the stream and retries the write once before failing (#1882)\r\n  * Fixed `StreamHandler` error handler causing issues if a stream handler triggers an error (#1866)\r\n  * Fixed `StreamHandler::reset` not closing the stream, so that it would fail to write in some cases with long running processes (#1862)\r\n  * Fixed `RotatingFileHandler` issue where rotation does not happen in some long running processes (#1905)\r\n  * Fixed `JsonFormatter` handling of incomplete classes (#1834)\r\n  * Fixed `RotatingFileHandler` bug where rotation could sometimes not happen correctly (#1905)\r\n\r\n**Full Changelog**: https://github.com/Seldaek/monolog/compare/3.7.0...3.8.0",
+        "draft": false,
+        "html_url": "https://github.com/Seldaek/monolog/releases/tag/3.8.0",
+        "prerelease": false,
+        "tag_name": "3.8.0"
+      },
+      {
+        "body": "  * Added `$fileOpenMode` to `StreamHandler` to define a custom fopen mode to open the log file (#1913)\r\n  * Fixed `StreamHandler` handling of write failures so that it now closes/reopens the stream and retries the write once before failing (#1882)\r\n  * Fixed `StreamHandler` error handler causing issues if a stream handler triggers an error (#1866)\r\n  * Fixed `JsonFormatter` handling of incomplete classes (#1834)\r\n  * Fixed `RotatingFileHandler` bug where rotation could sometimes not happen correctly (#1905)\r\n\r\n**Full Changelog**: https://github.com/Seldaek/monolog/compare/2.9.3...2.10.0",
+        "draft": false,
+        "html_url": "https://github.com/Seldaek/monolog/releases/tag/2.10.0",
+        "prerelease": false,
+        "tag_name": "2.10.0"
+      },
+      {
+        "body": "  * Added `NormalizerFormatter->setBasePath(...)` (and `JsonFormatter` by extension) that allows removing the project's path from the stack trace output (47e301d3e)\r\n  * Fixed JsonFormatter handling of incomplete classes (#1834)\r\n  * Fixed private error handlers causing problems with custom StreamHandler implementations (#1866)\r\n\r\n**Full Changelog**: https://github.com/Seldaek/monolog/compare/3.6.0...3.7.0",
+        "draft": false,
+        "html_url": "https://github.com/Seldaek/monolog/releases/tag/3.7.0",
+        "prerelease": false,
+        "tag_name": "3.7.0"
+      },
+      {
+        "body": "  * Added `LineFormatter->setBasePath(...)` that allows removing the project's path from the stack trace output (#1873)\r\n  * Added `$includeExtra` option in `PsrHandler` to also use extra data to replace placeholder values in the message (#1852)\r\n  * Added ability to customize what is a duplicated message by extending the `DeduplicationHandler` (#1879)\r\n  * Added handling for using `GelfMessageFormatter` together with the `AmqpHandler` (#1869)\r\n  * Added ability to extend `GoogleCloudLoggingFormatter` (#1859)\r\n  * Fixed `__toString` failures in context data crashing the normalization process (#1868)\r\n  * Fixed PHP 8.4 deprecation warnings (#1874)\r\n\r\n**Full Changelog**: https://github.com/Seldaek/monolog/compare/3.5.0...3.6.0",
+        "draft": false,
+        "html_url": "https://github.com/Seldaek/monolog/releases/tag/3.6.0",
+        "prerelease": false,
+        "tag_name": "3.6.0"
+      },
+      {
+        "body": "  * Fixed PHP 8.4 deprecation warnings (#1874)\r\n",
+        "draft": false,
+        "html_url": "https://github.com/Seldaek/monolog/releases/tag/2.9.3",
+        "prerelease": false,
+        "tag_name": "2.9.3"
+      },
+      {
+        "body": "  * Added ability to indent stack traces in LineFormatter via e.g. `indentStacktraces('  ')` (#1835)\r\n  * Added ability to configure a max level name length in LineFormatter via e.g. `setMaxLevelNameLength(3)` (#1850)\r\n  * Added support for indexed arrays (i.e. `[]` and not `{}` arrays once json serialized) containing inline linebreaks in LineFormatter (#1818)\r\n  * Added `WithMonologChannel` attribute for integrators to use to configure autowiring (#1847)\r\n  * Fixed log record `extra` data leaking between handlers that have handler-specific processors set (#1819)\r\n  * Fixed LogglyHandler issue with record level filtering (#1841)\r\n  * Fixed display_errors parsing in ErrorHandler which did not support string values (#1804)\r\n  * Fixed bug where the previous error handler would not be restored in some cases where StreamHandler fails (#1815)\r\n  * Fixed normalization error when normalizing incomplete classes (#1833)\r\n\r\n**Full Changelog**: https://github.com/Seldaek/monolog/compare/3.4.0...3.5.0",
+        "draft": false,
+        "html_url": "https://github.com/Seldaek/monolog/releases/tag/3.5.0",
+        "prerelease": false,
+        "tag_name": "3.5.0"
+      },
+      {
+        "body": "  * Fixed display_errors parsing in ErrorHandler which did not support string values (#1804)\r\n  * Fixed bug where the previous error handler would not be restored in some cases where StreamHandler fails (#1815)\r\n  * Fixed normalization error when normalizing incomplete classes (#1833)\r\n\r\n**Full Changelog**: https://github.com/Seldaek/monolog/compare/2.9.1...2.9.2",
+        "draft": false,
+        "html_url": "https://github.com/Seldaek/monolog/releases/tag/2.9.2",
+        "prerelease": false,
+        "tag_name": "2.9.2"
+      },
+      {
+        "body": "* Added `LoadAverageProcessor` to track one of the 1, 5 or 15min load averages by @JohJohan in https://github.com/Seldaek/monolog/pull/1803\r\n* Added support for priority to the `AsMonologProcessor` attribute by @sudo-plz in https://github.com/Seldaek/monolog/pull/1797\r\n* Added `TelegramBotHandler` `topic`/`message_thread_id` support by @SamAsEnd in https://github.com/Seldaek/monolog/pull/1802\r\n* Fixed `FingersCrossedHandler` passthruLevel checking by @BrianMwit in https://github.com/Seldaek/monolog/pull/1801\r\n* Fixed support of yearly and monthly rotation log file to rotate only once a month/year by @liutaot in https://github.com/Seldaek/monolog/pull/1805\r\n* Fixed `TestHandler` method docs by @dmitryuk in https://github.com/Seldaek/monolog/pull/1794\r\n* Fixed handling of falsey `display_errors` string values (#1804)\r\n\r\n**Full Changelog**: https://github.com/Seldaek/monolog/compare/3.3.1...3.4.0",
+        "draft": false,
+        "html_url": "https://github.com/Seldaek/monolog/releases/tag/3.4.0",
+        "prerelease": false,
+        "tag_name": "3.4.0"
+      },
+      {
+        "body": "  * Fixed Logger not being serializable anymore (#1792)\r\n",
+        "draft": false,
+        "html_url": "https://github.com/Seldaek/monolog/releases/tag/3.3.1",
+        "prerelease": false,
+        "tag_name": "3.3.1"
+      },
+      {
+        "body": "  * Deprecated `FlowdockHandler` & Formatter as the flowdock service was shutdown (#1748)\r\n  * Added `ClosureContextProcessor` to allow delaying the creation of context data by setting a Closure in context which is called when the log record is used (#1745)\r\n  * Added an ElasticsearchHandler option to set the `op_type` to `create` instead of the default `index` (#1766)\r\n  * Added support for enum context values in PsrLogMessageProcessor (#1773)\r\n  * Added graylog2/gelf-php 2.x support (#1747)\r\n  * Improved `BrowserConsoleHandler` logging to use more appropriate methods than just console.log in the browser (#1739)\r\n  * Fixed GitProcessor not filtering correctly based on Level (#1749)\r\n  * Fixed `WhatFailureGroupHandler` not catching errors happening inside `close()` (#1791)\r\n  * Fixed datetime field in `GoogleCloudLoggingFormatter` (#1758)\r\n  * Fixed infinite loop detection within Fibers (#1753)\r\n  * Fixed `AmqpHandler->setExtraAttributes` not working with buffering handler wrappers (#1781)\r\n",
+        "draft": false,
+        "html_url": "https://github.com/Seldaek/monolog/releases/tag/3.3.0",
+        "prerelease": false,
+        "tag_name": "3.3.0"
+      },
+      {
+        "body": "  * Fixed Logger not being serializable anymore (#1792)\r\n",
+        "draft": false,
+        "html_url": "https://github.com/Seldaek/monolog/releases/tag/2.9.1",
+        "prerelease": false,
+        "tag_name": "2.9.1"
+      },
+      {
+        "body": "  * Deprecated FlowdockHandler & Formatter as the flowdock service was shutdown (#1748)\r\n  * Added support for enum context values in PsrLogMessageProcessor (#1773)\r\n  * Added graylog2/gelf-php 2.x support (#1747)\r\n  * Improved `BrowserConsoleHandler` logging to use more appropriate methods than just console.log in the browser (#1739)\r\n  * Fixed `WhatFailureGroupHandler` not catching errors happening inside `close()` (#1791)\r\n  * Fixed datetime field in `GoogleCloudLoggingFormatter` (#1758)\r\n  * Fixed infinite loop detection within Fibers (#1753)\r\n  * Fixed `AmqpHandler->setExtraAttributes` not working with buffering handler wrappers (#1781)\r\n",
+        "draft": false,
+        "html_url": "https://github.com/Seldaek/monolog/releases/tag/2.9.0",
+        "prerelease": false,
+        "tag_name": "2.9.0"
+      },
+      {
+        "body": "  * Deprecated `CubeHandler` and `PHPConsoleHandler` as both projects are abandoned and those should not be used anymore (#1734)\r\n  * Marked `Logger` `@final` as it should not be extended, prefer composition or talk to us if you are missing something\r\n  * Added RFC 5424 level (`7` to `0`) support to `Logger::log` and `Logger::addRecord` to increase interoperability (#1723)\r\n  * Added `SyslogFormatter` to output syslog-like files which can be consumed by tools like [lnav](https://lnav.org/) (#1689)\r\n  * Added support for `__toString` for objects which are not json serializable in `JsonFormatter` (#1733)\r\n  * Added `GoogleCloudLoggingFormatter` (#1719)\r\n  * Added support for Predis 2.x (#1732)\r\n  * Added `AmqpHandler->setExtraAttributes` to allow configuring attributes when using an AMQPExchange (#1724)\r\n  * Fixed serialization/unserialization of handlers to make sure private properties are included (#1727)\r\n  * Fixed allowInlineLineBreaks in LineFormatter causing issues with windows paths containing `\\n` or `\\r` sequences (#1720)\r\n  * Fixed max normalization depth not being taken into account when formatting exceptions with a deep chain of previous exceptions (#1726)\r\n  * Fixed PHP 8.2 deprecation warnings (#1722)\r\n  * Fixed rare race condition or filesystem issue where StreamHandler is unable to create the directory the log should go into yet it exists already (#1678)\r\n",
+        "draft": false,
+        "html_url": "https://github.com/Seldaek/monolog/releases/tag/3.2.0",
+        "prerelease": false,
+        "tag_name": "3.2.0"
+      },
+      {
+        "body": "  * Deprecated `CubeHandler` and `PHPConsoleHandler` as both projects are abandoned and those should not be used anymore (#1734)\r\n  * Added RFC 5424 level (`7` to `0`) support to `Logger::log` and `Logger::addRecord` to increase interoperability (#1723)\r\n  * Added support for `__toString` for objects which are not json serializable in `JsonFormatter` (#1733)\r\n  * Added `GoogleCloudLoggingFormatter` (#1719)\r\n  * Added support for Predis 2.x (#1732)\r\n  * Added `AmqpHandler->setExtraAttributes` to allow configuring attributes when using an AMQPExchange (#1724)\r\n  * Fixed serialization/unserialization of handlers to make sure private properties are included (#1727)\r\n  * Fixed allowInlineLineBreaks in LineFormatter causing issues with windows paths containing `\\n` or `\\r` sequences (#1720)\r\n  * Fixed max normalization depth not being taken into account when formatting exceptions with a deep chain of previous exceptions (#1726)\r\n  * Fixed PHP 8.2 deprecation warnings (#1722)\r\n  * Fixed rare race condition or filesystem issue where StreamHandler is unable to create the directory the log should go into yet it exists already (#1678)\r\n",
+        "draft": false,
+        "html_url": "https://github.com/Seldaek/monolog/releases/tag/2.8.0",
+        "prerelease": false,
+        "tag_name": "2.8.0"
+      },
+      {
+        "body": "  * Added `$datetime` parameter to `Logger::addRecord` as low level API to allow logging into the past or future (#1682)\r\n  * Added `Logger::useLoggingLoopDetection` to allow disabling cyclic logging detection in concurrent frameworks (#1681)\r\n  * Fixed handling of fatal errors if callPrevious is disabled in ErrorHandler (#1670)\r\n  * Fixed v2/v3 interop issue by removing the need for a return type in ProcessorInterface (#1680)\r\n  * Marked the reusable `Monolog\\Test\\TestCase` class as `@internal` to make sure PHPStorm does not show it above PHPUnit, you may still use it to test your own handlers/etc though (#1677)\r\n  * Fixed RotatingFileHandler issue when the date format contained slashes (#1671)\r\n",
+        "draft": false,
+        "html_url": "https://github.com/Seldaek/monolog/releases/tag/3.1.0",
+        "prerelease": false,
+        "tag_name": "3.1.0"
+      },
+      {
+        "body": "  * Added `$datetime` parameter to `Logger::addRecord` as low level API to allow logging into the past or future (#1682)\r\n  * Added `Logger::useLoggingLoopDetection` to allow disabling cyclic logging detection in concurrent frameworks (#1681)\r\n  * Fixed handling of fatal errors if callPrevious is disabled in ErrorHandler (#1670)\r\n  * Marked the reusable `Monolog\\Test\\TestCase` class as `@internal` to make sure PHPStorm does not show it above PHPUnit, you may still use it to test your own handlers/etc though (#1677)\r\n  * Fixed RotatingFileHandler issue when the date format contained slashes (#1671)\r\n",
+        "draft": false,
+        "html_url": "https://github.com/Seldaek/monolog/releases/tag/2.7.0",
+        "prerelease": false,
+        "tag_name": "2.7.0"
+      },
+      {
+        "body": "  * Fixed MandrillHandler support for SwiftMailer 6 (#1676)\r\n  * Fixed StreamHandler chunk size (backport from #1552)\r\n",
+        "draft": false,
+        "html_url": "https://github.com/Seldaek/monolog/releases/tag/1.27.1",
+        "prerelease": false,
+        "tag_name": "1.27.1"
+      },
+      {
+        "body": "This is mostly a cleanup release offering stronger type guarantees for integrators with the\r\narray->object/enum changes, but there is no big new feature for end users.\r\n\r\nSee [UPGRADE notes](UPGRADE.md#300) for details on all breaking changes especially if you are extending/implementing Monolog classes/interfaces.\r\n\r\nNoteworthy BC Breaks:\r\n\r\n- The minimum supported PHP version is now `8.1.0`.\r\n- Log records have been converted from an array to a [`Monolog\\LogRecord` object](src/Monolog/LogRecord.php)\r\n  with public (and mostly readonly) properties. e.g. instead of doing\r\n  `$record['context']` use `$record->context`.\r\n  In formatters or handlers if you rather need an array to work with you can use `$record->toArray()`\r\n  to get back a Monolog 1/2 style record array. This will contain the enum values instead of enum cases\r\n  in the `level` and `level_name` keys to be more backwards compatible and use simpler data types.\r\n- `FormatterInterface`, `HandlerInterface`, `ProcessorInterface`, etc. changed to contain `LogRecord $record`\r\n  instead of `array $record` parameter types. If you want to support multiple Monolog versions this should\r\n  be possible by type-hinting nothing, or `array|LogRecord` if you support PHP 8.0+. You can then code\r\n  against the $record using Monolog 2 style as LogRecord implements ArrayAccess for BC.\r\n  The interfaces do not require a `LogRecord` return type even where it would be applicable, but if you only\r\n  support Monolog 3 in integration code I would recommend you use `LogRecord` return types wherever fitting\r\n  to ensure forward compatibility as it may be added in Monolog 4.\r\n- Log levels are now stored as an enum [`Monolog\\Level`](src/Monolog/Level.php)\r\n- Removed deprecated SwiftMailerHandler, migrate to SymfonyMailerHandler instead.\r\n- `ResettableInterface::reset()` now requires a void return type.\r\n- All properties have had types added, which may require you to do so as well if you extended\r\n  a Monolog class and declared the same property.\r\n\r\nNew deprecations:\r\n\r\n- `Logger::DEBUG`, `Logger::ERROR`, etc. are now deprecated in favor of the `Monolog\\Level` enum.\r\n  e.g. instead of `Logger::WARNING` use `Level::Warning` if you need to pass the enum case\r\n  to Monolog or one of its handlers, or `Level::Warning->value` if you need the integer\r\n  value equal to what `Logger::WARNING` was giving you.\r\n- `Logger::getLevelName()` is now deprecated.",
+        "draft": false,
+        "html_url": "https://github.com/Seldaek/monolog/releases/tag/3.0.0",
+        "prerelease": false,
+        "tag_name": "3.0.0"
+      },
+      {
+        "body": "  * Deprecated `SwiftMailerHandler`, use `SymfonyMailerHandler` instead\r\n  * Added `SymfonyMailerHandler` (#1663)\r\n  * Added ElasticSearch 8.x support to the ElasticsearchHandler (#1662)\r\n  * Added a way to filter/modify stack traces in LineFormatter (#1665)\r\n  * Fixed UdpSocket not being able to reopen/reconnect after close()\r\n  * Fixed infinite loops if a Handler is triggering logging while handling log records\r\n",
+        "draft": false,
+        "html_url": "https://github.com/Seldaek/monolog/releases/tag/2.6.0",
+        "prerelease": false,
+        "tag_name": "2.6.0"
+      },
+      {
+        "body": "This is mostly a cleanup release offering stronger type guarantees for integrators with the\r\narray->object/enum changes, but there is no big new feature for end users.\r\n\r\nSee [UPGRADE notes](UPGRADE.md#300) for details on all breaking changes especially if you are extending/implementing Monolog classes/interfaces.\r\n\r\nNoteworthy BC Breaks:\r\n\r\n- The minimum supported PHP version is now `8.1.0`.\r\n- Log records have been converted from an array to a [`Monolog\\LogRecord` object](src/Monolog/LogRecord.php)\r\n  with public (and mostly readonly) properties. e.g. instead of doing\r\n  `$record['context']` use `$record->context`.\r\n  In formatters or handlers if you rather need an array to work with you can use `$record->toArray()`\r\n  to get back a Monolog 1/2 style record array. This will contain the enum values instead of enum cases\r\n  in the `level` and `level_name` keys to be more backwards compatible and use simpler data types.\r\n- `FormatterInterface`, `HandlerInterface`, `ProcessorInterface`, etc. changed to contain `LogRecord $record`\r\n  instead of `array $record` parameter types. If you want to support multiple Monolog versions this should\r\n  be possible by type-hinting nothing, or `array|LogRecord` if you support PHP 8.0+. You can then code\r\n  against the $record using Monolog 2 style as LogRecord implements ArrayAccess for BC.\r\n  The interfaces do not require a `LogRecord` return type even where it would be applicable, but if you only\r\n  support Monolog 3 in integration code I would recommend you use `LogRecord` return types wherever fitting\r\n  to ensure forward compatibility as it may be added in Monolog 4.\r\n- Log levels are now enums [`Monolog\\Level`](src/Monolog/Level.php) and [`Monolog\\LevelName`](src/Monolog/LevelName.php)\r\n- Removed deprecated SwiftMailerHandler, migrate to SymfonyMailerHandler instead.\r\n- `ResettableInterface::reset()` now requires a void return type.\r\n- All properties have had types added, which may require you to do so as well if you extended\r\n  a Monolog class and declared the same property.\r\n\r\nNew deprecations:\r\n\r\n- `Logger::DEBUG`, `Logger::ERROR`, etc. are now deprecated in favor of the `Monolog\\Level` enum.\r\n  e.g. instead of `Logger::WARNING` use `Level::Warning` if you need to pass the enum case\r\n  to Monolog or one of its handlers, or `Level::Warning->value` if you need the integer\r\n  value equal to what `Logger::WARNING` was giving you.\r\n- `Logger::getLevelName()` is now deprecated.\r\n",
+        "draft": false,
+        "html_url": "https://github.com/Seldaek/monolog/releases/tag/3.0.0-RC1",
+        "prerelease": true,
+        "tag_name": "3.0.0-RC1"
+      }
+    ]
+  }
+}

@@ -27,3 +27,4 @@ The comment and residue rules (`placeholder`, `changelog-comment`, `step-comment
 - The same file can give different hits on two machines, one with PHP and one without. The reader in each hit says which, so a judged sample and a verdict can tell them apart.
 - slop-guard routes `.php` saves to its copy of the scanner; a save with no hit on the new lines prints nothing.
 - Structural PHP rules and `unused-parameter` build on the token stream and stay off for files read by line patterns.
+- `unused-parameter` means the same in Python, JavaScript and PHP: only the parameters after the last one the body reads, since a caller fills the earlier ones by position.

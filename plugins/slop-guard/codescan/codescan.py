@@ -223,18 +223,32 @@ def never_awaits(fn):
                    or isinstance(n, ast.comprehension) and n.is_async for n in own_scope(fn))
 
 
+def trailing_unused(names, used):
+    """unused-parameter in every language: the parameters after the last one read, in order, since a
+    caller fills the earlier ones by position. A None name (self, _x, a variadic) holds its place too."""
+    unused = []
+    for name, read in zip(reversed(names), reversed(used)):
+        if name is None or read:
+            break
+        unused.insert(0, name)
+    return unused
+
+
 def unused_params(fn):
-    """Named parameters the body never reads; *args, **kwargs, self, cls and _names are left out, and so
-    are test functions (pytest passes fixtures by name) and bodies that read locals() or vars()."""
+    """The trailing parameters the body never reads; self, cls, _names and *args hold their place,
+    **kwargs is left out, and so are test functions (pytest passes fixtures by name) and bodies that
+    read locals() or vars()."""
     if fn.name.startswith("test"):
         return []
     a = fn.args
-    params = [p.arg for p in a.posonlyargs + a.args + a.kwonlyargs if p.arg not in ("self", "cls")
-              and not p.arg.startswith("_")]
+    names = [None if p.arg in ("self", "cls") or p.arg.startswith("_") else p.arg
+             for p in a.posonlyargs + a.args + ([a.vararg] if a.vararg else []) + a.kwonlyargs]
+    if a.vararg:
+        names[len(a.posonlyargs) + len(a.args)] = None
     read = {n.id for s in fn.body for n in ast.walk(s) if isinstance(n, ast.Name)}
     if read & {"locals", "vars"}:
         return []
-    return [p for p in params if p not in read]
+    return trailing_unused(names, [n in read for n in names])
 
 
 def py_hits(source):
@@ -459,11 +473,7 @@ def js_unused_hits(code):
         used = [n is None or n.startswith("_") or re.search(r"(?<![\w$])%s(?![\w$])" % re.escape(n),
                                                              later[k] + code[body:end])
                 for k, n in enumerate(names)]
-        unused = []
-        for k in range(len(names) - 1, -1, -1):
-            if used[k]:
-                break
-            unused.insert(0, names[k])
+        unused = trailing_unused(names, used)
         if unused:
             hits.append(("unused-parameter", js_line(code, m.start()),
                          "%s: unused %s" % (m.group(1), ", ".join(unused))))
@@ -585,79 +595,6 @@ def php_comment_text(line):
     return re.sub(r"^\s*(/\*+|\*+/?|//|#)", "", line).replace("*/", "").strip()
 
 
-PHP_PROMOTED = {"T_PUBLIC", "T_PROTECTED", "T_PRIVATE", "T_READONLY", "T_PUBLIC_SET", "T_PROTECTED_SET",
-                "T_PRIVATE_SET"}
-PHP_READS_ALL = {"compact", "func_get_args", "func_get_arg", "get_defined_vars", "extract"}
-
-
-def php_unused_hits(tokens):
-    """Named functions and methods whose trailing parameters the body never reads. Left out: closures and
-    arrow functions (callbacks), methods of a class that extends or implements another and of traits
-    (overrides, interfaces), magic methods, bodies that are empty or only throw, promoted constructor
-    parameters, variadics, and bodies that read variables by name ($$x, compact, func_get_args)."""
-    sig = [t for t in tokens if t[0] not in PHP_BLANK]
-    kinds = [t[0] for t in sig]
-
-    def close(at):
-        depth = 0
-        for k in range(at, len(sig)):
-            depth += {"(": 1, "{": 1, "T_CURLY_OPEN": 1, "T_DOLLAR_OPEN_CURLY_BRACES": 1, ")": -1, "}": -1}.get(kinds[k], 0)
-            if depth == 0:
-                return k
-        return None
-
-    fixed = []  # (start, end) of class bodies whose methods another type may fix
-    for k, kind in enumerate(kinds):
-        if kind in ("T_CLASS", "T_TRAIT", "T_ENUM") and (k == 0 or kinds[k - 1] not in ("T_DOUBLE_COLON",
-                                                                                     "T_PAAMAYIM_NEKUDOTAYIM")):
-            open_at = next((j for j in range(k, len(sig)) if kinds[j] in ("{", ";")), None)
-            if open_at is None or kinds[open_at] != "{":
-                continue
-            if kind == "T_TRAIT" or {"T_EXTENDS", "T_IMPLEMENTS"} & set(kinds[k:open_at]):
-                fixed.append((open_at, close(open_at) or len(sig)))
-    hits = []
-    for k, kind in enumerate(kinds):
-        if kind != "T_FUNCTION":
-            continue
-        j = k + 1
-        while j < len(sig) and kinds[j] in ("&", "T_AMPERSAND_NOT_FOLLOWED_BY_VAR_OR_VARARG",
-                                            "T_AMPERSAND_FOLLOWED_BY_VAR_OR_VARARG"):
-            j += 1
-        if j + 1 >= len(sig) or kinds[j] == "(" or kinds[j + 1] != "(":
-            continue  # a closure, or not a declaration
-        name = sig[j][1]
-        if name.startswith("__") or any(a < k < b for a, b in fixed):
-            continue
-        end = close(j + 1)
-        body = next((b for b in range(end or len(sig), len(sig)) if kinds[b] in ("{", ";")), None) if end else None
-        if body is None or kinds[body] != "{":
-            continue  # abstract or interface method
-        body_end = close(body) or len(sig)
-        inner = sig[body + 1:body_end]
-        if not inner or inner[0][0] == "T_THROW" and sum(t[0] == ";" for t in inner) == 1:
-            continue
-        if any(t[0] == "$" or t[0] in ("T_STRING", "T_NAME_FULLY_QUALIFIED")
-               and t[1].lower().lstrip("\\") in PHP_READS_ALL for t in inner):
-            continue
-        params, depth, start = [], 0, j + 2
-        for p in range(j + 1, end + 1):
-            depth += {"(": 1, ")": -1, "[": 1, "]": -1}.get(kinds[p], 0)
-            if kinds[p] == "T_VARIABLE" and depth == 1:
-                before = set(kinds[start:p])
-                params.append(None if before & (PHP_PROMOTED | {"T_ELLIPSIS"}) else sig[p][1])
-            if kinds[p] == "," and depth == 1:
-                start = p + 1
-        read = {t[1] for t in inner if t[0] == "T_VARIABLE"}
-        unused = []
-        for p in reversed(params):
-            if p is None or p in read:
-                break
-            unused.insert(0, p)
-        if unused:
-            hits.append(("unused-parameter", sig[k][2], "%s: unused %s" % (name, ", ".join(unused))))
-    return hits
-
-
 def php_token_hits(source, tokens):
     lines = source.splitlines()
     hits = []
@@ -686,7 +623,7 @@ def php_token_hits(source, tokens):
                    for t in statement):
                 start = next((t[2] for t in statement if t[0] not in PHP_BLANK), row)
                 hits.append(("emoji-output", start, lines[start - 1].strip()))
-    return hits + php_structure_hits(tokens, lines) + php_unused_hits(tokens)
+    return hits + php_structure_hits(tokens, lines)
 
 
 # Structural PHP rules read the tokens: catch blocks, functions with their parameters, return types and
@@ -778,7 +715,7 @@ def php_functions(tokens, sig):
         if j < len(sig) and sig[j][0] in ("&", "T_AMPERSAND_FOLLOWED_BY_VAR_OR_VARARG",
                                           "T_AMPERSAND_NOT_FOLLOWED_BY_VAR_OR_VARARG"):
             j += 1
-        name = sig[j][1] if j < len(sig) and sig[j][0] == "T_STRING" else None
+        name = sig[j][1] if j < len(sig) and sig[j][0] != "(" else None  # a keyword such as print may name a method
         j += name is not None
         if j >= len(sig) or sig[j][0] != "(":
             continue
@@ -920,6 +857,44 @@ def php_type_check_hits(fn, sig, functions, lines):
     return hits
 
 
+PHP_READS_ALL = {"compact", "func_get_args", "func_get_arg", "get_defined_vars", "extract"}
+
+
+def php_unused_hits(sig, functions):
+    """Named functions and methods whose trailing parameters the body never reads. Left out: closures and
+    arrow functions (callbacks), methods of a class that extends or implements another and of traits
+    (overrides, interfaces), magic methods (so promoted constructor parameters), bodies that are empty or
+    only throw, and bodies that read variables by name ($$x, compact, func_get_args). A variadic holds its place."""
+    kinds = [t[0] for t in sig]
+    fixed = []  # (start, end) of class bodies whose methods another type may fix
+    for k, kind in enumerate(kinds):
+        if kind in ("T_CLASS", "T_TRAIT", "T_ENUM") and (k == 0 or kinds[k - 1] not in ("T_DOUBLE_COLON",
+                                                                                     "T_PAAMAYIM_NEKUDOTAYIM")):
+            open_at = next((j for j in range(k, len(sig)) if kinds[j] in ("{", ";")), None)
+            if open_at is None or kinds[open_at] != "{":
+                continue
+            if kind == "T_TRAIT" or {"T_EXTENDS", "T_IMPLEMENTS"} & set(kinds[k:open_at]):
+                fixed.append((open_at, php_closing(sig, open_at)))
+    hits = []
+    for fn in functions:
+        name, at = fn["name"], fn["at"]
+        if not name or not fn["body"] or name.startswith("__") or any(a < at < b for a, b in fixed):
+            continue
+        start, end = fn["body"]
+        inner = sig[start + 1:end]
+        if not inner or inner[0][0] == "T_THROW" and sum(t[0] == ";" for t in inner) == 1:
+            continue
+        if any(t[0] == "$" or t[0] in ("T_STRING", "T_NAME_FULLY_QUALIFIED")
+               and t[1].lower().lstrip("\\") in PHP_READS_ALL for t in inner):
+            continue
+        read = {t[1][1:] for t in inner if t[0] == "T_VARIABLE"}
+        names = [None if p[3] else p[0] for p in fn["params"]]
+        unused = trailing_unused(names, [n in read for n in names])
+        if unused:
+            hits.append(("unused-parameter", fn["line"], "%s: unused %s" % (name, ", ".join("$" + n for n in unused))))
+    return hits
+
+
 def php_returns_bool(sig, k):
     """The index after `{ return true; }` or `return false;` at sig[k] and the constant, else (None, None)."""
     braced = k < len(sig) and sig[k][0] == "{"
@@ -964,7 +939,7 @@ def php_structure_hits(tokens, lines):
         if fn["doc"]:
             hits += php_docblock_hits(fn)
         hits += php_type_check_hits(fn, sig, functions, lines)
-    return hits
+    return hits + php_unused_hits(sig, functions)
 
 
 def php_line_hits(source):

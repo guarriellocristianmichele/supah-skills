@@ -244,8 +244,8 @@ class AsyncWithoutAwait(unittest.TestCase):
 
 
 class UnusedParameter(unittest.TestCase):
-    """Overrides, interface methods, callbacks and stubs are left out; JavaScript and PHP report only the
-    unused parameters after the last used one, since a callback's earlier parameters are positional."""
+    """Overrides, interface methods, callbacks and stubs are left out; every language reports only the
+    unused parameters after the last used one, since a caller fills the earlier ones by position."""
 
     def test_python(self):
         self.assertEqual(found("unused-parameter.slop.py", "unused-parameter")[0], [1, 5, 10, 14])
@@ -268,7 +268,7 @@ class UnusedParameter(unittest.TestCase):
         self.assertEqual(found("unused-parameter.slop.php", "unused-parameter", NO_PHP), ([], "line-patterns"))
         if not PHP_EXE:
             self.skipTest("php not on PATH")
-        self.assertEqual(found("unused-parameter.slop.php", "unused-parameter"), ([3, 10], "tokenizer"))
+        self.assertEqual(found("unused-parameter.slop.php", "unused-parameter"), ([3, 10, 15], "tokenizer"))
         self.assertEqual(found("unused-parameter.clean.php", "unused-parameter"), ([], "tokenizer"))
 
     def test_fixtures_hit_no_other_rule(self):

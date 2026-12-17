@@ -45,3 +45,7 @@ class Point:
 
     def plan(self):
         raise NotImplementedError
+
+
+def on_change(old, new):
+    return new

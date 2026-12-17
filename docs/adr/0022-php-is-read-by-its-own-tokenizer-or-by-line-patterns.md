@@ -1,0 +1,28 @@
+# PHP is read by its own tokenizer, or by line patterns
+
+The code scanner read Python and JavaScript only, so a PHP project got no deterministic candidates and slop-guard stayed silent on `.php` writes. `skills/ai-slop-audit/scripts/codescan.py` now reads PHP through one of two readers, and every hit and every file in the JSON report names the reader it got: `ast` for Python, `tokenizer` or `line-patterns` for PHP, `line-patterns` for JavaScript.
+
+- **tokenizer.** When a `php` binary is on PATH, one `php -r` call per scan tokenizes every PHP file with `token_get_all` and prints the tokens as JSON. Comments, strings, heredocs and attributes come out exact, as `tokenize` gives them for Python.
+- **line-patterns.** Without `php`, or when the call fails, PHP is read line by line with regular expressions, as JavaScript is. Heredoc bodies and `#[` attributes are skipped; anything subtler can be misread, so rules that need structure stay off for these files.
+
+The comment and residue rules (`placeholder`, `changelog-comment`, `step-comment`, `restating-comment`, `emoji-output`) read PHP through both. Blade templates (`.blade.php`) get the comment rules only, on their `{{-- --}}` comments, always by line patterns: the tokenizer sees a template as inline HTML.
+
+## Decisions
+
+- ADR 0002 holds: the scanner stays standard-library Python. PHP is an optional helper, called when present, like `git` in designscan and doc-truth; nothing is installed, and a machine without PHP still gets a scan.
+- `php` is found on PATH's absolute entries only, never in the current folder, so a `php.exe` planted in a scanned repository never runs (as for `git`). It runs with `display_errors=0`, Xdebug off and a marker line before its output, so warnings and extensions cannot corrupt the JSON. A file whose tokens do not add up to its source falls back to line patterns.
+- One call per scan, not per file: the audit and the calibration scan hundreds of files, and starting PHP per file costs more than reading them. `scan_many` is the batch entry point; `scan_text` tokenizes a single file (slop-guard, one save).
+- Until PHP has a calibration stratum, a PHP rule takes the lowest tier its judged precision earned in the other languages (ADR 0010 judges precision per rule, and these rules read comment text the same way in every language), and the designed tier when no language has one.
+
+## Considered options
+
+- A PHP parser in Python: rejected. It would be the largest file in the repository and would lag the language; PHP's own tokenizer is exact for every version it runs.
+- `nikic/php-parser` through Composer: rejected. It needs a `vendor/` folder the scanner would have to install, against ADR 0002.
+- Tokenizer only, no fallback: rejected. The audit must work on any machine, and slop-guard must not go quiet because PHP is missing.
+- `token_get_all` in its parse mode: rejected for now. It throws on a syntax error, and the comment rules do not need a parse.
+
+## Consequences
+
+- The same file can give different hits on two machines, one with PHP and one without. The reader in each hit says which, so a judged sample and a verdict can tell them apart.
+- slop-guard routes `.php` saves to its copy of the scanner; a save with no hit on the new lines prints nothing.
+- Structural PHP rules and `unused-parameter` build on the token stream and stay off for files read by line patterns.

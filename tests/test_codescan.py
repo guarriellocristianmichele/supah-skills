@@ -1,6 +1,7 @@
 """Tests for skills/ai-slop-audit/scripts/codescan.py. Run: python -m unittest discover -s tests"""
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -75,6 +76,75 @@ class JavaScript(unittest.TestCase):
                         "function pick(a, b = 1) { return choose(a, b); }\n")
             r, code = scan(path)
         self.assertEqual((code, r["hits"]), (0, []))
+
+
+PHP_EXE = shutil.which("php")
+NO_PHP = {"PATH": os.path.join(tempfile.gettempdir(), "supah-no-php")}  # a PATH with no php on it
+PHP_RULES = {"placeholder", "changelog-comment", "step-comment", "restating-comment", "emoji-output"}
+
+
+class PHP(unittest.TestCase):
+    """Each fixture runs twice: through PHP's tokenizer (php on PATH) and through line patterns (none)."""
+
+    def readers(self):
+        yield "line-patterns", NO_PHP
+        if PHP_EXE:
+            yield "tokenizer", None
+        else:  # the tokenizer route needs a php binary; CI without one still covers line patterns
+            print("php not on PATH: tokenizer reader not tested", file=sys.stderr)
+
+    def test_slop(self):
+        for reader, env in self.readers():
+            with self.subTest(reader=reader):
+                r, code = scan(os.path.join(FIX, "slop.php"), env=env)
+                self.assertEqual(code, 1)
+                self.assertEqual(rules(r), PHP_RULES)
+                self.assertEqual(sum(h["rule"] == "restating-comment" for h in r["hits"]), 2)
+                self.assertEqual(sum(h["rule"] == "placeholder" for h in r["hits"]), 2)
+                self.assertEqual([h["line"] for h in r["hits"] if h["rule"] == "emoji-output"], [20, 33])
+                self.assertEqual({h["reader"] for h in r["hits"]}, {reader})
+                self.assertEqual(r["reader"], reader)
+
+    def test_human_code_is_clean(self):
+        for reader, env in self.readers():
+            with self.subTest(reader=reader):
+                r, code = scan(os.path.join(FIX, "human.php"), env=env)
+                self.assertEqual((code, r["hits"]), (0, []))
+
+    def test_keep_file_resolves_a_hit(self):
+        with tempfile.TemporaryDirectory() as d:
+            keep = os.path.join(d, "keep.tsv")
+            with open(keep, "w", encoding="utf-8") as f:
+                f.write("step-comment\tStep 1: Read the file\tthe import reads in two passes\n")
+            for reader, env in self.readers():
+                with self.subTest(reader=reader):
+                    r, _ = scan(os.path.join(FIX, "slop.php"), "--keep", keep, env=env)
+                    step = [h for h in r["hits"] if h["rule"] == "step-comment"]
+                    self.assertEqual(step[0]["kept"], "the import reads in two passes")
+
+    def test_one_php_call_reads_every_file(self):
+        if not PHP_EXE:
+            self.skipTest("php not on PATH")
+        out = run("--json", os.path.join(FIX, "slop.php"), os.path.join(FIX, "human.php"))
+        self.assertEqual([r["reader"] for r in json.loads(out.stdout)], ["tokenizer", "tokenizer"])
+
+    def test_blade_templates_get_the_comment_rules_only(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "welcome.blade.php")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("<div>\n    {{-- Step 1: Show the greeting --}}\n    <p>{{ $greeting }}</p>\n"
+                        "    {{-- TODO: implement the footer --}}\n    @php echo '✅ done'; @endphp\n</div>\n")
+            for reader, env in self.readers():
+                with self.subTest(reader=reader):
+                    r, _ = scan(path, env=env)
+                    self.assertEqual({(h["rule"], h["line"]) for h in r["hits"]},
+                                     {("step-comment", 2), ("placeholder", 4)})
+
+    def test_rules_lists_php_for_the_comment_and_residue_rules(self):
+        out = run("rules")
+        langs = {line.split("|")[1].strip(): line.split("|")[4].split() for line in out.stdout.splitlines()[2:]}
+        for rule in PHP_RULES:
+            self.assertIn("php", langs[rule], rule)
 
 
 class Directories(unittest.TestCase):
@@ -216,9 +286,10 @@ class Calibration(unittest.TestCase):
         sys.path.insert(0, os.path.dirname(SCAN))
         import codescan
         with open(codescan.CALIBRATION_FILE, encoding="utf-8") as f:
-            rules = json.load(f)["rules"]
+            data = json.load(f)
+        rules = data["rules"]
         for rule, (_, _, langs) in codescan.RULES.items():
-            for lang in langs.split():
+            for lang in [l for l in langs.split() if l in data["sizes"]]:  # languages with a stratum
                 with self.subTest(rule=rule, lang=lang):
                     self.assertIn(rules["%s/%s" % (rule, lang)]["tier"], ("S", "M", "W"))
 
@@ -227,6 +298,14 @@ class Calibration(unittest.TestCase):
         tiers = {line.split("|")[1].strip(): line.split("|")[3].strip() for line in out.stdout.splitlines()[2:]}
         self.assertEqual(tiers["catch-rethrow"], "S/S")
         self.assertEqual(tiers["forwarding-wrapper"], "W/W")  # 5 of 8 judged hits were real
+
+    def test_a_language_without_a_stratum_takes_the_rules_judged_tier(self):
+        # PHP has no calibration stratum yet: a comment rule reads comment text the same way in every
+        # language, so its judged precision carries over, the lowest tier when two languages differ
+        out = subprocess.run([sys.executable, SCAN, "rules"], capture_output=True, text=True, encoding="utf-8")
+        tiers = {line.split("|")[1].strip(): line.split("|")[3].strip() for line in out.stdout.splitlines()[2:]}
+        self.assertEqual(tiers["step-comment"], "W/W/W")  # 4 of 8 judged hits were real
+        self.assertEqual(tiers["restating-comment"], "S/S/S")
 
 
 class Rules(unittest.TestCase):

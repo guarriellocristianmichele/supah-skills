@@ -78,10 +78,10 @@ Every recommendation follows these five habits. State the one behind each step y
 | wanting the skills to learn from you and remember the corrections you made | nothing to type: each skill reads its section of `.supah/LESSONS.md` at the start of a run and adds a lesson when you correct or undo what it did, or when a run fails for a cause it could have avoided; each scanner moves a rule's tier once your verdicts on it reach 30 | lessons stay in the project, out of git, at most 15 per skill, so any agent that opens the repository reads them and you can edit or delete one; a skill never rewrites its own instructions: a lesson about them becomes an issue draft you open, save or drop |
 | running a job over many files, or a slow, loaded machine | nothing to type for ai-slop-prose, ai-slop-audit, ai-slop-design, doc-truth and buyer-panel, which call `orchestrate` themselves; `/orchestrate` for your own fan-out | agents are sized to free RAM, stopped newest-first under pressure, and resumed from `STOPPED_AGENTS_WORK.md` |
 | coming back after an interrupted session | run the same command again | `.slop-audit/`, `.slop-design/`, `.buyer-panel/`, `.orchestrator/` and the verdict log keep the state; nothing restarts from zero |
-| using mattpocock/skills as well | `/setup-matt-pocock-skills` once, then the flows above | `publish` uses their tracker and labels so `/triage` and `/implement` take over; design findings go to `/improve-codebase-architecture`; `verify` adds `code-review` |
+| using mattpocock/skills as well | `/setup-matt-pocock-skills` once, then the flows above | `publish` uses their tracker and labels so `/triage` and `/implement` take over; design findings go to `codebase-design`; `verify` adds `code-review` |
 
 ## Boundaries
 
-- A finding whose cure is a new interface, not a deletion, is design work: `/improve-codebase-architecture` (mattpocock) or a decision for the user, not `fix`.
+- A finding whose cure is a new interface, not a deletion, is design work: `codebase-design` (mattpocock) or a decision for the user, not `fix`.
 - Documents agents consume (SKILL.md, AGENTS.md, CLAUDE.md) are out of scope for ai-slop-prose; `writing-for-agents` (mattpocock) covers them.
 - Detecting who wrote a text is not offered: the skills remove catalogued patterns and say so, because authorship detection is unreliable.

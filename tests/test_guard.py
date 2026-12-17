@@ -88,6 +88,24 @@ class Post(unittest.TestCase):
         out = run("post", write(path, text))
         self.assertEqual((out.returncode, out.stderr), (0, ""))
 
+    def test_php_placeholder_is_reported_in_one_line(self):
+        path = os.path.join(HOME, "Importer.php")
+        text = "<?php\n\nfunction import(array $rows): void\n{\n    // TODO: implement the import\n}\n"
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+        out = run("post", write(path, text))
+        self.assertEqual(out.returncode, 2)
+        self.assertEqual(len(out.stderr.strip().splitlines()), 1)
+        self.assertIn('placeholder "TODO: implement the import"', out.stderr)
+
+    def test_clean_php_is_silent(self):
+        path = os.path.join(HOME, "Area.php")
+        text = "<?php\n\nfunction area(int $w, int $h): int\n{\n    return $w * $h;\n}\n"
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+        out = run("post", write(path, text))
+        self.assertEqual((out.returncode, out.stdout, out.stderr), (0, "", ""))
+
     def test_readme_next_to_skill_is_scanned(self):
         os.makedirs(os.path.join(HOME, "skill"), exist_ok=True)
         open(os.path.join(HOME, "skill", "SKILL.md"), "w").close()

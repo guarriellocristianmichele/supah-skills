@@ -494,7 +494,7 @@ def audit(manifest, transport, cache):
                     notes.append("%s failed: %s" % (" ".join(commands[0]), problem))
                 for name, current, wanted, latest in outdated_entries(manager, docs):
                     current = current or first_version(locked, name)
-                    if name and current and latest and versions.older(current, latest):
+                    if name and current and latest and versions.older(current, latest, CONSTRAINTS):
                         outdated[name] = {"name": name, "installed": current, "wanted": wanted, "latest": latest,
                                           "sources": ["%s outdated" % manager]}
         if reasons:
@@ -525,7 +525,7 @@ def audit(manifest, transport, cache):
                     if not meta:
                         continue
                     installed = first_version(locked, name)
-                    if name not in outdated and installed and versions.older(installed, meta.get("version", "")):
+                    if name not in outdated and installed and versions.older(installed, meta.get("version", ""), CONSTRAINTS):
                         outdated[name] = {"name": name, "installed": installed, "wanted": None,
                                           "latest": meta["version"], "sources": ["registry.npmjs.org"]}
                     if name in outdated:
@@ -534,7 +534,7 @@ def audit(manifest, transport, cache):
                         if not item.get("wanted"):  # the newest version the declared range allows
                             item["wanted"] = versions.resolve_wanted(spec, CONSTRAINTS, item["latest"],
                                                                      lambda: registry_versions(transport, name))
-                        if versions.key(meta.get("version", "")) == versions.key(item["latest"]):
+                        if versions.key(meta.get("version", ""), CONSTRAINTS) == versions.key(item["latest"], CONSTRAINTS):
                             item["requires"] = peers(meta)
                         if "registry.npmjs.org" not in item["sources"]:
                             item["sources"].append("registry.npmjs.org")

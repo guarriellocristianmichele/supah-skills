@@ -1,6 +1,7 @@
 """Version ordering shared by the ecosystems: numeric release parts compared as numbers, a pre-release
-(`1.2.0-beta.1`, `1.2.0rc1`) before its release. Loose on purpose: npm semver, PEP 440 and Composer
-versions all sort correctly for the comparisons deps-review makes (is A older than B, which part moved).
+(`1.2.0-beta.1`, `1.2.0rc1`) before its release. Loose on purpose: PEP 440 and Composer versions sort
+correctly for the comparisons deps-review makes (is A older than B, which part moved). npm's pre-release
+labels follow SemVer 2.0.0 precedence instead: pass the flavor "npm" (the npm module's CONSTRAINTS).
 Stdlib only."""
 import re
 
@@ -9,10 +10,12 @@ _POST = re.compile(r"(post|rev|patch|pl|p|r)(?![a-z])")  # PEP 440 post-releases
 _LABEL = {"a": "alpha", "b": "beta", "c": "rc", "pre": "rc", "preview": "rc"}  # PEP 440's spellings
 
 
-def key(version):
+def key(version, flavor=None):
     """A sort key (epoch, release, rank, label); an unparseable version sorts first. Release parts past the
     third that are zero do not count (Composer's `2.0.0.0` is 2.0.0); labels compare without case, PEP 440's
-    short forms as their long ones, and `dev` before any other."""
+    short forms as their long ones, and `dev` before any other. With flavor "npm" every label is a
+    pre-release compared by SemVer 2.0.0 precedence (semver.org, item 11): dot-separated identifiers,
+    numeric ones as numbers and below the others, the others in ASCII order, a shorter set first."""
     match = _RELEASE.match((version or "").strip())
     if not match:
         return (-1, (0, 0, 0), 0, ())
@@ -20,7 +23,11 @@ def key(version):
     while len(release) > 3 and not release[-1]:
         release = release[:-1]
     release += (0,) * (3 - len(release))
-    rest = match.group(3).split("+", 1)[0].lstrip("-.").lower()
+    rest = match.group(3).split("+", 1)[0].lstrip("-.")
+    if flavor == "npm":
+        tag = tuple((0, int(p)) if p.isdigit() else (1, p) for p in rest.split(".")) if rest else ()
+        return (int(match.group(1) or 0), release, 0 if rest else 1, tag)
+    rest = rest.lower()
     tag = tuple((0, int(p)) if p.isdigit() else (1, 0 if p == "dev" else 1, _LABEL.get(p, p))
                 for p in re.findall(r"\d+|[a-z]+", rest))
     if _POST.match(rest):
@@ -28,8 +35,8 @@ def key(version):
     return (int(match.group(1) or 0), release, 0 if rest else 1, tag)
 
 
-def older(a, b):
-    return key(a) < key(b)
+def older(a, b, flavor=None):
+    return key(a, flavor) < key(b, flavor)
 
 
 def update(installed, latest):
@@ -74,13 +81,13 @@ def _partial(text):
     return numbers, wild, suffix
 
 
-def _bound(numbers, suffix=""):
-    return key(".".join(str(n) for n in (numbers or [0])) + (("-" + suffix.lstrip("-.")) if suffix else ""))
+def _bound(numbers, suffix="", flavor=None):
+    return key(".".join(str(n) for n in (numbers or [0])) + (("-" + suffix.lstrip("-.")) if suffix else ""), flavor)
 
 
-def _bump(numbers, index):
+def _bump(numbers, index, flavor=None):
     """The lowest version above every version that starts with numbers[:index + 1]."""
-    return key(".".join(str(n) for n in numbers[:index] + [numbers[index] + 1]) + "-0")
+    return key(".".join(str(n) for n in numbers[:index] + [numbers[index] + 1]) + "-0", flavor)
 
 
 def _term(text, flavor):
@@ -99,26 +106,26 @@ def _term(text, flavor):
     if not numbers:  # `*`, `x`, `>=*`
         return [] if op in ("", "=", "==", ">=", "^", "~") else None
     loose = wild or (flavor == "npm" and len(numbers) < 3)  # npm reads `1.2` as 1.2.x
-    low = _bound(numbers, suffix)
+    low = _bound(numbers, suffix, flavor)
     if op in ("", "=", "=="):
-        return [(">=", low), ("<", _bump(numbers, len(numbers) - 1))] if loose else [("==", low)]
+        return [(">=", low), ("<", _bump(numbers, len(numbers) - 1, flavor))] if loose else [("==", low)]
     if op == "!=":
-        return [("not-in", (low, _bump(numbers, len(numbers) - 1)))] if loose else [("!=", low)]
+        return [("not-in", (low, _bump(numbers, len(numbers) - 1, flavor)))] if loose else [("!=", low)]
     if op == "^":
         first = next((i for i, n in enumerate(numbers) if n), len(numbers) - 1)
-        return [(">=", low), ("<", _bump(numbers, first))]
+        return [(">=", low), ("<", _bump(numbers, first, flavor))]
     if op == "~" and flavor != "composer":  # npm and Poetry: ~1.2.3 and ~1.2 stay in 1.2, ~1 in 1
-        return [(">=", low), ("<", _bump(numbers, min(1, len(numbers) - 1)))]
+        return [(">=", low), ("<", _bump(numbers, min(1, len(numbers) - 1), flavor))]
     if op in ("~", "~="):  # Composer's ~ and PEP 440's ~=: the last number given may move
         if op == "~=" and len(numbers) < 2:
             return None
-        return [(">=", low), ("<", _bump(numbers, max(0, len(numbers) - 2)))]
+        return [(">=", low), ("<", _bump(numbers, max(0, len(numbers) - 2), flavor))]
     if op == ">":
-        return [(">=", _bump(numbers, len(numbers) - 1))] if loose else [(">", low)]
+        return [(">=", _bump(numbers, len(numbers) - 1, flavor))] if loose else [(">", low)]
     if op == "<=":
-        return [("<", _bump(numbers, len(numbers) - 1))] if loose else [("<=", low)]
+        return [("<", _bump(numbers, len(numbers) - 1, flavor))] if loose else [("<=", low)]
     if op == "<":  # `<2` leaves out 2.0.0's pre-releases too (semver, PEP 440)
-        return [("<", low if suffix else _bound(numbers, "0"))]
+        return [("<", low if suffix else _bound(numbers, "0", flavor))]
     if op == ">=":
         return [(">=", low)]
     return None
@@ -140,7 +147,7 @@ def constraint(text, flavor):
                 return None
             numbers = high[0]
             full = len(numbers) >= 3  # a partial upper bound is a wildcard: `1.0 - 2.0` means <2.1 (npm, Composer)
-            alternatives.append(low + [("<=", _bound(numbers, high[2])) if full else ("<", _bump(numbers, len(numbers) - 1))])
+            alternatives.append(low + [("<=", _bound(numbers, high[2], flavor)) if full else ("<", _bump(numbers, len(numbers) - 1, flavor))])
             continue
         terms = []
         for word in (w for w in re.split(r"[\s,]+", alternative) if w):
@@ -152,10 +159,10 @@ def constraint(text, flavor):
     return alternatives or None
 
 
-def _holds(version, comparison, bound):
+def _holds(version, comparison, bound, flavor=None):
     if comparison == "===":
         return version.strip() == bound
-    have = key(version)
+    have = key(version, flavor)
     if comparison == "not-in":
         return not (bound[0] <= have < bound[1])
     return {">=": have >= bound, "<=": have <= bound, ">": have > bound, "<": have < bound,
@@ -168,16 +175,17 @@ def satisfies(version, text, flavor):
     parsed = constraint(text, flavor)
     if parsed is None:
         return None
-    return any(all(_holds(version, c, b) for c, b in terms) for terms in parsed)
+    return any(all(_holds(version, c, b, flavor) for c, b in terms) for terms in parsed)
 
 
-def prerelease(version):
-    """Whether version is a pre-release or a development build (`2.0.0-beta.1`, `2.0rc1`, `dev-main`)."""
+def prerelease(version, flavor=None):
+    """Whether version is a pre-release or a development build (`2.0.0-beta.1`, `2.0rc1`, `dev-main`).
+    With flavor "npm" every label is one, `1.2.3-p1` included (SemVer)."""
     release = re.sub(r"^[vV=]", "", (version or "").strip()).split("+", 1)[0]
     if not _RELEASE.match(release):
         return True
     rest = _RELEASE.match(release).group(3).lstrip("-.").lower()
-    return bool(rest) and not re.match(r"(post|rev|r)\d*$|p(atch|l)?\d*$", rest)
+    return bool(rest) and (flavor == "npm" or not re.match(r"(post|rev|r)\d*$|p(atch|l)?\d*$", rest))
 
 
 def wanted(published, text, flavor):
@@ -187,9 +195,9 @@ def wanted(published, text, flavor):
     if parsed is None:
         return None
     allow_pre = bool(re.search(r"\d[-.]?(alpha|beta|rc|a|b|pre|dev)", text or "", re.I))
-    fits = [v for v in published if isinstance(v, str) and (allow_pre or not prerelease(v))
-            and any(all(_holds(v, c, b) for c, b in terms) for terms in parsed)]
-    return max(fits, key=key, default=None)
+    fits = [v for v in published if isinstance(v, str) and (allow_pre or not prerelease(v, flavor))
+            and any(all(_holds(v, c, b, flavor) for c, b in terms) for terms in parsed)]
+    return max(fits, key=lambda v: key(v, flavor), default=None)
 
 
 def resolve_wanted(text, flavor, latest, published):
@@ -198,7 +206,7 @@ def resolve_wanted(text, flavor, latest, published):
     to the registry, returning a list of versions or None) only then. None when neither tells."""
     if constraint(text, flavor) is None:
         return None
-    if latest and not prerelease(latest) and satisfies(latest, text, flavor):
+    if latest and not prerelease(latest, flavor) and satisfies(latest, text, flavor):
         return latest
     found = published()
     return wanted(found, text, flavor) if found else None

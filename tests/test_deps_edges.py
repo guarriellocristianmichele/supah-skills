@@ -105,6 +105,63 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class NpmPrereleaseOrder(unittest.TestCase):
+    """npm compares pre-release labels by SemVer 2.0.0 precedence (semver.org, item 11): dot-separated
+    identifiers, numeric ones as numbers, others in ASCII order, numeric below alphanumeric, a shorter set
+    below a longer one it starts. No label has a special place, `dev` included."""
+
+    def assertOrdered(self, *chain):
+        for low, high in zip(chain, chain[1:]):
+            with self.subTest(low=low, high=high):
+                self.assertTrue(versions.older(low, high, "npm"))
+                self.assertFalse(versions.older(high, low, "npm"))
+
+    def test_the_example_from_semver_org(self):
+        self.assertOrdered("1.0.0-alpha", "1.0.0-alpha.1", "1.0.0-alpha.beta", "1.0.0-beta", "1.0.0-beta.2",
+                           "1.0.0-beta.11", "1.0.0-rc.1", "1.0.0")
+
+    def test_a_label_with_digits_in_it_is_one_identifier_compared_as_text(self):
+        self.assertOrdered("1.0.0-beta1", "1.0.0-beta11", "1.0.0-beta2")
+        self.assertOrdered("1.0.0-alpha.1", "1.0.0-alpha1")
+
+    def test_labels_compare_in_ascii_order_with_case(self):
+        self.assertOrdered("1.0.0-RC.1", "1.0.0-alpha", "1.0.0-rc.1")
+
+    def test_dev_has_no_special_place(self):
+        self.assertOrdered("1.0.0-alpha", "1.0.0-dev", "1.0.0-rc")
+        self.assertOrdered("1.0.0-canary.1", "1.0.0-dev.1", "1.0.0-next.1")
+
+    def test_a_numeric_identifier_comes_before_an_alphanumeric_one(self):
+        self.assertOrdered("1.0.0-999", "1.0.0-0a", "1.0.0-a")
+        self.assertOrdered("1.0.0-x.2", "1.0.0-x.10", "1.0.0-x.a")
+
+    def test_every_label_is_a_pre_release_patch_ones_included(self):
+        self.assertOrdered("1.2.3-p1", "1.2.3")
+        self.assertOrdered("1.2.3-patch.1", "1.2.3", "1.2.4-0")
+        self.assertTrue(versions.prerelease("1.2.3-p1", "npm"))
+
+    def test_build_metadata_still_does_not_count(self):
+        self.assertFalse(versions.older("1.0.0-beta.2+exp.sha.5114f85", "1.0.0-beta.2", "npm"))
+        self.assertFalse(versions.older("1.0.0-beta.2", "1.0.0-beta.2+build.9", "npm"))
+
+    def test_composer_and_python_keep_their_own_dev_ordering(self):
+        self.assertTrue(versions.older("1.0.0-dev", "1.0.0-alpha"))
+        self.assertTrue(versions.older("2.0.dev1", "2.0a1"))
+        self.assertTrue(versions.older("1.0.0-beta2", "1.0.0-beta11"))
+
+    def test_npm_constraints_read_their_bounds_the_same_way(self):
+        self.assertFalse(versions.satisfies("2.0.0-beta11", ">=2.0.0-beta2", "npm"))
+        self.assertTrue(versions.satisfies("2.0.0-beta2", ">=2.0.0-beta11", "npm"))
+        self.assertEqual(versions.wanted(["2.0.0-beta2", "2.0.0-beta11"], ">=2.0.0-beta1", "npm"), "2.0.0-beta2")
+        self.assertEqual(versions.wanted(["2.0.0-beta2", "2.0.0-beta11"], ">=2.0.0-beta1", "composer"), "2.0.0-beta11")
+
+    def test_osv_takes_the_lowest_npm_fix_by_semver_precedence(self):
+        import osv
+        vuln = {"affected": [{"package": {"ecosystem": "npm", "name": "left-pad"},
+                              "ranges": [{"events": [{"introduced": "0"}, {"fixed": "1.0.0-beta2"}, {"fixed": "1.0.0-beta11"}]}]}]}
+        self.assertEqual(osv.first_fixed(vuln, "npm", "left-pad", "1.0.0-beta1"), "1.0.0-beta11")
+
+
 class ConstraintEdges(unittest.TestCase):
     """Inputs the mutation check found no test using (skills/mutation-check on versions.py)."""
 
@@ -480,6 +537,13 @@ class NpmOutput(Project):
         self.assertEqual([(a["package"], a["installed"], a["advisory"], a["url"], a["first_fixed"])
                           for a in report["advisories"]],
                          [("lodash", "4.17.11", "npm-1523", "", "4.17.12")])  # the version npm found, not the lock's
+
+    def test_a_pre_release_label_that_is_lower_by_semver_precedence_is_not_outdated(self):
+        self.LOCK = dict(self.LOCK, packages=dict(self.LOCK["packages"], **{"node_modules/react": {
+            "version": "19.0.0-beta2", "resolved": "https://registry.npmjs.org/react/-/react-19.0.0-beta2.tgz"}}))
+        report = self.run_npm({"react": {"current": "19.0.0-beta2", "wanted": "19.0.0-beta2", "latest": "19.0.0-beta11"},
+                               "lodash": {"current": "4.17.20", "wanted": "4.17.21", "latest": "4.17.21"}}, {})
+        self.assertEqual([o["name"] for o in report["outdated"]], ["lodash"])  # beta11 sorts before beta2
 
     def test_a_failed_outdated_run_is_noted(self):
         report = self.run_npm({"error": {"code": "E404", "summary": "Not found"}}, {})

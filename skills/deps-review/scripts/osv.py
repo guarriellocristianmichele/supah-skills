@@ -73,8 +73,9 @@ def first_fixed(vuln, ecosystem, name, installed):
             continue
         for rng in affected.get("ranges") or []:
             fixed += [e["fixed"] for e in rng.get("events") or [] if "fixed" in e]
-    newer = [v for v in fixed if versions.older(installed, v)] if installed else fixed
-    return min(newer, key=versions.key) if newer else None
+    flavor = "npm" if ecosystem == "npm" else None  # npm's pre-releases follow SemVer precedence
+    newer = [v for v in fixed if versions.older(installed, v, flavor)] if installed else fixed
+    return min(newer, key=lambda v: versions.key(v, flavor)) if newer else None
 
 
 def same_name(ecosystem, a, b):

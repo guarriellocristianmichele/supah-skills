@@ -1,0 +1,65 @@
+# perf-check
+
+Makes slow code faster and proves it. You name the slow path; the skill writes a benchmark it can repeat, measures a baseline over several runs with their spread, profiles the path, and tries one change at a time on the hot spots the profile shows. A change stays only when the benchmark beats the noise and your tests stay green; every other change is reverted and listed.
+
+*Versione italiana in fondo: [Italiano](#italiano).*
+
+## Install
+
+```sh
+npx skills@latest add guarriellocristianmichele/supah-skills -s perf-check
+claude plugin install perf-check --marketplace guarriellocristianmichele/supah-skills --scope user
+```
+
+Every route and scope is in the [repository README](../../README.md#installation-1-minute-setup). Requirements: Python 3.10 or newer on `PATH`, standard library only, and git.
+
+## Use
+
+```text
+/perf-check the report export in src/report.py pytest tests/test_report.py
+```
+
+Or ask in plain words: "the import takes a minute, can you make it faster?" The agent also reaches for it when you ask whether a change made something faster.
+
+## What a run looks like
+
+```text
+10 runs of `python .perf-check/export/bench.py` (seconds printed by the command, 1 warmup), tests green
+median 0.8123 s  spread 0.0214 s (2.6% of the median: q1 0.8011 s, q3 0.8225 s)  min 0.7962 s  max 0.8410 s
+
+profiler cProfile (python -m cProfile), 1 run of .perf-check/export/bench.py, by own time
+    own s   total s     calls  function
+   0.7311    0.7342         1  src/report.py:41(merge_rows)
+
+20 pairs of `python .perf-check/export/bench.py`, before in .perf-check/export/before, after here, tests green
+before median 0.8123 s  spread 0.0214 s (2.6% of the median: q1 0.8011 s, q3 0.8225 s)  min 0.7962 s  max 0.8410 s
+after median 0.0917 s  spread 0.0031 s (3.4% of the median: q1 0.0903 s, q3 0.0934 s)  min 0.0889 s  max 0.0968 s
+pairs after/before: median 0.113, q1 0.110, q3 0.116; after won 20 of 20
+change -88.7% in the median pair (medians 0.8123 s -> 0.0917 s)
+verdict faster: the after run won 20 of 20 pairs (sign test p = 9.5e-07) and the median pair gained 88.7% (floor 5%); keep the change
+```
+
+## How a change is judged
+
+The script `scripts/bench.py` runs the benchmark several times and reports the median and the spread, the range that holds the middle half of the runs. To judge a change, the skill keeps the code before it in a git worktree and times the two versions in 20 pairs, taking turns at going first, so both see the same load on your machine. The change counts as faster when it wins so many pairs that a change doing nothing would win as many at most once in a hundred tries, and the median pair gains at least 5%. Anything else is noise or a loss, and the change is reverted. A change that breaks your tests is never timed. Two runs saved at different times can be compared too (`bench.py compare`); there the gain must also clear both spreads, because a machine's load drifts between them.
+
+The profile decides what to change: each change names the function it targets in the profile, and code the profile does not point to stays as it is, even when it looks slow.
+
+## Limits
+
+- Profiling is Python only, with `cProfile`. Other languages can be timed as whole commands, and the report says which profiler was used, or that none was.
+- Timing is only as steady as your machine: when the spread is above 10% of the median, the script says so. On a busy machine a small gain cannot win enough pairs to count; close builds and browsers, or raise the number of pairs.
+- A worktree holds only the files git tracks: what the benchmark needs that git ignores (`node_modules`, `vendor`, build output) is linked or built there first.
+- The benchmark and test commands run through the shell exactly as written, so the skill never pre-approves them: Claude Code asks you to confirm each one.
+- Pages in a browser are not measured yet; the skill works on code and commands.
+
+## Italiano
+
+Rende più veloce il codice lento e lo dimostra. Indichi il percorso lento; la skill scrive un benchmark ripetibile, misura la base su più esecuzioni con la loro dispersione, profila il percorso e prova una modifica alla volta sui punti caldi che il profilo mostra. Una modifica resta solo se il benchmark migliora oltre il rumore e i tuoi test restano verdi; le altre vengono annullate ed elencate.
+
+Installazione: `npx skills@latest add guarriellocristianmichele/supah-skills -s perf-check`, oppure come plugin di Claude Code con `claude plugin install perf-check --marketplace guarriellocristianmichele/supah-skills --scope user`. Richiede Python 3.10 o superiore e git.
+
+- Lo script `scripts/bench.py` esegue il benchmark più volte e riporta la mediana e la dispersione, cioè l'intervallo che contiene la metà centrale delle esecuzioni. Per giudicare una modifica la skill tiene il codice di prima in un worktree git e cronometra le due versioni in 20 coppie, alternando chi parte per prima, così entrambe vedono lo stesso carico della macchina. La modifica è più veloce quando vince così tante coppie che una modifica inutile ci riuscirebbe al massimo una volta su cento, e la coppia mediana migliora almeno del 5%.
+- Il profilo decide cosa cambiare: ogni modifica nomina la funzione del profilo a cui mira, e il codice che il profilo non indica resta com'è.
+- Una modifica che rompe i test non viene misurata. Il report mostra i numeri prima e dopo di ogni modifica tenuta ed elenca quelle annullate, con il motivo.
+- Il profilo vale per Python, con `cProfile`; gli altri linguaggi si misurano come comandi interi. Con una dispersione sopra il 10% della mediana lo script lo segnala: chiudi build e browser o aumenta le coppie.

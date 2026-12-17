@@ -27,7 +27,7 @@ An inventory row of the code audit for one kind of infrastructure file (`infra:c
 _Avoid_: config module, ops module
 
 **Batch**:
-A small group of findings fixed and reverted together, and published as one issue: in a code plan, one category in one area; in a design plan, a token/component, surface or handoff batch, worked by `sweep B<n>` (a handoff batch by `craft <surface>`); in a dependency plan, upgrades applied and tested together: a manifest's security fixes, its patch and minor upgrades, or one major upgrade (with the packages released alongside it).
+A small group of findings fixed and reverted together, and published as one issue: in a code plan, one category in one area; in a design plan, a token/component, surface or handoff batch, worked by `sweep B<n>` (a handoff batch by `craft <surface>`); in a dependency plan, upgrades applied and tested together by `upgrade B<n>`: a manifest's security fixes, its patch and minor upgrades, or one major upgrade (with the packages released alongside it).
 _Avoid_: ticket (the tracker's word), PR, chunk
 
 **Report-only**:

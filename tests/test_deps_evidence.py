@@ -63,6 +63,22 @@ class ComposerEvidence(Fixture):
                          ("runtime", "^8.1", "8.1", "2025-12-31", True, "composer.json require.php"))
         self.assertEqual(php["link"], "https://endoflife.date/php")
 
+    def test_a_breaking_change_bullet_is_never_a_benefit(self):
+        manifest, = self.audit("--network", "allow")["manifests"]
+        monolog = outdated(manifest)["monolog/monolog"]["impact"]
+        three = [b for b in monolog["benefits"] if b["version"] == "3.0.0"]
+        self.assertEqual(three, [], three)  # 3.0.0's notes list BC breaks and deprecations only
+        breaking = [c for c in monolog["breaking"] if c["version"] == "3.0.0"]
+        # the wrapped bullet is read whole, from its first line
+        self.assertIn("`FormatterInterface`, `HandlerInterface`, `ProcessorInterface`, etc. changed to contain "
+                      "`LogRecord $record` instead of `array $record` parameter types.",
+                      "\n".join(c["quote"] for c in breaking))
+        self.assertIn(("breaking", "The minimum supported PHP version is now `8.1.0`."),
+                      {(c["kind"], c["quote"]) for c in breaking})
+        self.assertIn(("deprecated", "`Logger::getLevelName()` is now deprecated."),
+                      {(c["kind"], c["quote"]) for c in breaking})
+        self.assertFalse([c for c in breaking if c["quote"].startswith("be possible by")], breaking)
+
 
 class PythonEvidence(Fixture):
     name = "python"

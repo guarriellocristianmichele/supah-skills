@@ -200,7 +200,7 @@ def clean(text):
 
 def section_of(title):
     title = title.lower()
-    if "breaking" in title:
+    if re.search(r"\bbreak(?:ing|s)?\b|\bbc\b", title):  # "Breaking changes", "BC breaks"
         return "breaking"
     if "remov" in title:
         return "removed"
@@ -223,15 +223,17 @@ def classify(text, section):
     low = text.lower()
     if section == "skip":
         return None
+    if section in COSTS or re.search(r"\bbreaking\b|\bbc break", low):  # a breaking change is never a benefit
+        if re.match(r"(remove[ds]?|drop(?:ped|s)?|delete[ds]?)\b", low):
+            return "removed"
+        return "deprecated" if re.search(r"(?<!non-)deprecat", low) else section if section in COSTS else "breaking"
     if section == "security" or re.search(r"\bsecurity\b|vulnerab|\bcve-\d|\bghsa-|prototype pollution|\bredos\b|"
                                           r"\bxss\b|injection", low):
         return "security"
-    if section == "removed" or re.match(r"(remove[ds]?|drop(?:ped|s)?|delete[ds]?)\b", low):
+    if re.match(r"(remove[ds]?|drop(?:ped|s)?|delete[ds]?)\b", low):
         return "removed"
-    if section == "deprecated" or re.search(r"(?<!non-)deprecat", low):
+    if re.search(r"(?<!non-)deprecat", low):
         return "deprecated"
-    if section == "breaking" or re.search(r"\bbreaking\b", low):
-        return "breaking"
     if section == "performance" or re.search(r"\bperf\b|performance|faster|speed|optimi[sz]", low):
         return "performance"
     if RUNTIME.search(text):
@@ -266,23 +268,59 @@ def apis(text, package):
     return found
 
 
-def read_release(release, version, base):
-    """(benefits, costs) of one release's notes."""
-    benefits, costs = [], []
-    page = safe_link(release.get("html_url")) or base + "/releases"
-    section, fenced = None, False
-    for raw in (release.get("body") or "")[:MAX_BODY].splitlines():
+LABEL = re.compile(r"^\s*([^\s:][^:]{0,60}):\s*$")  # a line of its own like "Noteworthy BC Breaks:"
+
+
+def units(body):
+    """The release notes as (heading title or None, text): each heading, and each bullet or paragraph with
+    its wrapped lines joined, so a sentence is classified whole and never from a continuation line. A
+    paragraph of one short line ending in a colon heads what follows, as a heading does. Fenced code is
+    skipped; a joined unit is capped like a line."""
+    found, current, fenced = [], None, False
+
+    def close():
+        if current is not None:
+            text = " ".join(current[1])[:MAX_LINE]
+            label = LABEL.match(text) if not current[0] and len(current[1]) == 1 else None
+            found.append((label.group(1), None) if label else (None, text))
+
+    for raw in (body or "")[:MAX_BODY].splitlines():
         raw = raw[:MAX_LINE]
         if raw.strip().startswith("```"):
             fenced = not fenced
+            close()
+            current = None
             continue
-        heading = HEADING.match(raw) or (BOLD_HEADING.match(raw) if not ITEM.match(raw) else None)
-        if fenced or not raw.strip():
+        if fenced:
             continue
+        if not raw.strip():
+            close()
+            current = None
+            continue
+        item = ITEM.match(raw)
+        heading = HEADING.match(raw) or (BOLD_HEADING.match(raw) if not item else None)
         if heading:
-            section = section_of(heading.group(1).rstrip("# \t"))
+            close()
+            current = None
+            found.append((heading.group(1).rstrip("# \t"), None))
+        elif item or current is None:
+            close()
+            current = (bool(item), [ITEM.sub("", raw).strip()])
+        else:  # a wrapped line of the bullet or paragraph above
+            current[1].append(raw.strip())
+    close()
+    return found
+
+
+def read_release(release, version, base):
+    """(benefits, costs) of one release's notes, read bullet by bullet and paragraph by paragraph."""
+    benefits, costs = [], []
+    page = safe_link(release.get("html_url")) or base + "/releases"
+    section = None
+    for title, text in units(release.get("body")):
+        if title is not None:
+            section = section_of(title)
             continue
-        text = ITEM.sub("", raw).strip()
         kind = classify(text, section)
         if kind is None:
             continue

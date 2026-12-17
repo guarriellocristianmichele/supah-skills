@@ -17,6 +17,7 @@ MANIFESTS = ("composer.json",)
 COMMANDS = ("composer outdated --direct --format=json", "composer audit --format=json")
 HOSTS = ("repo.packagist.org",)
 PURL = "composer"  # package URL type: frameworks are matched against endoflife.date's pkg:composer/ identifiers
+CONSTRAINTS = "composer"  # how versions.py reads the constraints this ecosystem declares
 
 
 def purl(name):
@@ -57,6 +58,18 @@ def upgrade_command(manager, name, version):
     if not NAME_RE.match(str(name or "")) or not VERSION_RE.match(version):
         return None
     return "composer require %s --with-all-dependencies" % shlex.quote("%s:^%s" % (name, version))
+
+
+def runtimes(manifest, root):
+    """The PHP version the project declares: composer.json require.php."""
+    try:
+        php = (read_json(manifest).get("require") or {}).get("php")
+    except (OSError, ValueError, AttributeError):
+        return []
+    if isinstance(php, str) and re.search(r"\d", php):
+        where = os.path.relpath(manifest, root).replace(os.sep, "/")
+        return [{"product": "php", "version": php.strip(), "declared_in": "%s require.php" % where}]
+    return []
 
 
 # -- reading the project ----------------------------------------------------------------------------------
@@ -301,6 +314,22 @@ def packagist_latest(transport, name):
     return releases[0]["version"], url
 
 
+def packagist_releases(transport, name):
+    """(every version Packagist publishes for name, {package: constraint} the newest stable release
+    requires of other packages, platform packages such as php left out), or None. Reads the metadata
+    packagist_latest fetched: the transport asks for a url once per run."""
+    meta = transport.get_json("%s/p2/%s.json" % (PACKAGIST, name))
+    entries = expand(((meta or {}).get("packages") or {}).get(name))
+    if not entries:
+        return None
+    published = [str(e["version"]) for e in entries if e.get("version")]
+    releases = sorted((e for e in entries if stable(e)), key=lambda e: versions.key(e.get("version")), reverse=True)
+    require = (releases[0].get("require") if releases else None) or {}
+    requires = {k.lower(): v for k, v in require.items() if isinstance(v, str) and not PLATFORM.match(k)} \
+        if isinstance(require, dict) else {}
+    return published, requires
+
+
 # -- the audit --------------------------------------------------------------------------------------------
 
 def audit(manifest, transport):
@@ -405,9 +434,15 @@ def audit(manifest, transport):
                     outdated[name] = {"name": name, "installed": installed, "wanted": None, "latest": latest,
                                       "sources": ["repo.packagist.org"]}
                 if name in outdated:
-                    outdated[name]["repository"] = repository
-                    if "repo.packagist.org" not in outdated[name]["sources"]:
-                        outdated[name]["sources"].append("repo.packagist.org")
+                    item = outdated[name]
+                    item["repository"] = repository
+                    published, requires = packagist_releases(transport, name) or (None, {})
+                    if versions.key(latest) == versions.key(item["latest"]):
+                        item["requires"] = requires
+                    if not item.get("wanted"):  # composer names none beyond a semver-safe update
+                        item["wanted"] = versions.resolve_wanted(spec, CONSTRAINTS, item["latest"], lambda: published)
+                    if "repo.packagist.org" not in item["sources"]:
+                        item["sources"].append("repo.packagist.org")
         except OSError as e:
             notes.append("repo.packagist.org unreachable: %s" % e)
         try:

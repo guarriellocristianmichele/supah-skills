@@ -17,6 +17,7 @@ MANIFESTS = ("package.json",)
 COMMANDS = ("npm outdated --json", "npm audit --json", "or the pnpm and yarn equivalents")
 HOSTS = ("registry.npmjs.org",)
 PURL = "npm"  # package URL type: frameworks are matched against endoflife.date's pkg:npm/ identifiers
+CONSTRAINTS = "npm"  # how versions.py reads the constraints this ecosystem declares
 REGISTRY = "https://registry.npmjs.org"
 PUBLIC = ("https://registry.npmjs.org/", "https://registry.yarnpkg.com/", "https://registry.npmjs.com/")
 LOCKS = (("package-lock.json", "npm"), ("npm-shrinkwrap.json", "npm"), ("pnpm-lock.yaml", "pnpm"), ("yarn.lock", "yarn"))
@@ -424,6 +425,25 @@ def registry_latest(transport, name):
     return transport.get_json("%s/%s/latest" % (REGISTRY, urllib.parse.quote(name, safe="@")))
 
 
+ABBREVIATED = "application/vnd.npm.install-v1+json"  # the registry's install metadata: versions without readmes
+
+
+def registry_versions(transport, name):
+    """Every version the registry publishes for name, or None."""
+    meta = transport.get_json("%s/%s" % (REGISTRY, urllib.parse.quote(name, safe="@")), accept=ABBREVIATED)
+    found = (meta or {}).get("versions")
+    return [v for v in found if isinstance(v, str)] if isinstance(found, dict) else None
+
+
+def peers(meta):
+    """{name: constraint} of the peer dependencies a version's metadata declares, optional ones left out:
+    the packages it needs at versions of their own, which an upgrade has to move with it."""
+    found, extra = (meta or {}).get("peerDependencies"), (meta or {}).get("peerDependenciesMeta")
+    optional = {k for k, v in extra.items() if isinstance(v, dict) and v.get("optional")} if isinstance(extra, dict) else set()
+    return {k: v for k, v in found.items() if isinstance(k, str) and isinstance(v, str) and k not in optional} \
+        if isinstance(found, dict) else {}
+
+
 # -- the audit --------------------------------------------------------------------------------------------
 
 def audit(manifest, transport):
@@ -544,9 +564,15 @@ def audit(manifest, transport):
                         outdated[name] = {"name": name, "installed": installed, "wanted": None,
                                           "latest": meta["version"], "sources": ["registry.npmjs.org"]}
                     if name in outdated:
-                        outdated[name]["repository"] = repository(meta)
-                        if "registry.npmjs.org" not in outdated[name]["sources"]:
-                            outdated[name]["sources"].append("registry.npmjs.org")
+                        item = outdated[name]
+                        item["repository"] = repository(meta)
+                        if not item.get("wanted"):  # the newest version the declared range allows
+                            item["wanted"] = versions.resolve_wanted(spec, CONSTRAINTS, item["latest"],
+                                                                     lambda: registry_versions(transport, name))
+                        if versions.key(meta.get("version", "")) == versions.key(item["latest"]):
+                            item["requires"] = peers(meta)
+                        if "registry.npmjs.org" not in item["sources"]:
+                            item["sources"].append("registry.npmjs.org")
         except OSError as e:
             notes.append("registry.npmjs.org unreachable: %s" % e)
         try:

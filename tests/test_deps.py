@@ -831,7 +831,7 @@ class OtherManagers:
         self.assertTrue(any(reason in n and manager in n for n in manifest["notes"]), manifest["notes"])
         outdated = {o["name"]: o for o in manifest["outdated"]}
         self.assertEqual((outdated["chalk"]["latest"], outdated["chalk"]["wanted"], outdated["chalk"]["sources"]),
-                         ("6.0.1", None, ["registry.npmjs.org"]))
+                         ("6.0.1", "4.1.2", ["registry.npmjs.org"]))  # wanted: the newest ^4.1.2 the registry lists
         self.assertIn("GHSA-xvch-5gv4-984h", {a["advisory"] for a in manifest["advisories"]})
         return manifest
 
@@ -941,9 +941,9 @@ class Composer(Fixture):
                          {"installed": "v1.30.0", "wanted": "v1.44.1", "latest": "v1.44.1", "update": "minor",
                           "repository": "https://github.com/symfony/polyfill-mbstring",
                           "sources": ["composer outdated", "repo.packagist.org"]})
-        guzzle = outdated["guzzlehttp/guzzle"]  # beyond ^7.17: composer names no version the constraint allows
+        guzzle = outdated["guzzlehttp/guzzle"]  # beyond ^7.17: composer names no wanted, Packagist's versions do
         self.assertEqual((guzzle["installed"], guzzle["wanted"], guzzle["latest"], guzzle["update"]),
-                         ("7.17.4", None, "8.8.1", "major"))
+                         ("7.17.4", "7.19.1", "8.8.1", "major"))
         self.assertTrue(outdated["phpstan/phpstan"]["dev"])
 
     def test_advisories_carry_their_link_first_fixed_version_and_sources(self):
@@ -996,7 +996,7 @@ class Composer(Fixture):
         self.assertTrue(any(reason in n and "composer not run" in n for n in manifest["notes"]), manifest["notes"])
         outdated = {o["name"]: o for o in manifest["outdated"]}
         self.assertEqual((outdated["monolog/monolog"]["latest"], outdated["monolog/monolog"]["wanted"],
-                          outdated["monolog/monolog"]["sources"]), ("3.14.0", None, ["repo.packagist.org"]))
+                          outdated["monolog/monolog"]["sources"]), ("3.14.0", "2.11.1", ["repo.packagist.org"]))
         self.assertIn("GHSA-qq5c-677p-737q", {a["advisory"] for a in manifest["advisories"]})
         return manifest
 
@@ -1265,8 +1265,9 @@ class Python(Fixture):
         os.makedirs(os.path.join(self.tmp, "pip"))
         self.write(os.path.join(self.tmp, "pip", "pip.ini"), "[global]\nindex-url = https://pypi.acme.example/simple\n")
         report = self.audit("--network", "allow")
-        # every installed package is private now: pip list would ask about them, pip-audit has nothing to check
-        self.assertEqual((report["network"]["requests"], report["network"]["commands"]), ([], []))
+        # every installed package is private now: pip list would ask about them, pip-audit has nothing to check;
+        # only the declared runtime's end of life is asked for, which names no package
+        self.assertEqual((report["network"]["requests"], report["network"]["commands"]), (PYTHON_EOL, []))
         for manifest in report["manifests"]:
             names = {d["name"] for d in manifest["dependencies"]}
             self.assertLessEqual(names, {p["name"] for p in manifest["not_sent"]}, manifest["path"])
@@ -1286,7 +1287,7 @@ class Python(Fixture):
     def test_an_unreadable_uv_toml_keeps_every_package_home(self):
         self.write("uv.toml", "index-url = [unclosed\n")
         report = self.audit("--network", "allow")
-        self.assertEqual(report["network"]["requests"], [])
+        self.assertEqual(report["network"]["requests"], PYTHON_EOL)
         legacy = self.manifests(report)["legacy/pyproject.toml"]
         self.assertEqual({p["name"]: p["reason"] for p in legacy["not_sent"]}["urllib3"],
                          "private index (an unreadable uv.toml)")
@@ -1305,6 +1306,9 @@ class Python(Fixture):
         report = self.audit("--network", "offline")
         self.assertEqual((report["network"]["requests"], report["network"]["commands"]), ([], []))
         self.assertIn("requests", {d["name"] for d in self.manifests(report)["pyproject.toml"]["dependencies"]})
+
+
+PYTHON_EOL = ["GET https://endoflife.date/api/v1/products/python/"]  # requires-python's end of life
 
 
 class PythonUpgradeCommand(unittest.TestCase):

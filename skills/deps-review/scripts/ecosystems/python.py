@@ -28,6 +28,7 @@ MANIFESTS = ("pyproject.toml", "requirements.txt", "requirements-dev.txt", "dev-
 COMMANDS = ("pip list --outdated --format=json", "pip-audit -f json (when installed)")
 HOSTS = ("pypi.org",)
 PURL = "pypi"  # package URL type: frameworks are matched against endoflife.date's pkg:pypi/ identifiers
+CONSTRAINTS = "pep440"  # how versions.py reads the constraints this ecosystem declares
 
 
 def purl(name):
@@ -507,6 +508,45 @@ def repository(info):
     return None
 
 
+def runtimes(manifest, root):
+    """The Python version the project declares: pyproject.toml requires-python, else Poetry's python
+    dependency."""
+    path = os.path.join(os.path.dirname(manifest), "pyproject.toml")
+    try:
+        data = minitoml.load(path) if os.path.isfile(path) else {}
+    except (ValueError, OSError):
+        return []
+    where = rel(path, root)
+    for value, key in (((data.get("project") or {}).get("requires-python"), "requires-python"),
+                       ((((data.get("tool") or {}).get("poetry") or {}).get("dependencies") or {}).get("python"),
+                        "tool.poetry.dependencies.python")):
+        if isinstance(value, str) and re.search(r"\d", value):
+            return [{"product": "python", "version": value.strip(), "declared_in": "%s %s" % (where, key)}]
+    return []
+
+
+def published(data):
+    """Every version PyPI lists for a project, leaving out releases whose every file was yanked."""
+    found = (data or {}).get("releases")
+    if not isinstance(found, dict):
+        return None
+    return [v for v, files in found.items() if isinstance(v, str)
+            and not (isinstance(files, list) and files and all(isinstance(f, dict) and f.get("yanked") for f in files))]
+
+
+def requires(info):
+    """{name: specifier} of what a release requires (PyPI's requires_dist), leaving out what only an
+    extra asks for."""
+    found = {}
+    for line in (info or {}).get("requires_dist") or []:
+        if not isinstance(line, str) or re.search(r"\bextra\s*==", line):
+            continue
+        parsed = requirement(line)
+        if parsed and not parsed[2]:
+            found[parsed[0]] = parsed[1]
+    return found
+
+
 def rel(path, start):
     return os.path.relpath(path, start).replace(os.sep, "/")
 
@@ -626,13 +666,20 @@ def audit(manifest, transport):
             for name in sorted(declared):
                 if not public(name) or not (name in outdated or from_registry):
                     continue
-                info = (transport.get_json("%s/%s/json" % (PYPI, name)) or {}).get("info") or {}
+                data = transport.get_json("%s/%s/json" % (PYPI, name)) or {}
+                info = data.get("info") or {}
                 current = version_of(name)
                 if name not in outdated and current and info.get("version") and versions.older(current, info["version"]):
                     outdated[name] = {"name": name, "installed": current, "wanted": None, "latest": info["version"],
                                       "sources": ["pypi.org"]}
                 if name in outdated:
-                    outdated[name]["repository"] = repository(info)
+                    item = outdated[name]
+                    item["repository"] = repository(info)
+                    if versions.key(info.get("version", "")) == versions.key(item["latest"]):
+                        item["requires"] = requires(info)
+                    if not item.get("wanted"):  # pip names none: the newest version the declared specifier allows
+                        spec = pins.get(name) and "==" + pins[name] or declared[name][0]
+                        item["wanted"] = versions.resolve_wanted(spec, CONSTRAINTS, item["latest"], lambda: published(data))
                     if "pypi.org" not in outdated[name]["sources"]:
                         outdated[name]["sources"].append("pypi.org")
         except OSError as e:

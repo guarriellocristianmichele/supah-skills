@@ -1,0 +1,37 @@
+{
+  "cases": [
+    {
+      "category": "naming-drift",
+      "dir": "naming-drift-glossary",
+      "claim": "The glossary's Customer appears as client in billing and buyer in shipping.",
+      "reference": {"file": "GLOSSARY.md", "line": 3, "text": "**Customer**:"},
+      "instances": [
+        {"file": "shop/orders.py", "line": 7, "text": "customer_id: int", "name": "customer"},
+        {"file": "shop/billing.py", "line": 1, "text": "client_id", "name": "client"},
+        {"file": "shop/shipping.py", "line": 2, "text": "buyer = address_book[order.customer_id]", "name": "buyer"}
+      ]
+    },
+    {
+      "category": "naming-drift",
+      "dir": "naming-drift-dominant",
+      "claim": "Without a glossary, invoice (3 modules) is the dominant name; export calls the same record a bill.",
+      "instances": [
+        {"file": "accounts/invoices.py", "line": 13, "text": "def create_invoice(", "name": "invoice"},
+        {"file": "accounts/reminders.py", "line": 1, "text": "def overdue_invoices(invoices", "name": "invoice"},
+        {"file": "accounts/totals.py", "line": 1, "text": "def outstanding_cents(invoices)", "name": "invoice"},
+        {"file": "accounts/export.py", "line": 4, "text": "def write_bills(bills, path)", "name": "bill"}
+      ]
+    },
+    {
+      "category": "inconsistent-errors",
+      "dir": "inconsistent-errors",
+      "claim": "A missing record is raised in users, logged and swallowed in orders, returned as null in products; the ADR says raise NotFound.",
+      "reference": {"file": "docs/adr/0001-a-missing-record-raises-not-found.md", "line": 3, "text": "raises `store.errors.NotFound`"},
+      "instances": [
+        {"file": "store/users.py", "line": 10, "text": "raise NotFound(", "handling": "raised"},
+        {"file": "store/orders.py", "line": 11, "text": "log.warning(", "handling": "logged and swallowed"},
+        {"file": "store/products.py", "line": 6, "text": "return None", "handling": "returned as null"}
+      ]
+    }
+  ]
+}

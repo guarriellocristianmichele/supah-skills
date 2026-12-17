@@ -26,6 +26,10 @@ _Avoid_: cache, report, state file
 A small group of findings fixed and reverted together, and published as one issue: in a code plan, one category in one area; in a design plan, a token/component, surface or handoff batch, worked by `sweep B<n>` (a handoff batch by `craft <surface>`).
 _Avoid_: ticket (the tracker's word), PR, chunk
 
+**Report-only**:
+A category whose findings are falsified, reported and kept in the ledger, while `plan` puts them in no batch; a new category ships this way until a judged sample measures its precision at 70% or more.
+_Avoid_: advisory, warning-only
+
 **Map issue**:
 The one issue per plan that lists every published batch in order with its blockers, under the plan's coverage and finding counts; each batch's issue links to it.
 _Avoid_: epic, tracking issue

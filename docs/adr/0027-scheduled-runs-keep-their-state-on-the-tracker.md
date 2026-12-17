@@ -27,4 +27,14 @@ The tracker already holds most of that state: `publish` writes each batch's find
 - Finding IDs on the tracker continue from the highest one seen there. A local ledger with unpublished findings numbers apart from it, so a person working from the report plans in a clone without `.slop-audit/`.
 - A report body past GitHub's 65,536 characters keeps each finding's header and location, and its full block stays in the comment that first reported it.
 - A history rewrite that drops the last audited commit turns the next run into a first run, and its comment says so.
-- `deps-review audit` follows the same pattern with a report issue and a marker of its own.
+- `deps-review scheduled` follows the same pattern with a report issue of its own, with the differences below.
+
+## deps-review
+
+A maintainer also wants new advisories against the project's dependencies to surface within a week. `deps-review` gains the same `scheduled` mode, with three differences.
+
+- Advisories are published without any commit to the repository, so a run cannot stop on `git diff --quiet`. Every run audits again, and `deps.py report` compares the rows it finds with the report body's: an advisory by manifest, package, installed version and advisory id, an outdated package by manifest, package, installed version and update kind, plus the set of manifests the run could not query whole. Equal keys write nothing, so silence still means nothing changed; dates and text are never compared. The marker is `<!-- deps-review report -->`.
+- The state needs no ledger rebuild. The audit re-queries everything, so the tracker only says what is already taken care of: a row stays out of the report while an open batch issue of the user's upgrades that package from that version (for an advisory, naming its id), or while that issue is closed as not planned or labelled `wontfix`. DEP IDs differ between clones, so the comparison never uses them. The map issue is named in the body. Only issues the signed-in user opened count, with an exact marker line, as for `publish` (ADR 0023).
+- The first-run network question (ADR 0023) cannot be asked. The choice comes from the schedule's prompt (`/deps-review scheduled allow`), so the person who sets up the schedule answers it; else from a stored choice on a local machine; else it is `offline`, the most private, and the report asks for a choice. A committed choice stays refused: it would answer the question for anyone who can push. A manifest audited offline, failed, or cut off from a host keeps its rows from the last body, so an outage never reports advisories gone. The cloud's default network does not reach `api.osv.dev` or `endoflife.date`; the setup adds them to the environment's allowed domains.
+
+The script makes the tracker calls itself, through `gh api` REST requests, so the comparison is code and `tests/test_deps_report.py` covers it with a fake `gh`. Acceptance is still one real scheduled run that opens or updates a single report issue, and a second run with no dependency change that adds nothing.

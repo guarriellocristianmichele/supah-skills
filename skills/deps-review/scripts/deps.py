@@ -7,6 +7,7 @@
   deps.py upgrade --baseline --test CMD [--install CMD] [--json]
   deps.py upgrade B<n> [--worker] [--json] | B<n> B<m> ... | all | #<map> | --record B<n>=done|failed ...
   deps.py prs [--network allow] [--json]
+  deps.py report [--route github|local] [--repo OWNER/NAME] [--json]
 
 audit finds every manifest under path (default: the repository root), runs the package manager's own
 outdated and audit commands, fills the gaps from OSV and the public registry, reads each upgrade's
@@ -36,8 +37,10 @@ plan orders the ledger's open findings into batches (batches.py) and publish tur
 (tracker.py); both read and write only the ledger, and publish reaches the tracker only with --approve.
 upgrade (upgrade.py) is the one mode that changes the project: it applies a batch with the package manager
 and keeps it only when the project's tests are no worse after it than before.
+report, the last step of a scheduled run, keeps one report issue from the audit just closed (scheduled.py).
 
-Exit codes: 0 done (findings or not), 2 bad arguments, 3 a call with no recording (DEPS_REVIEW_REPLAY),
+Exit codes: 0 done (findings or not), 1 a tracker call failed (report), 2 bad arguments or an unfinished
+audit (report), 3 a call with no recording (DEPS_REVIEW_REPLAY),
 4 network choice needed, 5 a request refused because it carried a private name, 6 a ledger that git
 tracks or that is a link, refused before anything runs, 7 an upgrade made the tests worse (its files
 restored), 8 an upgrade refused before any command ran (a dirty tree, a blocker not done, no baseline, a
@@ -57,6 +60,7 @@ import batches
 import ecosystems
 import impact
 import osv
+import scheduled
 import tracker
 import upgrade
 from ledger import FOLDER, Ledger, git, render_findings
@@ -421,8 +425,9 @@ def skipped_lines(skipped):
             % (s["folder"], s["manifests"], "" if s["manifests"] == 1 else "s") for s in skipped]
 
 
-def open_ledger(mode):
-    """The ledger at the repository root, or None after saying why it cannot be used."""
+def open_ledger(mode, need="findings.json"):
+    """The ledger at the repository root, or None after saying why it cannot be used; False when the file
+    need is missing (an audit with no manifest writes run.json but no findings.json)."""
     start = os.path.realpath(os.path.abspath("."))
     root = os.path.realpath(git(start, "rev-parse", "--show-toplevel") or start)
     ledger = Ledger(root)
@@ -432,8 +437,9 @@ def open_ledger(mode):
               "or delete the link) and run again." % (problem, FOLDER), file=sys.stderr)
         print("Next: remove %s/ from the repository, then `/deps-review %s`" % (FOLDER, mode))
         return None
-    if not os.path.isfile(ledger.path("findings.json")):
-        print("deps.py: no findings in %s/ yet, so nothing to %s.\nNext: `/deps-review audit`" % (FOLDER, mode))
+    if not os.path.isfile(ledger.path(need)):
+        print("deps.py: no %s in %s/ yet, so nothing to %s.\nNext: `/deps-review audit`" % (
+            "findings" if need == "findings.json" else "audit run", FOLDER, mode))
         return False
     ledger.create()
     return ledger
@@ -512,6 +518,11 @@ def main(argv=None):
     p = sub.add_parser("prs", help="judge the open Dependabot and Renovate pull requests; merges and comments on none")
     p.add_argument("--network", choices=CHOICES, help="record the network choice and use it (prs needs allow)")
     p.add_argument("--json", action="store_true", help="print the verdicts as JSON")
+    p = sub.add_parser("report", help="keep the report issue of a scheduled run from the audit just closed")
+    p.add_argument("--route", choices=tracker.ROUTES, help="where the report goes (default: github when origin is "
+                   "on GitHub and `gh api user` answers, else %s)" % scheduled.LOCAL)
+    p.add_argument("--repo", metavar="OWNER/NAME", help="the GitHub repository, when origin does not name it")
+    p.add_argument("--json", action="store_true", help="print the result as JSON")
     args = parser.parse_args(argv)
     try:
         if args.mode == "upgrade":
@@ -526,6 +537,9 @@ def main(argv=None):
         if args.mode == "prs":
             import prs  # imports this module back for discover, ask and impact_lines
             return prs.review(args)
+        if args.mode == "report":
+            ledger = open_ledger("report", need="run.json")
+            return (6 if ledger is None else 0) if not ledger else scheduled.report(ledger, args, status)
         return audit(args)
     except ReplayMiss as e:
         print("deps.py: %s" % e, file=sys.stderr)

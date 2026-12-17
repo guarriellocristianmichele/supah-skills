@@ -1,7 +1,7 @@
 ---
 name: deps-review
-description: Review a project's dependencies with sources and apply the upgrades with tests. Mode audit lists every outdated package (installed, wanted, latest) with what its upgrade brings and breaks in this code (file and line), every known advisory with its link and first fixed version, and end-of-life dates, for npm, pnpm, yarn, Composer and Python (pip, uv, Poetry); private packages never leave the machine. Mode plan orders the upgrades into batches each testable alone (security first), and publish turns them into issues plus a map issue after you approve the drafts, or into local files without GitHub. Mode prs judges the open Dependabot and Renovate pull requests with the same evidence (merge, update-code, check or wait). Mode upgrade applies one batch with the project's tests run before and after and stops when they get worse, or works several batches through orchestrate.
-argument-hint: "audit [path] | plan | publish [B<n>…] | prs | upgrade B<n>… | all"
+description: Review a project's dependencies with sources and apply the upgrades with tests. Mode audit lists every outdated package (installed, wanted, latest) with what its upgrade brings and breaks in this code (file and line), every known advisory with its link and first fixed version, and end-of-life dates, for npm, pnpm, yarn, Composer and Python (pip, uv, Poetry); private packages never leave the machine. Mode plan orders the upgrades into batches each testable alone (security first), and publish turns them into issues plus a map issue after you approve the drafts, or into local files without GitHub. Mode prs judges the open Dependabot and Renovate pull requests with the same evidence (merge, update-code, check or wait). Mode upgrade applies one batch with the project's tests run before and after and stops when they get worse, or works several batches through orchestrate. Mode scheduled runs the audit on a weekly timer and keeps one report issue with the advisories and outdated packages that are new or gone.
+argument-hint: "audit [path] | plan | publish [B<n>…] | prs | upgrade B<n>… | all | scheduled [allow|package-manager|offline]"
 arguments: [mode, target]
 disable-model-invocation: true
 allowed-tools: Read Grep Glob Bash(python *deps.py*) Bash(git rev-parse *) Bash(git status *) Bash(git diff *)
@@ -42,8 +42,9 @@ Read the mode's file in `${CLAUDE_SKILL_DIR}/` and follow it to its completion c
 | `publish [B<n>…]` | `PUBLISH.md` | issue tracker or `.deps-review/issues/`, ledger |
 | `upgrade B<n>… \| all \| #<map>` | `UPGRADE.md` | the batch's manifest and lockfile, installed packages, ledger |
 | `prs` | `PRS.md` | `prs.md`, `STATUS.md` |
+| `scheduled [choice]` | `SCHEDULED.md` | the report issue, ledger |
 
-Tracker writes happen in `publish --approve` only, after the user approved the drafts. Project files change in `upgrade` only, one batch at a time, on a clean tree.
+Tracker writes happen in `publish --approve`, after the user approved the drafts, and in the report issue `scheduled` keeps. Project files change in `upgrade` only, one batch at a time, on a clean tree.
 
 Any other mode: show the argument-hint and `.deps-review/STATUS.md`, then stop.
 
@@ -58,6 +59,8 @@ The first run asks before anything leaves the machine. The choice is kept in `.d
 - `allow` (recommended): the package manager's commands, plus OSV, the public registry, GitHub releases (`gh api`) and endoflife.date, for public packages only.
 - `package-manager`: only the package manager's commands, which reach the registries the project already configures.
 - `offline`: no command and no request; dependencies as declared and locked.
+
+A scheduled run has nobody to ask: SCHEDULED.md step 1 takes the choice its prompt names, else the stored one, else `offline`.
 
 **Private** packages never reach a request: the project's own scopes, scopes and registries that `.npmrc`, `.yarnrc` or `.yarnrc.yml` (in the project or the user's home), the npmrc files and registry variables of the environment (`npm_config_userconfig`, `npm_config_globalconfig`, `npm_config_registry`, `npm_config_@<scope>:registry`, `YARN_NPM_REGISTRY_SERVER`, `YARN_REGISTRY`, `YARN_NPM_SCOPES`) point elsewhere (one of those files that cannot be read keeps every package home), packages a lockfile resolves from any other registry or tarball URL, and path, workspace, VCS, URL and alias dependencies. For Python: the project's own name, path, editable, VCS and URL requirements, packages pinned to or locked from a non-PyPI index (`uv.lock`, `poetry.lock`, uv and Poetry sources), every package when a requirements file, `pyproject.toml`, `uv.toml`, `pip.conf`/`pip.ini` or a `PIP_`/`UV_` variable sets a non-PyPI default index or a config file cannot be read, and every package no lockfile locks from PyPI when an extra index is set. For Composer: packages of the project's own vendor that the lock did not take from Packagist, every lock entry without Packagist's notification URL (private repositories, VCS, path and artifact packages), and any unlocked package when `repositories` (composer.json or the home's config.json), a disabled Packagist or an `auth.json` host (project, home, `COMPOSER_AUTH`) names somewhere else; one of those files that cannot be read counts as somewhere else. A batch's upgrade command exists only for a package and version in the ecosystem's grammar, shell-quoted, and is checked again as plain shell words whenever `plan.json` is read back or printed; the Next line prints no value from a stored report, so neither file can carry a command. The report lists each one under `not sent` with its reason. A private package gets no changelog read, and a GitHub path carrying a private name is never requested.
 
@@ -74,7 +77,7 @@ In `audit` and `prs`, the package manager never runs the project's own code. `up
 - `network.json`: the network choice and its date.
 - `plan.json`: the batches `B1` upward, the truth that `plan.md` shows, each with its upgrades, findings, commands, `depends_on`, status (`planned`, `done`, `failed` when its upgrade made the tests worse) and issue once published; the map issue. The format is in `scripts/batches.py`.
 - `checks.json`: the test baseline `upgrade` records before the first batch: the test and install commands, the commit, the exit code and the failing tests by name.
-- `drafts/`: the issues `publish` drafted and the user has yet to approve; `issues/`: on the local route, one `B<n>.md` per published batch and `map.md`.
+- `drafts/`: the issues `publish` drafted and the user has yet to approve; `issues/`: on the local route, one `B<n>.md` per published batch, `map.md`, and the `scheduled` run's `report.md`.
 - `prs.md`: the last `prs` run, one block per open bot pull request with its verdict, reasons and evidence.
 
 Finding status: `open` → `planned` (in a batch) → `fixed` (set by an upgrade that lands its batch, by the next audit that no longer sees it, or by a batch's issue closed as completed); `rejected:<reason>` from any state, `rejected:wontfix (<issue>)` for an issue closed as not planned; `fixed` → `open` when it comes back.

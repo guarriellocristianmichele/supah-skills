@@ -13,9 +13,9 @@
       Record an audit's judgments of scanner hits, one TSV line each: label (tell: it became a
       finding; fp: the falsification disproved it), file, line, rule. A line already recorded
       is not recorded twice. Prints each rule's progress toward the 30 verdicts that move a tier.
-  codescan.py learn | audit [--fraction F] | label FILE | export [--out FILE]
+  codescan.py learn | audit [--fraction F] [--rule RULE] | label FILE | export [--out FILE]
       Rebuild the learned model and print each rule's precision; sample the model's fp verdicts
-      for a human to confirm; record that confirmed file; write per-rule counts (no code) to
+      (one rule's with --rule) for a human to confirm; record that confirmed file; write per-rule counts (no code) to
       attach to an issue. The model lives in SUPAH_CODE_HOME (default: the user config folder,
       supah-skills/code); --no-learn ignores it in a scan (ADR 0018).
 

@@ -21,7 +21,9 @@
       hit gone from FINAL -> tell) and rebuild the learned model. A hit gone from FINAL is a tell
       whatever the keep file says, and a keep entry is recorded once, however many sweeps read it.
   scan.py learn              rebuild the model and print each rule's measured precision
-  scan.py audit [--fraction F]   sample the model's fp verdicts as TSV for a human to confirm
+  scan.py audit [--fraction F] [--rule RULE]
+                             sample the model's fp verdicts (one rule's with --rule) as TSV
+                             for a human to confirm
   scan.py label FILE         record the confirmed audit file as human verdicts
   scan.py export [--out FILE]  write per-rule counts and tiers (no text) to attach to an issue
 

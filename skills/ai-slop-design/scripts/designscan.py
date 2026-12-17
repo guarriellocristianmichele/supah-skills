@@ -39,15 +39,16 @@
       --write rewrites FINDINGS in place: each status, the line of a single-file Where:, and
       Scanned: set to the fresh commit (<sha>-dirty for a finding in an uncommitted file; a
       duplication group over several files names the uncommitted ones: <sha>-dirty (a.tsx)).
-  designscan.py verdict ORIG FILE [ORIG FILE...] [--keep FILE]
+  designscan.py verdict ORIG FILE [ORIG FILE...] [--keep FILE] [--source model|human]
       Record a verdict for every hit in ORIG: fixed in FILE = reflex, kept = chosen
       (or reflex for reason `handoff`), kept with reason `fp` = fp. Appends to the verdict log.
-  designscan.py verdict --judged FINDINGS [--keep FILE]
+  designscan.py verdict --judged FINDINGS [--keep FILE] [--source model|human]
       Record an audit's judgments once: each scanner finding not rejected = reflex, each keep
       line = fp, reflex (handoff) or chosen. Prints each rule's progress toward 30 verdicts.
+      --source human records verdicts the user gave, which outrank the model's (default model).
   designscan.py learn | audit [--fraction F] [--rule RULE] | label FILE | export [--out FILE]
       Rebuild the learned model and print each rule's precision; sample the model's fp verdicts
-      for a human to confirm; record that confirmed file; write per-rule counts (no matches) to
+      (one rule's with --rule) for a human to confirm; record that confirmed file; write per-rule counts (no matches) to
       attach to an issue. The model lives in SUPAH_DESIGN_HOME (default: the user config folder,
       supah-skills/design); --no-learn ignores it in a file scan (ADR 0018).
 

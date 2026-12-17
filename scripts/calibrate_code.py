@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
 """Calibrate the code scanner (skills/ai-slop-audit/scripts/codescan.py) on human and AI code. Stdlib only.
 
-  python scripts/calibrate_code.py fetch                  CodeMirage human and 2025-model files into .calibration/code/
+  python scripts/calibrate_code.py fetch [--ai-per-model N] [--langs py,js,php]
+                                                          CodeMirage human and 2025-model files into .calibration/code/;
+                                                          --langs fetches only those languages again
   python scripts/calibrate_code.py frontier [--per-lang N] [--models opus,sonnet,haiku] [--jobs J]
                                                           regenerate human seed files with today's Claude models
   python scripts/calibrate_code.py run                    scan every document
+  python scripts/calibrate_code.py sample RULE --lang L [--n 8] [--seed 0] [--context 4]
+                                                          hits of one rule with the code around them, to judge
   python scripts/calibrate_code.py report                 tiers -> codescan-calibration.json + results note
 
 Method: the prose calibration's (ADR 0007, docs/research/2026-11-false-positive-control.md), with a file as

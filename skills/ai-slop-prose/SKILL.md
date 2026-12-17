@@ -59,3 +59,12 @@ When another writing skill builds the article block by block and preserves the u
 When the user asks for a review only, run steps 3 and 5 without editing and report each hit with its verdict and reason; the file stays as it was, and the review ends at the report.
 
 **Completion.** The rescan exits 0, compare reports nothing missing, the verdicts are recorded, and the report has all eleven category lines. A clean report is a claim about the text, never about who wrote it.
+
+## The scanner
+
+The Sweep steps give each command in use; `scan.py --help` gives every command in full.
+
+- `scan.py [--lang auto|en|it] [--keep FILE] [--no-repo-keep] [--json] [--no-gates] [--no-learn] [--purpose TEXT] FILE...`: exit 0 nothing open; exit 1 an open S or M hit or a flagged metric; exit 2 a FILE that cannot be read (2 wins over 1). `--lang` sets the rule language when `auto` guesses wrong; `--no-repo-keep` reads only `--keep` (the release check sweeps READMEs this way); `--no-gates` also reports the `auto:*` hits; `--no-learn` scans at the shipped tiers.
+- `scan.py fix [--lang auto|en|it] FILE...`; `scan.py compare ORIGINAL REWRITE` (exit 0 nothing missing, exit 1 something is); `scan.py rules` prints every rule with its tier and language, the metric thresholds and the lexicon sizes.
+- `scan.py verdict ORIGINAL FINAL [--keep FILE] [--lang auto|en|it] [--source model|human]`: `model` (the default) for your own verdicts, `human` for verdicts the user gave, which outrank them.
+- The rest is the user's, named by the progress lines `verdict` prints (ADR 0018): `scan.py learn` rebuilds the learned model and prints each rule's precision; `scan.py audit [--fraction F] [--rule RULE]` samples the model's `fp` verdicts (default a tenth) for the user to confirm; `scan.py label FILE` records that confirmed sample; `scan.py export [--out FILE]` writes per-rule counts, no text, to attach to an issue.

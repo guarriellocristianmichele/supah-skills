@@ -34,6 +34,7 @@ REMOTE = re.compile(r"^(https?|ssh|git|svn|git\+ssh)://|^[\w.-]+@[\w.-]+:", re.I
 PLATFORM = re.compile(r"^(php(-64bit|-ipv6|-zts|-debug)?|hhvm|composer(-plugin-api|-runtime-api)?|ext-.+|lib-.+)$", re.I)
 NAME_RE = re.compile(r"[a-z0-9]([_.-]?[a-z0-9]+)*/[a-z0-9](([_.]|-{1,2})?[a-z0-9]+)*")  # Packagist's grammar
 VERSION_RE = re.compile(r"\d+(\.\d+){0,3}(-?(alpha|beta|RC|patch|pl|p)\.?\d*)?", re.I)
+PIN = re.compile(r'\s*"([^"]+)"\s*:\s*"([^"]*)"\s*,?\s*')  # "vendor/name": "constraint" in composer.json
 VCS = ("git", "hg", "svn", "fossil", "perforce")
 AUTH_KEYS = ("http-basic", "bearer", "gitlab-token", "gitlab-oauth", "github-oauth", "bitbucket-oauth",
              "forgejo-token", "custom-headers", "client-certificate")
@@ -57,6 +58,12 @@ def upgrade_argv(manager, name, version):
     if not (isinstance(name, str) and NAME_RE.fullmatch(name) and isinstance(version, str) and VERSION_RE.fullmatch(version)):
         return None
     return ["composer", "require", "%s:^%s" % (name, version), "--with-all-dependencies"]
+
+
+def dependency_line(line):
+    """(name, start, end) of a composer.json line declaring one package, line[start:end] its constraint, or None."""
+    match = PIN.fullmatch(line)
+    return (match.group(1), match.start(2), match.end(2)) if match else None
 
 
 # -- reading the project ----------------------------------------------------------------------------------

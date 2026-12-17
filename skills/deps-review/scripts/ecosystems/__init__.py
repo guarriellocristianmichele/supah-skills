@@ -25,6 +25,8 @@ A module defines:
   upgrade_argv(manager, name, version) -> [str] or None, the command that moves one package to version,
               None when name or version falls outside the ecosystem's grammar (its NAME_RE, VERSION_RE):
               upgrade.py runs it, upgrade_command() below shows it
+  dependency_line(line) -> (name, start, end) or None, a manifest line declaring one dependency,
+              line[start:end] its version requirement (prs.py reads a bot's manifest diff with it)
 Optional, for end-of-life dates (impact.py):
   PURL        the package URL type ("npm", "composer", "pypi"): a dependency whose pkg:<PURL>/<name> is
               an endoflife.date identifier is reported as a framework, with its release cycle's dates

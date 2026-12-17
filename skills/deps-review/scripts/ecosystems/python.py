@@ -45,6 +45,10 @@ REPO_KEYS = ("source", "source code", "repository", "code", "github", "gitlab", 
 NAME_RE = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?")  # PEP 508
 VERSION_RE = re.compile(r"(?:\d+!)?\d+(?:\.\d+)*(?:(?:a|b|rc)\d+)?(?:\.post\d+)?(?:\.dev\d+)?"
                         r"(?:\+[a-z0-9]+(?:\.[a-z0-9]+)*)?")  # PEP 440, normalized
+# a dependency line: Poetry's `name = "spec"` or `name = { version = "spec", ... }`, else a PEP 508 string
+# (requirements files, PEP 621 lists) with optional extras, marker and comment
+POETRY_PIN = re.compile(r'\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*=\s*(?:\{[^}"]*?\bversion\s*=\s*)?"([^"]*)"[^#]*?(?:#.*)?')
+PEP508_PIN = re.compile(r'\s*("?)([A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]"]*\])?\s*([^";#\s][^";#]*?)\s*(?:;[^"#]*)?\1\s*,?\s*(?:#.*)?')
 
 
 def upgrade_argv(manager, name, version):
@@ -57,6 +61,16 @@ def upgrade_argv(manager, name, version):
     if manager == "poetry":
         return ["poetry", "add", "%s>=%s" % (name, version)]
     return ["pip", "install", "%s==%s" % (name, version)]
+
+
+def dependency_line(line):
+    """(name, start, end) of a pyproject.toml or requirements line declaring one dependency, line[start:end]
+    its version specifier, or None."""
+    match = POETRY_PIN.fullmatch(line)
+    if match:
+        return match.group(1), match.start(2), match.end(2)
+    match = PEP508_PIN.fullmatch(line)
+    return (match.group(2), match.start(3), match.end(3)) if match else None
 
 
 def checkable(pairs):

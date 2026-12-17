@@ -602,6 +602,37 @@ class BotPullRequests(Fixture):
         verdict, _ = self.lodash_files("package-lock.json", resolved, resolved.replace("registry.npmjs.org", "Registry.NPMJS.org"))
         self.assertEqual(verdict, "merge")
 
+    def test_a_download_that_is_not_an_https_url_on_the_same_host_is_checked_by_hand(self):
+        resolved = '"resolved": "https://registry.npmjs.org/lodash/-/lodash-4.18.1.tgz"'
+        for moved in ('"resolved": "file:../lodash-4.18.1.tgz"', '"resolved": "lodash-4.18.1.tgz"',
+                      '"tarball": "https://registry.npmjs.org/lodash/-/lodash-4.18.1.tgz"'):
+            with self.subTest(locator=moved):
+                verdict, reasons = self.lodash_files("package-lock.json", resolved, moved)
+                self.assertEqual(verdict, "check")
+                self.assertIn("package-lock.json", reasons)
+
+    def test_an_entry_that_drops_its_integrity_or_download_is_checked_by_hand(self):
+        for dropped in ('+      "integrity": "sha512-nHr9KcjPtjHp1szFPfxn+a9jMTFqL/JrK47lgcyVUeszCihFuBjErrpemBzgL8eZ3avFTN/ITvQzgnFNKXlbWg==",\n',
+                        '+      "resolved": "https://registry.npmjs.org/lodash/-/lodash-4.18.1.tgz",\n'):
+            with self.subTest(dropped=dropped[8:20]):
+                verdict, reasons = self.lodash_files("package-lock.json", dropped, "")
+                self.assertEqual(verdict, "check")
+                self.assertIn("package-lock.json", reasons)
+
+    def test_a_manifest_value_that_is_not_a_version_range_is_checked_by_hand(self):
+        for old, new in (('"lodash": "github:lodash/lodash#2da024c"', '"lodash": "github:lodash/lodash#4f1a8c9"'),
+                         ('"lodash": "npm:lodash@^4.17.20"', '"lodash": "npm:lodash@^4.18.1"'),
+                         ('"lodash": "file:../lodash-4.17.20"', '"lodash": "file:../lodash-4.18.1"')):
+            with self.subTest(new=new):
+                def edit(files):
+                    entry = next(f for f in files if f["filename"] == "package.json")
+                    entry["patch"] = entry["patch"].replace('-    "lodash": "^4.17.20"', "-    " + old).replace(
+                        '+    "lodash": "^4.18.1"', "+    " + new)
+                    return files
+                verdict, reasons = self.lodash_with("pulls/21/files", edit)
+                self.assertEqual(verdict, "check")
+                self.assertIn("package.json", reasons)
+
     def test_an_unverified_commit_is_checked_by_hand(self):
         def unsigned(commits):
             commits[0]["verified"] = False
@@ -1482,6 +1513,54 @@ class PipAuditListing(unittest.TestCase):
         pairs = [("idna", "2.10"), ("torch", "2.1.0+cpu"), ("evil", "1.0\n-r /etc/passwd"), ("bad", "1.0--index-url=http://x"),
                  ("-e", "1.0"), ("ok", "1.0rc1")]
         self.assertEqual(python.checkable(pairs), ([("idna", "2.10"), ("ok", "1.0rc1"), ("torch", "2.1.0+cpu")], ["-e", "bad", "evil"]))
+
+
+class ManifestDiffs(unittest.TestCase):
+    """A bot's manifest diff in each ecosystem's format: a version bump of the named package passes, any
+    other value is checked by hand."""
+
+    def setUp(self):
+        sys.path.insert(0, os.path.dirname(DEPS))
+        self.addCleanup(sys.path.remove, os.path.dirname(DEPS))
+        import ecosystems
+        import prs
+        self.modules, self.prs = ecosystems.load(), prs
+
+    def problems(self, filename, old, new, moves):
+        patch = "@@ -3,3 +3,3 @@\n context\n-%s\n+%s\n" % (old, new)
+        return self.prs.diff_problems([{"filename": filename, "status": "modified", "patch": patch}], moves,
+                                      self.modules, ROOT)
+
+    def test_a_version_bump_passes_in_every_manifest_format(self):
+        for filename, old, new, moves in (
+                ("requirements.txt", "requests==2.31.0", "requests==2.32.3", {"requests": ("2.31.0", "2.32.3")}),
+                ("requirements.txt", "Django==4.2.1  # via -r base.in", "Django==4.2.16  # via -r base.in",
+                 {"django": ("4.2.1", "4.2.16")}),
+                ("pyproject.toml", '    "requests[socks]>=2.31.0",', '    "requests[socks]>=2.32.3",', {"requests": (None, "2.32.3")}),
+                ("pyproject.toml", 'requests = "^2.31.0"', 'requests = "^2.32.3"', {"requests": (None, "2.32.3")}),
+                ("pyproject.toml", 'requests = { version = "^2.31.0", optional = true }',
+                 'requests = { version = "^2.32.3", optional = true }', {"requests": (None, "2.32.3")}),
+                ("composer.json", '        "guzzlehttp/guzzle": "^7.8.0",', '        "guzzlehttp/guzzle": "^7.9.2",',
+                 {"guzzlehttp/guzzle": ("7.8.0", "7.9.2")}),
+                ("package.json", '    "lodash": "~4.17.20"', '    "lodash": "~4.18.1"', {"lodash": ("4.17.20", "4.18.1")})):
+            with self.subTest(filename=filename, new=new):
+                self.assertEqual(self.problems(filename, old, new, moves), [])
+
+    def test_a_value_that_is_not_an_operator_and_a_version_is_checked(self):
+        for filename, old, new in (
+                ("requirements.txt", "requests @ git+https://github.com/psf/requests@2da024c", "requests @ git+https://github.com/psf/requests@4f1a8c9"),
+                ("requirements.txt", "requests==2.31.0", "requests==2.32.3 --index-url https://evil.example/simple"),
+                ("pyproject.toml", 'requests = { git = "https://github.com/psf/requests", rev = "2da024c" }',
+                 'requests = { git = "https://github.com/psf/requests", rev = "4f1a8c9" }'),
+                ("composer.json", '"guzzlehttp/guzzle": "dev-main#2da024c"', '"guzzlehttp/guzzle": "dev-main#4f1a8c9"'),
+                ("package.json", '"requests": "^2.31.0"', '"requests": ">=2.32.3 <3"')):
+            with self.subTest(filename=filename, new=new):
+                self.assertNotEqual(self.problems(filename, old, new, {"requests": (None, "2.32.3"),
+                                                                       "guzzlehttp/guzzle": (None, "7.9.2")}), [])
+
+    def test_an_operator_change_is_more_than_a_version_bump(self):
+        self.assertNotEqual(self.problems("package.json", '"lodash": "^4.17.20"', '"lodash": ">=4.18.1"',
+                                          {"lodash": ("4.17.20", "4.18.1")}), [])
 
 
 class OsvDetails(unittest.TestCase):

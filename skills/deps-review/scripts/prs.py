@@ -63,6 +63,7 @@ QUOTED = ("Lines starting with > are quoted from pull requests and third-party r
 
 NAME = re.compile(r"@?[A-Za-z0-9][\w.-]{0,213}(?:/[A-Za-z0-9][\w.-]{0,213})?")
 VERSION = re.compile(r"\d{1,9}(?:\.\d{1,9}){0,3}(?:[-+][0-9A-Za-z.]{1,40})?")
+SPEC = re.compile(r"(\^|~=|~|==|>=|<=|>|<|=)?\s*v?(%s)" % VERSION.pattern)  # a manifest's range: operator + version
 EXACT = re.compile(r"\d{1,9}(?:\.\d{1,9}){2,3}(?:[-+][0-9A-Za-z.]{1,40})?")
 DEPENDABOT_TITLE = re.compile(r"(?:[\w()!-]{1,40}:\s*)?bump (\S{1,214}) from (\S{1,60}) to (\S{1,60})", re.I)
 DEPENDABOT_LINE = re.compile(r"Updates `([^`\s]{1,214})` from (\S{1,60}) to (\S{1,60})")
@@ -162,6 +163,9 @@ def shown(items, limit=MAX_SHOWN):
 LOCK_VERSION = re.compile(r'^\s*"?version"?\s*[:=]?\s*"v?([^"]+)"')
 LOCK_FREE = re.compile(r'^\s*"content-hash":')  # composer.lock's hash of composer.json, which changes with it
 URL_IN = re.compile(r"[a-z][a-z+.-]*://[^\s\"'#,]+", re.I)
+# a lockfile line that says where an entry downloads from or how it is checked; the first three name a place
+LOCATOR = re.compile(r'(?<![\w-])"?(resolved|tarball|url|integrity|resolution|checksum)"?\s*[:= ]', re.I)
+PLACE = re.compile(r'(?<![\w-])"?(?:resolved|tarball|url)"?\s*[:= ]\s*["\']?([^"\'\s,}]*)', re.I)
 JSON_KEY = re.compile(r'^\s*"([^"]+)"\s*:')
 ROOT = ""  # package-lock.json's entry for the project itself, which lists its dependencies' ranges
 
@@ -173,12 +177,6 @@ def normal(line):
     return re.sub(r"\d+(?:\.\d+)*(?:-[0-9A-Za-z][0-9A-Za-z.]*)?", "V", line)
 
 
-def named(names):
-    """A regex that finds any of names as a whole package name in a manifest or lockfile line."""
-    alternatives = "|".join(re.escape(n) for n in sorted(names, key=len, reverse=True))
-    return re.compile(r"(?<![\w@./-])(?:%s)(?=[\"'\s:=<>!~^@\[;,/]|$)" % alternatives, re.I)
-
-
 def lockfiles(modules):
     """{lockfile name: the line that opens one package's entry in it} over every ecosystem module."""
     return {name: header for m in modules for name, header in getattr(m, "LOCKFILES", {}).items()}
@@ -186,12 +184,13 @@ def lockfiles(modules):
 
 def diff_problems(files, moves, modules, root):
     """Why the pull request's own diff does not show a plain version bump of the packages it names, or [].
-    A manifest may change only lines naming those packages, and only in their versions; a lockfile only
-    those packages' entries, with each entry's version the target and every download URL in the shape it
-    had (same host, same path apart from versions and hashes)."""
+    A manifest may change only the lines declaring those packages (as their ecosystem's dependency_line()
+    reads them), and only the version in each, which must stay an operator and a version; a lockfile only
+    those packages' entries, with each entry's version the target, the same download and integrity lines
+    apart from versions and hashes, and every download an http(s) URL in the shape it had (same host, same
+    path apart from versions and hashes)."""
     problems = []
     targets = {n.lower(): t for n, (_, t) in moves.items()}
-    finder = named(moves) if moves else None
     headers = lockfiles(modules)
     for f in files:
         name = f["filename"]
@@ -204,20 +203,38 @@ def diff_problems(files, moves, modules, root):
         if base in headers:
             problems += lock_problems(name, headers[base], f["patch"], targets, local_lines(root, name))
             continue
-        removed, added, foreign = [], [], []
-        for raw in f["patch"][:impact.MAX_BODY * 10].splitlines():
-            sign, line = raw[:1], raw[1:impact.MAX_LINE]
-            if sign not in "+-" or raw.startswith(("+++", "---")) or not line.strip():
-                continue
-            if not (finder and finder.search(line)):
-                foreign.append(line)
-            (added if sign == "+" else removed).append(line)
-        if foreign:
-            problems.append("%s changes lines of packages the pull request does not name: %s" % (
-                impact.plain(name, 120), shown([l.strip() for l in foreign], 3)))
-        elif sorted(map(normal, removed)) != sorted(map(normal, added)):
-            problems.append("%s changes more than the versions of the named packages" % impact.plain(name, 120))
+        module = next(m for m in modules if base in m.MANIFESTS)
+        problems += manifest_problems(name, module, f["patch"], targets)
     return problems
+
+
+def manifest_problems(name, module, patch, targets):
+    """A manifest diff, failing closed: each changed line declares a named package, its value is an operator
+    and a version (no protocol, alias, URL, git or path), and only that version differs between the lines
+    removed and added."""
+    removed, added, foreign, loose = [], [], [], []
+    for raw in patch[:impact.MAX_BODY * 10].splitlines():
+        sign, line = raw[:1], raw[1:impact.MAX_LINE]
+        if sign not in "+-" or raw.startswith(("+++", "---")) or not line.strip():
+            continue
+        found = module.dependency_line(line)
+        if not found or found[0].lower() not in targets:
+            foreign.append(line.strip())
+            continue
+        _, start, end = found
+        spec = SPEC.fullmatch(line[start:end])
+        if not spec:
+            loose.append(line.strip())
+            continue
+        (added if sign == "+" else removed).append(line[:start] + (spec.group(1) or "") + "V" + line[end:])
+    label = impact.plain(name, 120)
+    if foreign:
+        return ["%s changes lines of packages the pull request does not name: %s" % (label, shown(foreign, 3))]
+    if loose:
+        return ["%s sets a value that is not a version range: %s" % (label, shown(loose, 3))]
+    if sorted(removed) != sorted(added):
+        return ["%s changes more than the versions of the named packages" % label]
+    return []
 
 
 def place(url):
@@ -256,11 +273,14 @@ def enclosing(lines, header, number):
 def lock_problems(name, header, patch, targets, local):
     """A lockfile diff, failing closed: every changed line must sit inside the entry of a package the pull
     request names (the enclosing entry decides, never a name found in the line), no other entry may be
-    added or removed, each named entry is locked at its target, and every download URL keeps the scheme,
-    host and path shape its entry had. A hunk that starts inside an entry is placed by the checkout's own
-    lockfile (local), whose lines must match the hunk's old side; any doubt leaves the lines unowned."""
+    added or removed, each named entry is locked at its target, its download and integrity lines are the
+    ones it had apart from versions and hashes (none dropped, none added), each download is an absolute
+    http(s) URL, and every URL keeps the scheme, host and path shape its entry had. A hunk that starts
+    inside an entry is placed by the checkout's own lockfile (local), whose lines must match the hunk's old
+    side; any doubt leaves the lines unowned."""
     foreign, wrong, entries, moved = [], [], [], []
     before, after = {}, []
+    locators = {}  # entry: ([removed lines], [added lines]), versions and hashes masked
     entry, old, stale = None, None, False
     for raw in patch[:impact.MAX_BODY * 10].splitlines():
         if raw.startswith("@@"):
@@ -287,6 +307,11 @@ def lock_problems(name, header, patch, targets, local):
         version = LOCK_VERSION.match(line)
         if sign == "+" and version and entry in targets and version.group(1) != targets[entry].lstrip("v"):
             wrong.append("%s %s" % (entry, version.group(1)))
+        if owned and entry in targets and LOCATOR.search(line):
+            # in any case: a host's case means nothing, and each URL's path is compared as written below
+            locators.setdefault(entry, ([], []))[sign == "+"].append(normal(line.strip()).lower())
+            if sign == "+":
+                moved += [p for p in PLACE.findall(line) if not re.match(r"https?://", p, re.I)]
         for url in URL_IN.findall(line):
             if sign == "-":
                 before.setdefault(entry, set()).add(place(url))
@@ -308,6 +333,9 @@ def lock_problems(name, header, patch, targets, local):
         problems.append("%s locks a version other than the target: %s" % (label, shown(wrong, 3)))
     if moved:
         problems.append("%s downloads from a new place or one it cannot read: %s" % (label, shown(moved, 3)))
+    changed = sorted(e for e, (old, new) in locators.items() if sorted(old) != sorted(new))
+    if changed:
+        problems.append("%s changes how %s is downloaded or checked: read it" % (label, shown(changed, 3)))
     return problems
 
 

@@ -30,6 +30,7 @@ VCS = ("git+", "git:", "git://", "github:", "gitlab:", "bitbucket:", "gist:")
 
 NAME_RE = re.compile(r"(@[a-z0-9-~][a-z0-9-._~]*/)?[a-z0-9][a-z0-9-._~]*")  # npm's grammar, no leading - or ~
 VERSION_RE = re.compile(r"\d+\.\d+\.\d+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?")  # semver
+PIN = re.compile(r'\s*"([^"]+)"\s*:\s*"([^"]*)"\s*,?\s*')  # "name": "range" in package.json
 
 
 def upgrade_argv(manager, name, version):
@@ -39,6 +40,12 @@ def upgrade_argv(manager, name, version):
             and VERSION_RE.fullmatch(version)):
         return None
     return {"pnpm": ["pnpm", "add"], "yarn": ["yarn", "add"]}.get(manager, ["npm", "install"]) + ["%s@%s" % (name, version)]
+
+
+def dependency_line(line):
+    """(name, start, end) of a package.json line declaring one dependency, line[start:end] its range, or None."""
+    match = PIN.fullmatch(line)
+    return (match.group(1), match.start(2), match.end(2)) if match else None
 
 
 def runtimes(manifest, root):

@@ -177,6 +177,10 @@ _Avoid_: mock, stub, cassette
 What one upgrade brings and costs, attached to its outdated finding: benefits quoted from the release notes or advisories with their link, the breaking changes the releases announce, and the evidence, each changed API found in the code with file and line.
 _Avoid_: changelog summary, risk score
 
+**Pull request verdict**:
+deps-review's judgement on one open Dependabot or Renovate pull request, from the upgrade impact at the pull request's version: `merge`, `update-code`, `check` or `wait`, with its reasons. A verdict advises; the developer merges.
+_Avoid_: approval, auto-merge
+
 ### Orchestration
 
 **Job**:

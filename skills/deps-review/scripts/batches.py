@@ -19,7 +19,8 @@ A batch depends on the earlier batches that move one of its packages in the same
 
 plan.json: {"next": <n>, "head", "date", "map": <issue ref or null>, "batches": [...], "left_out": [...]}.
 A batch: id B<n> (never reused), kind, update, title, manifest, ecosystem, manager, audited (sha), severity,
-upgrades [{package, from, to, update, findings}], findings, commands [{package, cwd, command}], depends_on, status
+upgrades [{package, from, to, update, findings}], findings, commands [{package, cwd, command}] (only those
+safe_commands passes, here and whenever plan.json is read back), depends_on, status
 (planned, done), issue (null, `#<n>` or the local file's path), issue_created (true only when deps-review
 opened that issue itself, the one case where its state may settle findings). A re-plan keeps every batch with an issue
 as it is, minus the findings no longer open or planned; an unpublished batch whose upgrades are unchanged
@@ -28,6 +29,7 @@ import datetime
 import json
 import os
 import re
+import shlex
 
 import ecosystems
 import versions
@@ -36,6 +38,29 @@ from ledger import SEVERITY_ORDER
 KINDS = ("security", "patch-minor", "major")
 UPDATES = ("patch", "minor", "major")
 BATCHABLE = ("open", "planned")
+SHELL_WORD = re.compile(r"[A-Za-z0-9@%+=:,./^<>~!_-]+")
+CWD = re.compile(r"\.|[\w@.+~-]+(/[\w@.+~-]+)*")
+
+
+def shell_safe(command):
+    """Whether command is plain words a shell passes on unchanged: each word made of the characters names
+    and versions use, written exactly as shlex.quote writes it. Checked whatever ecosystem built the
+    command, since its package name and version come from files and answers the review does not control."""
+    if not isinstance(command, str) or not command.isprintable():
+        return False
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        return False
+    return bool(words) and all(SHELL_WORD.fullmatch(w) for w in words) and " ".join(map(shlex.quote, words)) == command
+
+
+def safe_commands(commands):
+    """The commands that may be shown to be run: shell-safe, in a plain relative folder. plan.json is a file
+    on disk, so this runs again wherever stored commands are read back or printed."""
+    return [c for c in commands if isinstance(c, dict) and isinstance(c.get("package"), str)
+            and isinstance(c.get("cwd"), str) and CWD.fullmatch(c["cwd"]) and ".." not in c["cwd"].split("/")
+            and shell_safe(c.get("command"))] if isinstance(commands, list) else []
 
 
 def same(a, b):
@@ -170,6 +195,7 @@ def describe(kind, group, modules):
         command = module.upgrade_command(manager, u["package"], u["to"]) if module else None
         if command:
             commands.append({"package": u["package"], "cwd": where, "command": command})
+    commands = safe_commands(commands)
     return {"kind": kind, "update": update, "title": title, "manifest": manifest, "ecosystem": ecosystem,
             "manager": manager, "severity": worst(u["severity"] for u in group),
             "upgrades": [{"package": u["package"], "from": u["from"], "to": u["to"], "update": u["update"],
@@ -228,9 +254,10 @@ def make(ledger):
         gone = {u["package"] for u in batch["upgrades"] if not u["findings"]}
         if batch["findings"]:  # a done batch keeps its upgrades, for the map and the issue's history
             batch["upgrades"] = [u for u in batch["upgrades"] if u["package"] not in gone]
-            batch["commands"] = [c for c in batch["commands"] if c["package"] not in gone]
+            batch["commands"] = [c for c in safe_commands(batch.get("commands")) if c["package"] not in gone]
         if not batch["findings"]:
             batch["status"] = "done"
+        batch["commands"] = safe_commands(batch.get("commands"))
         kept.append(batch)
     held = {i for b in kept for i in b["findings"]}
     pending = [f for f in data["findings"] if f["status"] in BATCHABLE and f["id"] not in held]
@@ -288,7 +315,7 @@ def render(plan):
                                               ", ".join(u["findings"]) or "none left") for u in b["upgrades"]]
         lines += ["Findings: %s" % (", ".join(b["findings"]) or "none"),
                   "Commands: %s" % (" · ".join("`%s`%s" % (c["command"], "" if c["cwd"] == "." else " in " + c["cwd"])
-                                               for c in b["commands"]) or "none"),
+                                               for c in safe_commands(b["commands"])) or "none"),
                   "Depends-on: %s" % (", ".join(b["depends_on"]) or "none"),
                   "Status: %s" % b["status"],
                   "Issue: %s" % (b["issue"] or "none"), ""]

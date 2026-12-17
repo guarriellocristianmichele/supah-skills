@@ -99,13 +99,25 @@ def ask(modules):
     return "\n".join(lines)
 
 
+PLAIN = re.compile(r"[\w@/.:+~^-]{1,200}")  # a path or name as printed
+
+
+def plain(value):
+    return isinstance(value, str) and bool(PLAIN.fullmatch(value))
+
+
 def next_step(reports, choice):
     """The command that should follow this run, and why."""
     if choice is None:
         return "ask the user for the network choice, then `/deps-review audit` (deps.py audit --network <choice>)"
+    reports = [r for r in reports if isinstance(r, dict)]
+    for r in reports:
+        r["advisories"] = [a for a in r.get("advisories") or [] if isinstance(a, dict)] if isinstance(r.get("advisories"), list) else []
+        r["outdated"] = r.get("outdated") if isinstance(r.get("outdated"), list) else []
     failed = [r for r in reports if r.get("failed")]
     if failed:
-        return "`/deps-review audit` (%s failed: %s)" % (failed[0]["path"], failed[0]["failed"])
+        path, kind = failed[0].get("path"), re.match(r"\w*", str(failed[0]["failed"])).group(0)
+        return "`/deps-review audit` (%s failed%s)" % (path if plain(path) else "a manifest", ": " + kind if kind else "")
     if choice == "offline" and reports:
         return "`/deps-review audit --network allow` (offline lists dependencies only: nothing on outdated versions or advisories)"
     fixable = sum(bool(a["first_fixed"]) for r in reports for a in r["advisories"])

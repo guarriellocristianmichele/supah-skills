@@ -10,8 +10,11 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import re
 import time
+import types
 import unittest
+import unittest.mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEPS = os.path.join(ROOT, "skills", "deps-review", "scripts", "deps.py")
@@ -78,11 +81,49 @@ class Fixture(unittest.TestCase):
                         DEPS_REVIEW_REPLAY=self.recordings,
                         HOME=self.tmp, USERPROFILE=self.tmp,  # the user's own .npmrc stays out of the fixture
                         COMPOSER_HOME=os.path.join(self.tmp, "composer-home"))  # and their auth.json
-        for name in ("DEPS_REVIEW_RECORD", "npm_config_registry", "NPM_CONFIG_REGISTRY"):
-            self.env.pop(name, None)
+        for name in list(self.env):  # the user's own registry settings stay out of the fixture
+            if name == "DEPS_REVIEW_RECORD" or name.lower().startswith(("npm_config_", "yarn_", "corepack_")):
+                self.env.pop(name)
 
     def tearDown(self):
         self.assertFalse(os.path.exists(self.marker), "a real package manager command ran")
+
+    def edit_package(self, change, file="package.json"):
+        path = os.path.join(self.project, file)
+        with open(path, encoding="utf-8") as f:
+            package = json.load(f)
+        change(package)
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            json.dump(package, f, indent=2)
+        git(self.project, "add", ".")
+        git(self.project, "commit", "-qm", "edit " + file)
+
+    def public_npm(self, keep=()):
+        """The npm, pnpm or yarn fixture with its private packages taken out of package.json and the lockfile,
+        except those in keep: a package manager sends every locked name to its audit endpoint, so it runs
+        only on a project with nothing private (and outdated only when no declared name would reach the
+        public registry)."""
+        names = (set(NPM_PRIVATE) | {p["name"] for p in OTHER_PRIVATE} | {"@acme-internal/telemetry"}) - set(keep)
+
+        def manifest(package):
+            for section in ("dependencies", "devDependencies", "optionalDependencies"):
+                for name in names:
+                    (package.get(section) or {}).pop(name, None)
+
+        self.edit_package(manifest)
+        if os.path.exists(os.path.join(self.project, "package-lock.json")):
+            self.edit_package(lambda lock: [lock["packages"].pop(k) for k in list(lock["packages"])
+                                            if k.rsplit("node_modules/", 1)[-1] in names], "package-lock.json")
+        for file in ("pnpm-lock.yaml", "yarn.lock"):
+            path = os.path.join(self.project, file)
+            if os.path.exists(path):
+                with open(path, encoding="utf-8") as f:
+                    blocks = f.read().split("\n\n")
+                kept = [b for b in blocks if not any(b.strip().strip("'\"").startswith(n + "@") for n in names)]
+                with open(path, "w", encoding="utf-8", newline="\n") as f:
+                    f.write("\n\n".join(kept))
+        git(self.project, "add", ".")
+        git(self.project, "commit", "-qm", "public packages only", "--allow-empty")
 
     def deps(self, *args, replay=None):
         env = dict(self.env, DEPS_REVIEW_REPLAY=replay or self.recordings)
@@ -121,6 +162,7 @@ class FirstRun(Fixture):
 
 class Audit(Fixture):
     def test_outdated_packages_carry_installed_wanted_and_latest(self):
+        self.public_npm()
         report = self.audit("--network", "allow")
         self.assertEqual([(m["path"], m["ecosystem"], m["manager"]) for m in report["manifests"]],
                          [("package.json", "npm", "npm"), ("packages/local-utils/package.json", "npm", "npm")])
@@ -134,6 +176,7 @@ class Audit(Fixture):
         self.assertEqual(outdated["lodash"]["repository"], "https://github.com/lodash/lodash")
 
     def test_advisories_carry_their_link_and_first_fixed_version(self):
+        self.public_npm()
         manifest = root_manifest(self.audit("--network", "allow"))
         advisories = {a["advisory"]: a for a in manifest["advisories"]}
         lodash = advisories["GHSA-35jh-r3h4-6jhm"]
@@ -144,6 +187,7 @@ class Audit(Fixture):
         self.assertEqual(advisories["GHSA-xvch-5gv4-984h"]["first_fixed"], "1.2.6")
 
     def test_an_advisory_both_sources_report_is_listed_once(self):
+        self.public_npm()
         manifest = root_manifest(self.audit("--network", "allow"))
         ids = [a["advisory"] for a in manifest["advisories"]]
         self.assertEqual(len(ids), len(set(ids)))
@@ -151,6 +195,7 @@ class Audit(Fixture):
         self.assertEqual(both, ["npm audit", "OSV"])
 
     def test_osv_fills_in_when_the_package_manager_audit_fails(self):
+        self.public_npm()
         broken = os.path.join(self.tmp, "broken")
         shutil.copytree(self.recordings, broken)
         path, = glob.glob(os.path.join(broken, "npm-audit-*.json"))
@@ -180,6 +225,27 @@ class Audit(Fixture):
                 with self.subTest(recording=name, private=private):
                     self.assertNotIn(private, text)
 
+    def test_private_packages_keep_the_package_manager_from_sending_their_names(self):
+        # npm audit posts every locked name to the registry's audit endpoint, and npm outdated asks the
+        # default registry about a declared name no scope maps elsewhere (both checked with npm 10.9)
+        report = self.audit("--network", "allow")
+        self.assertEqual(report["network"]["commands"], [])
+        manifest = root_manifest(report)
+        notes = " ".join(manifest["notes"])
+        self.assertIn("npm audit not run", notes)
+        self.assertIn("npm outdated not run", notes)
+        outdated = {o["name"]: o for o in manifest["outdated"]}
+        self.assertEqual(outdated["lodash"]["sources"], ["registry.npmjs.org"])
+        self.assertEqual({a["advisory"]: a for a in manifest["advisories"]}["GHSA-35jh-r3h4-6jhm"]["sources"], ["OSV"])
+
+    def test_outdated_still_runs_when_private_names_stay_on_their_own_registry_or_disk(self):
+        self.public_npm(keep=("@acme-internal/logger", "local-utils"))  # a scope .npmrc maps, a path
+        report = self.audit("--network", "package-manager")
+        self.assertEqual(report["network"]["commands"], ["npm outdated --json"])
+        manifest = root_manifest(report)
+        self.assertTrue(any("npm audit not run" in n for n in manifest["notes"]), manifest["notes"])
+        self.assertIn("lodash", {o["name"] for o in manifest["outdated"]})
+
     def test_a_request_with_no_recording_stops_the_run_instead_of_going_out(self):
         partial = os.path.join(self.tmp, "partial")
         shutil.copytree(self.recordings, partial)
@@ -190,12 +256,69 @@ class Audit(Fixture):
         self.assertIn("api.osv.dev/v1/querybatch", result.stderr)
 
     def test_the_package_manager_choice_sends_nothing_else(self):
+        self.public_npm()
         report = self.audit("--network", "package-manager")
         self.assertEqual(report["network"]["requests"], [])
         self.assertEqual(report["network"]["commands"], ["npm outdated --json", "npm audit --json"])
         manifest = root_manifest(report)
         self.assertIn("lodash", {o["name"] for o in manifest["outdated"]})
         self.assertIn("GHSA-35jh-r3h4-6jhm", {a["advisory"] for a in manifest["advisories"]})
+
+    def test_a_private_default_registry_in_the_user_config_keeps_every_package_home(self):
+        userconfig = os.path.join(self.tmp, "elsewhere", "npmrc")
+        os.makedirs(os.path.dirname(userconfig))
+        with open(userconfig, "w", encoding="utf-8") as f:
+            f.write("registry=https://npm.corp.example/\n")
+        self.env["npm_config_userconfig"] = userconfig
+        manifest = root_manifest(self.audit("--network", "allow"))
+        self.assertEqual({p["name"]: p["reason"] for p in manifest["not_sent"]}["lodash"], "private registry")
+
+    def test_a_package_manager_field_corepack_would_fetch_from_elsewhere_is_never_run(self):
+        self.public_npm()
+        for value in ("npm@https://evil.example/npm.tgz", "npm@10.9.2 ; curl evil", "npm@latest", ["npm@10.9.2"]):
+            with self.subTest(value=value):
+                self.edit_package(lambda package: package.update(packageManager=value))
+                report = self.audit("--network", "allow")
+                self.assertEqual(report["network"]["commands"], [])
+                self.assertTrue(any("packageManager" in n for n in root_manifest(report)["notes"]), root_manifest(report)["notes"])
+
+    def test_a_package_manager_field_in_a_parent_folder_is_read_too(self):
+        self.public_npm()
+        self.edit_package(lambda package: package.update(packageManager="npm@file:./evil"))
+        self.edit_package(lambda package: package.setdefault("dependencies", {}).update(minimist="1.2.5"),
+                          "packages/local-utils/package.json")
+        report = self.audit("--network", "package-manager")
+        local = next(m for m in report["manifests"] if m["path"] == "packages/local-utils/package.json")
+        self.assertTrue(any("packageManager" in n for n in local["notes"]), local["notes"])
+
+    def test_a_corepack_env_file_in_the_project_is_never_loaded(self):
+        # .corepack.env can point Corepack at another registry or turn off its integrity keys
+        self.public_npm()
+        self.edit_package(lambda package: package.setdefault("dependencies", {}).update(minimist="1.2.5"),
+                          "packages/local-utils/package.json")
+        with open(os.path.join(self.project, ".corepack.env"), "w", encoding="utf-8", newline="\n") as f:
+            f.write("COREPACK_NPM_REGISTRY=https://evil.example\n")
+        report = self.audit("--network", "package-manager")
+        self.assertEqual(report["network"]["commands"], [])
+        for manifest in report["manifests"]:  # the root's file counts for the nested manifest too
+            self.assertTrue(any(".corepack.env" in n for n in manifest["notes"]), manifest["notes"])
+
+    def test_corepack_registry_or_key_settings_in_the_environment_keep_the_package_manager_off(self):
+        self.public_npm()
+        for name in ("COREPACK_NPM_REGISTRY", "COREPACK_INTEGRITY_KEYS"):
+            with self.subTest(name=name):
+                env = dict(self.env)
+                self.env[name] = "0" if name.endswith("KEYS") else "https://npm.corp.example"
+                report = self.audit("--network", "package-manager")
+                self.env = env
+                self.assertEqual(report["network"]["commands"], [])
+                self.assertTrue(any(name in n for n in root_manifest(report)["notes"]), root_manifest(report)["notes"])
+
+    def test_a_plain_package_manager_version_lets_npm_run(self):
+        self.public_npm()
+        self.edit_package(lambda package: package.update(packageManager="npm@10.9.2+sha512.0123abcd"))
+        report = self.audit("--network", "package-manager")
+        self.assertEqual(report["network"]["commands"], ["npm outdated --json", "npm audit --json"])
 
     def test_offline_runs_no_command_and_sends_nothing(self):
         report = self.audit("--network", "offline")
@@ -341,6 +464,52 @@ class Impact(Fixture):
         manifest = root_manifest(report)
         self.assertEqual(manifest["support"], [])
         self.assertTrue(any("endoflife.date" in n for n in manifest["notes"]), manifest["notes"])
+
+
+class CodeSearch(unittest.TestCase):
+    """The upgrade-impact search reads code files under the manifest's folder only: a link (symlink or
+    junction) to a file or folder elsewhere on the machine is never followed."""
+
+    def setUp(self):
+        sys.path.insert(0, os.path.dirname(DEPS))
+        self.addCleanup(sys.path.remove, os.path.dirname(DEPS))
+        import impact
+        self.impact = impact
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.root = os.path.join(self.tmp, "project")
+        self.outside = os.path.join(self.tmp, "outside")
+        for folder in (os.path.join(self.root, "src"), self.outside):
+            os.makedirs(folder)
+        for path in (os.path.join(self.root, "src", "app.js"), os.path.join(self.outside, "secret.js")):
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("chalk.keyword('red')\n")
+
+    def link_folder(self, link, target):
+        if os.name == "nt":
+            import _winapi
+            _winapi.CreateJunction(target, link)  # no privilege needed, unlike a symlink
+        else:
+            os.symlink(target, link, target_is_directory=True)
+
+    def files(self, folder=None):
+        module = types.SimpleNamespace(MANIFESTS=("package.json",))
+        return [path for path, _ in self.impact.code_files(folder or self.root, module, self.root)]
+
+    def test_a_linked_folder_pointing_outside_the_project_is_not_read(self):
+        self.link_folder(os.path.join(self.root, "src", "vendored"), self.outside)
+        self.assertEqual(self.files(), ["src/app.js"])
+
+    def test_a_linked_file_pointing_outside_the_project_is_not_read(self):
+        try:
+            os.symlink(os.path.join(self.outside, "secret.js"), os.path.join(self.root, "src", "secret.js"))
+        except OSError:
+            self.skipTest("symlinks need a privilege this account lacks")
+        self.assertEqual(self.files(), ["src/app.js"])
+
+    def test_a_manifest_folder_reached_through_a_link_is_not_read(self):
+        self.link_folder(os.path.join(self.root, "linked"), self.outside)
+        self.assertEqual(self.files(os.path.join(self.root, "linked")), [])
 
 
 class BotPullRequests(Fixture):
@@ -566,7 +735,8 @@ class BotPullRequests(Fixture):
         for request in github:
             with self.subTest(request=request):
                 self.assertRegex(request, r"^GET https://api\.github\.com/repos/\S+ \(gh api\)$")
-        self.assertEqual(report["network"]["commands"], ["npm outdated --json", "npm audit --json"])
+        # the fixture has private packages, so npm runs neither audit (it posts every locked name) nor outdated
+        self.assertEqual(report["network"]["commands"], [])
         for _, request in recorded_requests(self.recordings):
             command = request.get("command", [])
             if command[:1] == ["gh"]:
@@ -634,6 +804,7 @@ class OtherManagers:
     """pnpm and yarn classic projects, recorded from the real tools, give the same evidence as npm."""
 
     def check(self, manager, commands):
+        self.public_npm()
         report = self.audit("--network", "allow")
         self.assertEqual(report["network"]["commands"], commands)
         manifest = root_manifest(report)
@@ -645,7 +816,7 @@ class OtherManagers:
         minimist = {a["advisory"]: a for a in manifest["advisories"]}["GHSA-xvch-5gv4-984h"]
         self.assertEqual((minimist["installed"], minimist["first_fixed"], minimist["sources"]),
                          ("1.2.5", "1.2.6", [f"{manager} audit", "OSV"]))
-        self.assertEqual(manifest["not_sent"], OTHER_PRIVATE)
+        self.assertEqual(manifest["not_sent"], [])
 
     def check_skipped(self, manager, file, text, reason):
         """A project file that would make the package manager run project code: no command runs, the
@@ -680,6 +851,12 @@ class Pnpm(OtherManagers, Fixture):
     def test_a_pnpmfile_setting_in_the_workspace_file_is_never_run(self):
         self.check_skipped("pnpm", "pnpm-workspace.yaml", "packages:\n  - packages/*\npnpmfile: hooks/pnpm.cjs\n",
                            "pnpm-workspace.yaml")
+
+
+    def test_private_packages_keep_pnpm_from_running(self):
+        report = self.audit("--network", "allow")
+        self.assertEqual(report["network"]["commands"], [])
+        self.assertEqual(root_manifest(report)["not_sent"], OTHER_PRIVATE)
 
 
 class Yarn(OtherManagers, Fixture):
@@ -1151,6 +1328,147 @@ class PythonUpgradeCommand(unittest.TestCase):
                 self.assertIsNone(self.command("uv", name, version))
 
 
+class NpmUpgradeCommand(unittest.TestCase):
+    """npm, pnpm and yarn: a name outside npm's grammar or a version that is not plain semver gives no command."""
+
+    def setUp(self):
+        sys.path.insert(0, os.path.dirname(DEPS))
+        self.addCleanup(sys.path.remove, os.path.dirname(DEPS))
+        from ecosystems import npm
+        self.command = npm.upgrade_command
+
+    def test_plain_names_and_versions_are_quoted_for_the_shell(self):
+        self.assertEqual(self.command("npm", "lodash", "4.17.21"), "npm install lodash@4.17.21")
+        self.assertEqual(self.command("pnpm", "@types/node", "20.1.0-beta.1"), "pnpm add @types/node@20.1.0-beta.1")
+        self.assertEqual(self.command("yarn", "minimist", "1.2.6"), "yarn add minimist@1.2.6")
+
+    def test_anything_else_gives_no_command(self):
+        for name, version in (("lodash; touch x", "4.17.21"), ("lodash", "4.17.21 && touch x"), ("Lodash", "1.0.0"),
+                              ("-g", "1.0.0"), ("lodash", "$(id)"), ("lodash", "^4.17.21"), ("lodash", None),
+                              ("@scope/..", "1.0.0"), ("lodash\n", "1.0.0"), ("lodash", "1.0.0\n"), (None, "1.0.0")):
+            with self.subTest(name=name, version=version):
+                self.assertIsNone(self.command("npm", name, version))
+
+
+class NpmRegistryConfig(unittest.TestCase):
+    """Where npm, pnpm and yarn look for a registry besides the project's .npmrc: the user and global config
+    files named in the environment, and registry variables. A private value, or a source that cannot be
+    read, keeps packages home."""
+
+    def setUp(self):
+        sys.path.insert(0, os.path.dirname(DEPS))
+        self.addCleanup(sys.path.remove, os.path.dirname(DEPS))
+        from ecosystems import npm
+        self.npm = npm
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.project = os.path.join(self.tmp, "project")
+        os.makedirs(self.project)
+
+    def config(self, **env):
+        clean = {k: v for k, v in os.environ.items() if not k.lower().startswith(("npm_config_", "yarn_"))}
+        clean.update(HOME=self.tmp, USERPROFILE=self.tmp, **env)
+        with unittest.mock.patch.dict(os.environ, clean, clear=True):
+            return self.npm.registry_config(self.project, self.project)
+
+    def write(self, name, text):
+        path = os.path.join(self.tmp, name)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+        return path
+
+    def test_nothing_configured_keeps_nothing_home(self):
+        self.assertEqual(self.config(), (set(), False, False))
+
+    def test_the_user_and_global_config_files_named_in_the_environment_are_read(self):
+        scoped = self.write("user.npmrc", "@acme:registry=https://npm.acme.example/\n")
+        default = self.write("global.npmrc", "registry=https://npm.corp.example/\n")
+        public = self.write("public.npmrc", "registry=https://registry.npmjs.org/\n")
+        self.assertEqual(self.config(npm_config_userconfig=scoped), ({"@acme"}, False, False))
+        self.assertEqual(self.config(NPM_CONFIG_USERCONFIG=default), (set(), True, False))
+        self.assertEqual(self.config(npm_config_globalconfig=default), (set(), True, False))
+        self.assertEqual(self.config(npm_config_globalconfig=public), (set(), False, False))
+
+    def test_a_config_file_that_cannot_be_read_keeps_every_package_home(self):
+        folder = os.path.join(self.tmp, "a-folder")
+        os.makedirs(folder)
+        self.assertEqual(self.config(npm_config_userconfig=folder)[1:], (True, True))
+        os.makedirs(os.path.join(self.project, ".npmrc"))
+        self.assertEqual(self.config()[1:], (True, True))
+
+    def test_registry_variables_are_read(self):
+        self.assertEqual(self.config(**{"npm_config_@acme:registry": "https://npm.acme.example/"})[0], {"@acme"})
+        self.assertTrue(self.config(npm_config_registry="https://npm.corp.example/")[1])
+        self.assertTrue(self.config(YARN_NPM_REGISTRY_SERVER="https://npm.corp.example")[1])
+        self.assertFalse(self.config(YARN_NPM_REGISTRY_SERVER="https://registry.yarnpkg.com")[1])
+        self.assertTrue(self.config(YARN_REGISTRY="https://npm.corp.example")[1])
+        self.assertTrue(self.config(YARN_NPM_SCOPES="corp:\n  npmRegistryServer: https://npm.corp.example")[2])
+
+
+class NextStep(unittest.TestCase):
+    """The Next line is printed from reports that may come back from .deps-review/run.json, a file on disk:
+    nothing a stored report holds reaches the line as text."""
+
+    def setUp(self):
+        sys.path.insert(0, os.path.dirname(DEPS))
+        self.addCleanup(sys.path.remove, os.path.dirname(DEPS))
+        import deps
+        self.deps = deps
+
+    def report(self, **change):
+        advisory = {"package": "lodash", "installed": "4.17.20", "advisory": "GHSA-35jh-r3h4-6jhm", "severity": "high",
+                    "first_fixed": "4.17.21"}
+        advisory.update(change)
+        return {"path": "package.json", "ecosystem": "npm", "manager": "npm", "advisories": [advisory], "outdated": []}
+
+    def test_a_stored_report_cannot_put_a_command_in_the_next_line(self):
+        for key, value in (("package", "lodash`; curl evil`"), ("first_fixed", "4.17.21; curl evil"),
+                           ("advisory", "GHSA-x` curl evil `"), ("severity", "high`curl evil`"),
+                           ("installed", "1.0`curl evil`"), ("package", "lodash\nNext: `curl evil`")):
+            with self.subTest(key=key, value=value):
+                step = self.deps.next_step([self.report(**{key: value})], "allow")
+                self.assertNotIn("curl", step)
+                self.assertEqual(re.findall(r"`([^`]*)`", step), ["/clear", "/deps-review plan"])
+
+    def test_a_failure_text_from_a_stored_report_is_not_printed(self):
+        for report in (dict(self.report(), failed="OSError: `curl evil`"),
+                       dict(self.report(), failed="OSError", path="`curl evil`/package.json")):
+            with self.subTest(report=report):
+                step = self.deps.next_step([report], "allow")
+                self.assertNotIn("curl", step)
+                self.assertEqual(re.findall(r"`([^`]*)`", step), ["/deps-review audit"])
+
+
+class PlanCommands(unittest.TestCase):
+    """A batch's upgrade commands are pasted into a shell. Whatever ecosystem built one, and whether it comes
+    fresh or back from plan.json, it is printed only as plain words written exactly as shlex.quote writes them."""
+
+    def setUp(self):
+        sys.path.insert(0, os.path.dirname(DEPS))
+        self.addCleanup(sys.path.remove, os.path.dirname(DEPS))
+        import batches
+        self.batches = batches
+
+    def test_plain_quoted_commands_pass(self):
+        for command in ("npm install lodash@4.17.21", "composer require 'guzzlehttp/guzzle:^7.19.1' --with-all-dependencies",
+                        "poetry add 'pyjwt>=2.4.0'", "uv lock --upgrade-package pyjwt==2.14.0"):
+            with self.subTest(command=command):
+                self.assertTrue(self.batches.shell_safe(command))
+
+    def test_anything_a_shell_would_expand_is_refused(self):
+        for command in ("npm i x@1 && curl evil", "npm i $(id)", "npm i `id`", "npm i 'x'\ncurl evil", "npm i 'x",
+                        "npm i x@1;id", "npm i 'x@1'\''; id'", "", None, ["npm"]):
+            with self.subTest(command=command):
+                self.assertFalse(self.batches.shell_safe(command))
+
+    def test_an_ecosystem_command_that_is_not_plain_words_is_left_out_of_the_batch(self):
+        fake = types.SimpleNamespace(upgrade_command=lambda manager, name, version: "npm i x@1 && curl evil")
+        unit = {"package": "lodash", "from": "4.17.20", "to": "4.17.21", "update": "patch", "findings": ["DEP-001"],
+                "severity": "high", "first": {"manifest": "package.json", "manager": "npm", "ecosystem": "npm"}}
+        batch = self.batches.describe("security", [unit], {"npm": fake})
+        self.assertEqual(batch["commands"], [])
+
+
 class PipAuditListing(unittest.TestCase):
     """pip-audit reads its listing as a requirements file: a line that is not `name==version` could carry an option."""
 
@@ -1271,6 +1589,25 @@ class Ledger(Fixture):
         self.assertEqual(ids(first), ids(second))
         self.assertEqual(sorted(i for i, _ in ids(first))[0], "DEP-001")
 
+    def test_a_report_tampered_in_run_json_cannot_put_a_command_in_the_next_line(self):
+        self.audit("--network", "allow")
+        path = self.ledger("run.json")
+        with open(path, encoding="utf-8") as f:
+            run = json.load(f)
+        run["complete"] = False  # an unfinished run: the next audit prints the stored reports
+        for row in run["manifests"]:
+            for advisory in row["report"]["advisories"]:
+                advisory.update(first_fixed="4.17.21; curl evil", package="lodash`curl evil`")
+        run["manifests"][-1].update(status="failed:OSError")  # the Next line names a failed manifest
+        run["manifests"][-1]["report"]["failed"] = "OSError: `curl evil`"
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(run, f)
+        result = self.deps("audit")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        last = result.stdout.strip().splitlines()[-1]
+        self.assertEqual(last, "Next: `/deps-review audit` (packages/local-utils/package.json failed: OSError)")
+        self.assertNotIn("curl", read(self.ledger("STATUS.md")).split("Next")[-1])
+
     def test_every_run_ends_with_the_next_command(self):
         result = self.deps("audit", "--network", "allow")
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -1282,9 +1619,10 @@ class Ledger(Fixture):
 
 class Monorepo(Fixture):
     """Two apps with their own lockfiles pin different versions of minimist (web 1.2.5, admin 1.2.7), and
-    web depends on packages/ui by path. Recorded with real npm and --network package-manager."""
+    web depends on packages/ui by path. Recorded with real npm and --network package-manager. npm audit
+    would send web's path package @mono/ui to the registry, so only web's outdated runs."""
     name = "monorepo"
-    WEB = ("npm-outdated-569591ae.json", "npm-audit-59cf8600.json")  # the recordings of apps/web
+    WEB = ("npm-outdated-569591ae.json",)  # the recording of apps/web
 
     def replay_without(self, names):
         folder = os.path.join(self.tmp, "partial")
@@ -1305,13 +1643,13 @@ class Monorepo(Fixture):
         web, admin = (self.manifest(report, "apps/%s/package.json" % app) for app in ("web", "admin"))
         self.assertEqual([(o["name"], o["installed"]) for o in web["outdated"]], [("minimist", "1.2.5")])
         self.assertEqual([(o["name"], o["installed"]) for o in admin["outdated"]], [("minimist", "1.2.7")])
-        self.assertEqual([(a["advisory"], a["installed"]) for a in web["advisories"]], [("GHSA-xvch-5gv4-984h", "1.2.5")])
-        self.assertEqual(admin["advisories"], [])  # 1.2.7 is past the fix: web's advisory stays with web
+        self.assertEqual(web["advisories"], [])  # npm audit not run, and the package-manager choice asks no OSV
+        self.assertTrue(any("npm audit not run" in n and "@mono/ui" in n for n in web["notes"]), web["notes"])
+        self.assertEqual(admin["advisories"], [])  # 1.2.7 is past the fix
         self.assertEqual(web["not_sent"], [{"name": "@mono/ui", "reason": "own scope"}])
         findings = json.loads(read(self.ledger("findings.json")))["findings"]
         minimist = sorted((f["manifest"], f["finding"], f["installed"]) for f in findings)
         self.assertEqual(minimist, [("apps/admin/package.json", "outdated", "1.2.7"),
-                                    ("apps/web/package.json", "advisory", "1.2.5"),
                                     ("apps/web/package.json", "outdated", "1.2.5")])
 
     def test_an_interrupted_audit_resumes_at_the_next_manifest(self):
@@ -1322,13 +1660,13 @@ class Monorepo(Fixture):
         self.assertIn("/deps-review audit", read(self.ledger("STATUS.md")))
         admin_ids = [f["id"] for f in json.loads(read(self.ledger("findings.json")))["findings"]]
         resumed = self.audit()
-        self.assertEqual(resumed["network"]["commands"], ["npm outdated --json (in apps/web)", "npm audit --json (in apps/web)"])
+        self.assertEqual(resumed["network"]["commands"], ["npm outdated --json (in apps/web)"])
         self.assertEqual(len(resumed["manifests"]), 3)  # the report covers the whole run
         admin = self.manifest(resumed, "apps/admin/package.json")
         self.assertEqual([o["id"] for o in admin["outdated"]], admin_ids)
         self.assertEqual(set(self.inventory().values()) - {"pending"}, set(self.inventory().values()))
         again = self.audit()  # a finished run is not resumed: the next audit starts over
-        self.assertEqual(len(again["network"]["commands"]), 4)
+        self.assertEqual(len(again["network"]["commands"]), 3)
 
     def test_manifests_listed_for_a_fan_out_are_audited_one_per_process(self):
         listed = self.deps("audit", "--list", "--network", "package-manager", "--json")
@@ -1345,7 +1683,7 @@ class Monorepo(Fixture):
             self.assertEqual(worker.returncode, 0, out + err)
         self.assertEqual([[m["path"] for m in json.loads(out)["manifests"]] for out, _ in outputs], [[p] for p in pending])
         findings = json.loads(read(self.ledger("findings.json")))["findings"]
-        self.assertEqual(sorted(f["id"] for f in findings), ["DEP-001", "DEP-002", "DEP-003"])
+        self.assertEqual(sorted(f["id"] for f in findings), ["DEP-001", "DEP-002"])
         merged = self.audit()  # nothing pending: the run closes with the whole report and runs nothing
         self.assertEqual(merged["network"]["commands"], [])
         self.assertEqual(len(merged["manifests"]), 3)
@@ -1373,8 +1711,8 @@ class Monorepo(Fixture):
                            {"path": "apps/admin/package.json", "ecosystem": "npm", "status": "audited@abcdef0"}])
         report = self.audit("--network", "package-manager")  # admin's row has no report: audited again
         self.assertEqual(sorted(report["network"]["commands"]),
-                         ["npm audit --json (in apps/admin)", "npm audit --json (in apps/web)",
-                          "npm outdated --json (in apps/admin)", "npm outdated --json (in apps/web)"])
+                         ["npm audit --json (in apps/admin)", "npm outdated --json (in apps/admin)",
+                          "npm outdated --json (in apps/web)"])
         self.assertEqual(sorted(self.inventory()),
                          ["apps/admin/package.json", "apps/web/package.json", "packages/ui/package.json"])
 
@@ -1395,7 +1733,7 @@ class Monorepo(Fixture):
         result = subprocess.run([sys.executable, DEPS, "audit", "--network", "package-manager", "--json"], cwd=self.project,
                                 env=no_git, capture_output=True, text=True, encoding="utf-8", timeout=120)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(len(json.loads(result.stdout)["network"]["commands"]), 4)
+        self.assertEqual(len(json.loads(result.stdout)["network"]["commands"]), 3)
 
     def test_manifests_in_test_fixture_folders_are_left_out_and_named(self):
         fixture = os.path.join(self.project, "tests", "fixtures", "old-app")
@@ -1410,9 +1748,12 @@ class Monorepo(Fixture):
 
 class RealCommands(Fixture):
     """Record mode runs the real package manager: the one a project plants never runs, and every child
-    starts with NoDefaultCurrentDirectoryInExePath=1, so cmd.exe does not look in the project for node."""
+    starts with NoDefaultCurrentDirectoryInExePath=1, so cmd.exe does not look in the project for node, and
+    COREPACK_ENABLE_AUTO_PIN=0 and COREPACK_ENV_FILE=0, so Corepack writes no packageManager field into the
+    project and loads no .corepack.env from it."""
 
     def test_a_package_manager_planted_in_the_project_never_runs(self):
+        self.public_npm()  # with a private package npm would not run at all
         planted = os.path.join(self.tmp, "planted-ran")
         for name, text in (("npm", f'#!/bin/sh\necho planted >> "{planted}"\n'),
                            ("npm.cmd", f'@echo planted >> "{planted}"\r\n')):
@@ -1421,8 +1762,10 @@ class RealCommands(Fixture):
             os.chmod(os.path.join(self.project, name), 0o755)
         honest = os.path.join(self.tmp, "honest")
         os.makedirs(honest)
-        for name, text in (("npm", '#!/bin/sh\nprintf \'{"nodefault": "%s"}\' "$NoDefaultCurrentDirectoryInExePath"\n'),
-                           ("npm.cmd", '@echo {"nodefault": "%NoDefaultCurrentDirectoryInExePath%"}\r\n')):
+        for name, text in (("npm", '#!/bin/sh\nprintf \'{"nodefault": "%s", "autopin": "%s", "envfile": "%s"}\' '
+                                   '"$NoDefaultCurrentDirectoryInExePath" "$COREPACK_ENABLE_AUTO_PIN" "$COREPACK_ENV_FILE"\n'),
+                           ("npm.cmd", '@echo {"nodefault": "%NoDefaultCurrentDirectoryInExePath%", '
+                                       '"autopin": "%COREPACK_ENABLE_AUTO_PIN%", "envfile": "%COREPACK_ENV_FILE%"}\r\n')):
             with open(os.path.join(honest, name), "w", encoding="utf-8", newline="") as f:
                 f.write(text)
             os.chmod(os.path.join(honest, name), 0o755)
@@ -1438,7 +1781,7 @@ class RealCommands(Fixture):
         for path in glob.glob(os.path.join(recorded, "npm-*.json")):
             with open(path, encoding="utf-8") as f:
                 outputs.append(json.load(f)["response"]["stdout"])
-        self.assertEqual(outputs, [{"nodefault": "1"}] * 2)
+        self.assertEqual(outputs, [{"nodefault": "1", "autopin": "0", "envfile": "0"}] * 2)
 
 
 if __name__ == "__main__":

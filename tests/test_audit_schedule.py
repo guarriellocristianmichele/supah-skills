@@ -123,5 +123,35 @@ class Docs(unittest.TestCase):
         self.assertIn("**Report issue**:", doc("GLOSSARY.md"))
 
 
+
+class OwnIssues(unittest.TestCase):
+    """Anyone can open an issue that holds a marker. Publish and the scheduled run treat an issue found by its
+    marker as their own only when the publishing user wrote it and, for a batch, its marker names the batch's
+    findings; any other match is someone else's issue (security review on #83)."""
+
+    def rule(self):
+        skill = doc("skills", "ai-slop-audit", "SKILL.md")
+        return skill.split("**Own issue.**", 1)[1].split("\n\n", 1)[0]
+
+    def test_skill_defines_an_own_issue_by_author_and_finding_ids(self):
+        rule = self.rule()
+        self.assertIn("gh api user --jq .login", rule)
+        self.assertIn("author", rule)
+        self.assertIn("finding IDs", rule)
+
+    def test_publish_reuses_only_an_own_issue(self):
+        publish = doc("skills", "ai-slop-audit", "PUBLISH.md")
+        step = publish.split("**Publish**", 1)[1].split("\n6. ", 1)[0]
+        self.assertIn("own issue", step)
+
+    def test_the_scheduled_run_reads_state_from_own_issues_only(self):
+        state = step("State")
+        self.assertIn(".user.login", state)
+        self.assertIn("own issue", state)
+        rebuild = scheduled().split("## Ledger from the tracker", 1)[1].split("\n## ", 1)[0]
+        self.assertIn("own issue", rebuild.split("- **Batches.**", 1)[1].split("\n- ", 1)[0])
+        self.assertIn("own issue", rebuild.split("- **Map.**", 1)[1].split("\n- ", 1)[0])
+
+
 if __name__ == "__main__":
     unittest.main()

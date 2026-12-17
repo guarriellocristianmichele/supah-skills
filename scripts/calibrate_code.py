@@ -285,6 +285,16 @@ def cmd_sample(args):
 #   points (`lace(name)`) and a V8 test of indirect eval.
 # - restating-docstring/py: the fps are Home Assistant methods, whose linter requires a docstring.
 # - annotated-isinstance/py: the fp is a public crypto API checking its argument's class.
+#
+# 2026-12-17, structural PHP rules (#66), same judge, tokenizer reader:
+# - docblock-type-echo/php: 16 drawn; the fp is a Magento class, whose coding standard requires every @param.
+# - restating-docblock/php: 16 drawn; both fps are WordPress code (a plugin, a theme), whose WPCS sniffs
+#   require a summary line.
+# - forwarding-wrapper/php: all 39 hits read: 30 real, all in AI files; every hit in a human file (5) is a
+#   framework convention: two WordPress column overrides, four Laminas service methods implementing their
+#   interface, a protected Laravel extension point; also a Symfony controller's container accessor and a
+#   template escape helper. Held at W below. catch-rethrow (0 hits), swallowed-exception (4), bool-return (5)
+#   and annotated-type-check (1) are too rare in the PHP corpus to judge.
 PRECISION = {
     "placeholder/py": (6, 8), "step-comment/py": (4, 8), "restating-comment/py": (8, 8),
     "restating-docstring/py": (5, 8), "catch-rethrow/py": (7, 8), "swallowed-exception/py": (9, 15),
@@ -292,6 +302,13 @@ PRECISION = {
     "placeholder/js": (5, 5), "step-comment/js": (3, 6), "restating-comment/js": (8, 8),
     "catch-rethrow/js": (4, 4), "swallowed-exception/js": (1, 5), "forwarding-wrapper/js": (5, 8),
     "placeholder/php": (8, 8), "step-comment/php": (8, 8), "restating-comment/php": (6, 8),
+    "docblock-type-echo/php": (15, 16), "restating-docblock/php": (14, 16), "forwarding-wrapper/php": (30, 39),
+}
+# Ships at W whatever its precision, with the reason: the judged hits that back a higher tier do not come from
+# the code users scan (ADR 0022).
+HELD_AT_W = {
+    "forwarding-wrapper/php": "precision comes from AI files only; all 5 hits in human files were framework "
+                              "conventions (WordPress overrides, Laminas interface methods, a Laravel extension point)",
 }
 S_PRECISION, M_PRECISION, MIN_JUDGED = 0.9, 0.7, 8
 
@@ -327,11 +344,13 @@ def cmd_report(args):
             _, h_up, lr = calibrate.admit(h, nh, a, na, representative)
             lr = round(lr, 2) if na else None  # no frontier stratum (optional for php): no ratio
             real, judged = PRECISION.get("%s/%s" % (rule, lang), (0, 0))
-            tier = precision_tier(real, judged)
+            tier = "W" if "%s/%s" % (rule, lang) in HELD_AT_W else precision_tier(real, judged)
             rules_out["%s/%s" % (rule, lang)] = {"tier": tier, "precision": [real, judged],
                                                  "human_rate": round(h / max(1, nh), 4),
                                                  "human_upper": round(h_up, 4), "frontier_rate": round(a / max(1, na), 4),
                                                  "codemirage_rate": round(o / max(1, no), 4), "lr": lr}
+            if "%s/%s" % (rule, lang) in HELD_AT_W:
+                rules_out["%s/%s" % (rule, lang)]["held"] = HELD_AT_W["%s/%s" % (rule, lang)]
             rows.append((lang, rule, designed, h, nh, a, na, o, no, lr, real, judged, tier))
         per_model = {}
         for d in frontier + older:
@@ -378,7 +397,11 @@ def write_note(rows, sizes, scans):
     for lang, rule, designed, h, nh, a, na, o, no, lr, real, judged, tier in rows:
         lines.append("| %s | %s | %s | %s | %s | %s | %s | %s | %s |" % (
             lang, rule, designed, pct(h, nh), pct(a, na), pct(o, no), "n/a" if lr is None else "%.1f" % lr,
-            "%d/%d" % (real, judged) if judged else "none judged", tier))
+            "%d/%d" % (real, judged) if judged else "none judged",
+            "W, held" if "%s/%s" % (rule, lang) in HELD_AT_W else tier))
+    if HELD_AT_W:
+        lines += ["", "Held at W whatever their precision: " + "; ".join(
+            "%s, %s" % (pair, reason) for pair, reason in sorted(HELD_AT_W.items())) + "."]
     with open(OUT_NOTE, "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(lines) + "\n")
 

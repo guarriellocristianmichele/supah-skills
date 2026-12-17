@@ -147,6 +147,48 @@ class PHP(unittest.TestCase):
             self.assertIn("php", langs[rule], rule)
 
 
+# rule -> lines its slop fixture (tests/fixtures/code/php/<rule>.slop.php) is flagged on by each reader;
+# rules that need structure are off for line patterns
+PHP_STRUCTURE = {
+    "catch-rethrow": {"tokenizer": [13, 22], "line-patterns": [13, 22]},
+    "swallowed-exception": {"tokenizer": [11, 15], "line-patterns": [11, 15]},
+    "forwarding-wrapper": {"tokenizer": [10, 15, 21], "line-patterns": []},
+    "bool-return": {"tokenizer": [5, 16], "line-patterns": []},
+    "restating-docblock": {"tokenizer": [10, 20], "line-patterns": []},
+    "docblock-type-echo": {"tokenizer": [12, 13, 14], "line-patterns": []},
+    "annotated-type-check": {"tokenizer": [9, 19], "line-patterns": []},
+}
+
+
+class PHPStructure(unittest.TestCase):
+    """One slop and one clean fixture per structural PHP rule, each read by both readers."""
+    readers = PHP.readers
+
+    def test_slop_fixture_is_flagged_on_its_lines(self):
+        for rule, by_reader in PHP_STRUCTURE.items():
+            for reader, env in self.readers():
+                with self.subTest(rule=rule, reader=reader):
+                    r, _ = scan(os.path.join(FIX, "php", rule + ".slop.php"), env=env)
+                    self.assertEqual(r["reader"], reader)
+                    self.assertEqual([h["line"] for h in r["hits"] if h["rule"] == rule], by_reader[reader])
+                    self.assertEqual({h["rule"] for h in r["hits"]} - {rule}, set())
+
+    def test_clean_fixture_has_no_hit(self):
+        for rule in PHP_STRUCTURE:
+            for reader, env in self.readers():
+                with self.subTest(rule=rule, reader=reader):
+                    r, code = scan(os.path.join(FIX, "php", rule + ".clean.php"), env=env)
+                    self.assertEqual((code, r["hits"]), (0, []))
+
+    def test_rules_lists_php_for_every_structural_rule(self):
+        out = run("rules")
+        langs = {line.split("|")[1].strip(): line.split("|")[4].split() for line in out.stdout.splitlines()[2:]}
+        for rule in PHP_STRUCTURE:
+            self.assertIn("php", langs[rule], rule)
+        for rule in ("restating-docblock", "docblock-type-echo", "annotated-type-check"):
+            self.assertEqual(langs[rule], ["php"], rule)
+
+
 class Directories(unittest.TestCase):
     def test_a_directory_is_scanned_file_by_file(self):
         out = run("--json", FIX)
@@ -319,14 +361,23 @@ class Calibration(unittest.TestCase):
     def test_shipped_tiers_follow_judged_precision(self):
         out = subprocess.run([sys.executable, SCAN, "rules"], capture_output=True, text=True, encoding="utf-8")
         tiers = {line.split("|")[1].strip(): line.split("|")[3].strip() for line in out.stdout.splitlines()[2:]}
-        self.assertEqual(tiers["catch-rethrow"], "M/W")  # py 7 of 8 judged hits real; js only 4 judged
-        self.assertEqual(tiers["forwarding-wrapper"], "W/W")  # py 3 of 8, js 5 of 8
+        self.assertEqual(tiers["catch-rethrow"], "M/W/W")  # py 7 of 8 judged hits real; js only 4 judged; php none
+        self.assertEqual(tiers["forwarding-wrapper"], "W/W/W")  # py 3 of 8, js 5 of 8, php held (below)
 
     def test_php_takes_its_tiers_from_its_own_judged_hits(self):
         out = subprocess.run([sys.executable, SCAN, "rules"], capture_output=True, text=True, encoding="utf-8")
         tiers = {line.split("|")[1].strip(): line.split("|")[3].strip() for line in out.stdout.splitlines()[2:]}
         self.assertEqual(tiers["step-comment"], "W/W/S")  # php 8 of 8 judged hits real, py 4 of 8
         self.assertEqual(tiers["restating-comment"], "S/S/M")  # php 6 of 8
+        self.assertEqual(tiers["docblock-type-echo"], "S")  # 15 of 16
+        self.assertEqual(tiers["restating-docblock"], "M")  # 14 of 16
+
+    def test_forwarding_wrapper_in_php_is_held_at_w_whatever_its_precision(self):
+        # 30 of 39 real, but only in AI files: every hit in a human file was a framework convention
+        with open(os.path.join(os.path.dirname(SCAN), "codescan-calibration.json"), encoding="utf-8") as f:
+            row = json.load(f)["rules"]["forwarding-wrapper/php"]
+        self.assertEqual((row["tier"], row["precision"]), ("W", [30, 39]))
+        self.assertIn("framework conventions", row["held"])
 
 
 class Rules(unittest.TestCase):

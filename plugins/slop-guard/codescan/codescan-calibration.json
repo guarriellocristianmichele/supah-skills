@@ -341,6 +341,30 @@
    "codemirage_rate": 0.089,
    "lr": null
   },
+  "restating-docblock/php": {
+   "tier": "M",
+   "precision": [
+    14,
+    16
+   ],
+   "human_rate": 0.048,
+   "human_upper": 0.0631,
+   "frontier_rate": 0.0,
+   "codemirage_rate": 0.041,
+   "lr": null
+  },
+  "docblock-type-echo/php": {
+   "tier": "S",
+   "precision": [
+    15,
+    16
+   ],
+   "human_rate": 0.078,
+   "human_upper": 0.0963,
+   "frontier_rate": 0.0,
+   "codemirage_rate": 0.073,
+   "lr": null
+  },
   "emoji-output/php": {
    "tier": "W",
    "precision": [
@@ -351,6 +375,67 @@
    "human_upper": 0.0038,
    "frontier_rate": 0.0,
    "codemirage_rate": 0.0,
+   "lr": null
+  },
+  "catch-rethrow/php": {
+   "tier": "W",
+   "precision": [
+    0,
+    0
+   ],
+   "human_rate": 0.0,
+   "human_upper": 0.0038,
+   "frontier_rate": 0.0,
+   "codemirage_rate": 0.0,
+   "lr": null
+  },
+  "swallowed-exception/php": {
+   "tier": "W",
+   "precision": [
+    0,
+    0
+   ],
+   "human_rate": 0.004,
+   "human_upper": 0.0102,
+   "frontier_rate": 0.0,
+   "codemirage_rate": 0.0,
+   "lr": null
+  },
+  "annotated-type-check/php": {
+   "tier": "W",
+   "precision": [
+    0,
+    0
+   ],
+   "human_rate": 0.0,
+   "human_upper": 0.0038,
+   "frontier_rate": 0.0,
+   "codemirage_rate": 0.001,
+   "lr": null
+  },
+  "forwarding-wrapper/php": {
+   "tier": "W",
+   "precision": [
+    30,
+    39
+   ],
+   "human_rate": 0.002,
+   "human_upper": 0.0073,
+   "frontier_rate": 0.0,
+   "codemirage_rate": 0.021,
+   "lr": null,
+   "held": "precision comes from AI files only; all 5 hits in human files were framework conventions (WordPress overrides, Laminas interface methods, a Laravel extension point)"
+  },
+  "bool-return/php": {
+   "tier": "W",
+   "precision": [
+    0,
+    0
+   ],
+   "human_rate": 0.001,
+   "human_upper": 0.0056,
+   "frontier_rate": 0.0,
+   "codemirage_rate": 0.003,
    "lr": null
   }
  }

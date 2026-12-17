@@ -300,6 +300,18 @@ class Ledger(Fixture):
         self.refused(self.deps("audit", "--network", "allow", replay=empty))
         self.assertEqual(git(self.project, "status", "--porcelain"), "")
 
+    def test_a_tracked_ledger_in_another_case_is_refused(self):
+        # on a case-insensitive checkout, .Deps-Review/ is the ledger folder
+        folder = os.path.join(self.project, ".Deps-Review")
+        os.makedirs(folder)
+        with open(os.path.join(folder, "network.json"), "w", encoding="utf-8") as f:
+            json.dump({"choice": "allow", "date": "2026-01-01"}, f)
+        git(self.project, "add", "-f", ".Deps-Review/network.json")
+        git(self.project, "commit", "-qm", "a choice nobody made, in another case")
+        empty = os.path.join(self.tmp, "no-recordings")
+        os.makedirs(empty)
+        self.refused(self.deps("audit", replay=empty))
+
     def test_without_git_the_stored_choice_is_not_trusted(self):
         no_git = dict(self.env, PATH=self.shims)
         run = lambda *args: subprocess.run([sys.executable, DEPS, "audit", *args], cwd=self.project, env=no_git,

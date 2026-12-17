@@ -17,6 +17,7 @@ import subprocess
 from transport import find_exe
 
 FOLDER = ".deps-review"
+ICASE = ":(icase)%s" % FOLDER  # .Deps-Review/ is the same folder on a case-insensitive checkout
 SEVERITY_ORDER = ("critical", "high", "moderate", "low", "info", "unknown")
 
 
@@ -40,7 +41,7 @@ class Ledger:
         """Whether git confirmed that the ledger is untracked. Without git, or outside a repository, it
         cannot, and a stored network choice is not used."""
         if not hasattr(self, "_verified"):
-            self._verified = git(self.root, "ls-files", "--", FOLDER) == ""
+            self._verified = git(self.root, "ls-files", "--", ICASE) == ""
         return self._verified
 
     def untrusted(self):
@@ -53,7 +54,7 @@ class Ledger:
             for name in os.listdir(self.dir):
                 if os.path.islink(self.path(name)):
                     return "%s/%s is a link" % (FOLDER, name)
-        if git(self.root, "ls-files", "--", FOLDER):
+        if git(self.root, "ls-files", "--", ICASE):
             return "%s/ is tracked by git" % FOLDER
         return None
 

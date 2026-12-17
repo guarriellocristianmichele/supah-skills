@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -179,6 +180,25 @@ class PHPStructure(unittest.TestCase):
                 with self.subTest(rule=rule, reader=reader):
                     r, code = scan(os.path.join(FIX, "php", rule + ".clean.php"), env=env)
                     self.assertEqual((code, r["hits"]), (0, []))
+
+    def test_pathological_input_scans_in_linear_time(self):
+        # slop-guard scans every save: no PHP pattern may backtrack on a long unclosed catch or @param line
+        source = "<?php\ntry { f(); } catch (" + "a " * 20000 + "\n/**\n * @param " + " " * 20000 + "x\n */\n" \
+                 "function g(int $a) {}\n"
+        with tempfile.TemporaryDirectory() as d:
+            path, tiny = os.path.join(d, "slow.php"), os.path.join(d, "tiny.php")
+            for name, text in ((path, source), (tiny, "<?php\nfunction g(int $a) {}\n")):
+                with open(name, "w", encoding="utf-8") as f:
+                    f.write(text)
+            for reader, env in self.readers():
+                with self.subTest(reader=reader):
+                    started = time.monotonic()
+                    scan(tiny, env=env)  # what starting Python (and php) costs on this machine right now
+                    baseline, started = time.monotonic() - started, time.monotonic()
+                    r, _ = scan(path, env=env)
+                    # about 0.15 s more than the tiny file when idle; a backtracking pattern took minutes
+                    self.assertLess(time.monotonic() - started - baseline, 1.0)
+                    self.assertIn(r["reader"], (reader, "line-patterns"))  # php may reject the broken file
 
     def test_rules_lists_php_for_every_structural_rule(self):
         out = run("rules")

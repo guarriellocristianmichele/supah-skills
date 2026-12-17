@@ -297,8 +297,10 @@ PHP_STATEMENT_START = {";", "{", "}", "T_OPEN_TAG", "T_OPEN_TAG_WITH_ECHO", "T_C
 HEREDOC = re.compile(r"<<<\s*['\"]?(\w+)['\"]?\s*$")
 BLADE_COMMENT = re.compile(r"\{\{--(.*?)--\}\}")
 # the last catch of a try that only rethrows its own exception, and an empty catch (its types judged broad or not)
-PHP_CATCH_RETHROW = re.compile(r"\bcatch\s*\([\w\\|\s]+\$(\w+)\s*\)\s*\{\s*throw\s+\$\1\s*;\s*\}(?!\s*catch\b)", re.I)
-PHP_EMPTY_CATCH = re.compile(r"\bcatch\s*\(([\w\\|\s]+?)\s*(?:\$\w+)?\s*\)\s*\{\s*\}", re.I)
+# (explicit tokens, no two adjacent parts that can match the same text: slop-guard runs these on every save)
+PHP_CATCH_TYPES = r"\bcatch\s*\(\s*([\w\\]+(?:\s*\|\s*[\w\\]+)*)\s*"
+PHP_CATCH_RETHROW = re.compile(PHP_CATCH_TYPES + r"\$(\w+)\s*\)\s*\{\s*throw\s+\$\2\s*;\s*\}(?!\s*catch\b)", re.I)
+PHP_EMPTY_CATCH = re.compile(PHP_CATCH_TYPES + r"(?:\$\w+\s*)?\)\s*\{\s*\}", re.I)
 
 
 def php_tokens(sources):
@@ -386,7 +388,7 @@ PHP_INTERFACE_METHODS = {"offsetget", "offsetset", "offsetexists", "offsetunset"
 # a docblock that ties a method to something outside it: a Doctrine annotation such as @Route(...), the
 # implementation of an inherited signature, a deprecated alias kept for callers
 PHP_IMPOSED_DOC = re.compile(r"@[A-Z]\w*(\\\w+)*\s*\(|\{?@inheritdoc\b|@deprecated\b", re.I)
-DOC_PARAM = re.compile(r"@param\s+(.+?)\s+&?(?:\.\.\.)?\$(\w+)\s*(.*)$")
+DOC_VAR = re.compile(r"&?(?:\.\.\.)?\$(\w+)")
 DOC_RETURN = re.compile(r"@return\s+(.*)$")
 
 
@@ -541,10 +543,10 @@ def php_docblock_hits(fn):
             summary.append((row + k, line))
     hits, restating = [], []
     for at, line, more in tags:
-        m = DOC_PARAM.match(line)
-        if m:
-            type_, desc = m.group(1), m.group(3)
-            words, declared = name_words(m.group(2)) | name_words(type_), native.get(m.group(2), "")
+        m = DOC_VAR.search(line) if re.match(r"@param\s", line) else None  # @param TYPE $name description
+        if m and line[6:m.start()].strip():
+            type_, desc = line[6:m.start()].strip(), line[m.end():]
+            words, declared = name_words(m.group(1)) | name_words(type_), native.get(m.group(1), "")
         elif DOC_RETURN.match(line):
             type_, desc = split_doc_type(DOC_RETURN.match(line).group(1).strip())
             words, declared = name_words(type_) | name_words(fn["name"] or ""), fn["returns"]

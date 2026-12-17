@@ -1,0 +1,61 @@
+---
+name: deps-review
+description: Review a project's dependencies with sources, changing no file. Mode audit lists every outdated package (installed, wanted, latest) and every known advisory with its link and first fixed version, for npm, pnpm and yarn; private packages never leave the machine.
+argument-hint: "audit [path]"
+arguments: [mode, target]
+disable-model-invocation: true
+allowed-tools: Read Grep Glob Bash(python *deps.py*) Bash(git rev-parse *) Bash(git status *)
+---
+
+# Dependency review
+
+Mode `$mode` · target `$target` · arguments `$ARGUMENTS`
+
+```!
+git status --short
+```
+
+Claude Code fills in the placeholders and command output above, and `${CLAUDE_SKILL_DIR}` (this skill's folder) below. Where they still appear raw, take mode and target from the user's request and run `git status --short` yourself.
+
+**Ask with options.** Settle a doubt by looking first: the repo, its docs, and a web search when the answer is a fact about the world. What only the user can decide, ask as one question with 2 to 4 ready answers, the recommended one first and each saying what it changes; Claude Code's `AskUserQuestion` shows them on screen, other agents number them in the reply.
+
+**Next step.** End every run with the next step of the workflow, worked out from what this run left (the ledger's statuses, failed or blocked units, a question still open, the user's goal): the exact command and its reason in one line, and when two fit, both, the recommended one first; a skill that keeps a `STATUS.md` writes the same command as its next action. Put `/clear` before it (on another agent, a new session) when this run left its state on disk for that command to read; keep the session when the next step answers this run in conversation. When another skill called this one, hand the result back to it instead. When nothing is left, say the workflow is done.
+
+**Lessons.** At the start of a run, read this skill's section of `.supah/LESSONS.md` at the repo root with `sed -n '/^## <skill>[[:space:]]*$/,/^## /p' .supah/LESSONS.md 2>/dev/null || true`, and follow its rules; no output means no lessons yet. Write a lesson only when the user corrects or undoes what this skill did, or when a run ends failed or partial for a cause the skill could have avoided: one entry under `## <skill>` (on first use create the file and add `.supah/` to `.git/info/exclude`) with the date, the trigger (`correction` or `failure`), the evidence (the user's words, the commit or the output), the step it changes, and the rule in one positive line. Keep at most 15 per skill: a lesson that contradicts an older one replaces it, and past 15 the oldest goes. A lesson about this skill's own instructions, true in any project, changes nothing here: draft an issue for guarriellocristianmichele/supah-skills (title, the SKILL.md step, what happened, no code or text from the project) and ask with options: open it with `gh issue create`, save it in `.supah/issue-drafts/`, or drop it. The report names the lessons added, replaced and drafted.
+
+Every claim about a dependency is **sourced**: an outdated version comes from the package manager or the registry, an advisory from the package manager's audit or OSV, each with its link. A claim no source makes stays out of the report, so this skill never invents a reason to upgrade.
+
+## Modes
+
+Read the mode's file in `${CLAUDE_SKILL_DIR}/` and follow it to its completion criterion.
+
+| mode | file | writes |
+|---|---|---|
+| `audit [path]` | `AUDIT.md` | ledger |
+
+Any other mode: show the argument-hint and `.deps-review/STATUS.md`, then stop.
+
+## The script
+
+`python "${CLAUDE_SKILL_DIR}/scripts/deps.py"`, standard library only. `deps.py --help` lists its commands; its exit codes are in the script's docstring. It reads manifests and lockfiles, runs the package manager's own JSON commands, and calls OSV and the public registry for what they miss. Every call that leaves the machine goes through `scripts/transport.py`, which enforces the network choice and refuses a request that carries a private name.
+
+## Network and privacy
+
+The first run asks before anything leaves the machine. The choice is kept in `.deps-review/network.json` and holds for later runs:
+
+- `allow` (recommended): the package manager's commands, plus OSV and the public registry for public packages only.
+- `package-manager`: only the package manager's commands, which reach the registries the project already configures.
+- `offline`: no command and no request; dependencies as declared and locked.
+
+**Private** packages never reach a request: the project's own scopes, scopes and registries `.npmrc` points elsewhere, path, workspace, VCS, URL and alias dependencies. The report lists each one under `not sent` with its reason.
+
+## Ledger
+
+`.deps-review/` at the repo root, the single source of truth across sessions; the script creates it and adds it to the local exclude file (`git rev-parse --git-path info/exclude`), so it stays untracked without touching `.gitignore`.
+
+- `STATUS.md`: last mode and HEAD, network choice, coverage, open counts, next action.
+- `inventory.md`: `| manifest | ecosystem | manager | status |`, status `audited@<sha>`, `failed:<reason>` or `pending`.
+- `findings.json`: the source of truth; `findings.md` shows the same findings one block each. IDs `DEP-001` upward, kept across runs, never reused.
+- `network.json`: the network choice and its date.
+
+Finding status: `open` → `fixed` (set by the next audit that no longer sees it); `fixed` → `open` when it comes back.

@@ -1,0 +1,14 @@
+{
+  "request": {
+    "command": [
+      "yarn",
+      "outdated",
+      "--json"
+    ],
+    "cwd": "."
+  },
+  "response": {
+    "exit": 1,
+    "stdout": "{\"type\":\"info\",\"data\":\"Color legend : \\n \\\"<red>\\\"    : Major Update backward-incompatible updates \\n \\\"<yellow>\\\" : Minor Update backward-compatible features \\n \\\"<green>\\\"  : Patch Update backward-compatible bug fixes\"}\n{\"type\":\"table\",\"data\":{\"head\":[\"Package\",\"Current\",\"Wanted\",\"Latest\",\"Package Type\",\"URL\"],\"body\":[[\"chalk\",\"4.1.2\",\"4.1.2\",\"6.0.1\",\"devDependencies\",\"https://github.com/chalk/chalk#readme\"],[\"local-utils\",\"1.0.0\",\"exotic\",\"exotic\",\"dependencies\",\"file:./packages/local-utils\"],[\"minimist\",\"1.2.5\",\"1.2.5\",\"1.2.8\",\"dependencies\",\"https://github.com/minimistjs/minimist\"],[\"semver\",\"7.5.4\",\"7.5.4\",\"7.8.6\",\"devDependencies\",\"https://github.com/npm/node-semver#readme\"]]}}\n"
+  }
+}

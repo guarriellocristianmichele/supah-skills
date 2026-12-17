@@ -1,0 +1,206 @@
+"""Every call deps-review makes outside the machine goes through Transport: package manager commands and
+HTTP alike. Three things happen here and nowhere else:
+
+- the network choice: `allow` runs package manager commands and direct HTTP, `package-manager` runs only
+  the commands, `offline` runs neither (ADR 0023);
+- the privacy guard: a request that carries a name or scope marked private is refused, a last line behind
+  each ecosystem's own filter;
+- the test seam: with DEPS_REVIEW_REPLAY set to a folder, every call is answered from the recordings in it
+  and nothing runs or leaves the machine; a call with no recording raises ReplayMiss. With
+  DEPS_REVIEW_RECORD set to a folder, real calls are made and each one is saved there as a recording.
+
+A recording is one JSON file: {"request": ..., "response": ...}.
+  command: request {"command": [argv], "cwd": "<dir relative to the root>"},
+           response {"exit": 0, "stdout": "<text, or any JSON value>"} or {"missing": true} (not on PATH)
+  HTTP:    request {"method": "GET", "url": ...} or {"method": "POST", "url": ..., "body": <JSON>},
+           response {"status": 200, "body": <JSON>}
+Requests match exactly, so callers send lists in a stable order. Stdlib only."""
+import glob
+import hashlib
+import json
+import os
+import re
+import subprocess
+import urllib.error
+import urllib.parse
+import urllib.request
+
+CHOICES = ("allow", "package-manager", "offline")
+USER_AGENT = "deps-review (supah-skills)"
+TIMEOUT = 30
+
+
+class ReplayMiss(Exception):
+    """A call the recordings do not answer."""
+
+
+class PrivacyError(Exception):
+    """A request that would carry a private package name."""
+
+
+def find_exe(name):
+    """The full path of name on PATH, searching absolute entries only. On Windows, CreateProcess and
+    shutil.which (Python 3.10) look in the current folder first, where a reviewed project could plant
+    an npm.cmd; a relative entry, an empty one or the current folder itself is skipped for the same
+    reason. FileNotFoundError when name is on no such entry."""
+    here = os.path.normcase(os.path.abspath(os.getcwd()))
+    exts = [""]
+    if os.name == "nt":
+        exts = [e for e in os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD").split(os.pathsep) if e]
+    for folder in os.environ.get("PATH", "").split(os.pathsep):
+        folder = folder.strip().strip('"')
+        if not folder or not os.path.isabs(folder) or os.path.normcase(os.path.abspath(folder)) == here:
+            continue
+        for ext in exts:
+            candidate = os.path.join(folder, name + ext)
+            if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+                return candidate
+    raise FileNotFoundError("%s: not found on PATH" % name)
+
+
+def canonical(value):
+    return json.dumps(value, sort_keys=True, ensure_ascii=False)
+
+
+def strings(value):
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for v in value.values():
+            yield from strings(v)
+    elif isinstance(value, list):
+        for v in value:
+            yield from strings(v)
+
+
+class Transport:
+    def __init__(self, root, choice):
+        self.root = root
+        self.choice = choice
+        self.private_names, self.private_scopes = set(), set()
+        self.commands, self.requests = [], []  # what this run ran and sent, for the report
+        self.replay = os.environ.get("DEPS_REVIEW_REPLAY") or None
+        self.record = None if self.replay else os.environ.get("DEPS_REVIEW_RECORD") or None
+        self.recordings = self._load(self.replay) if self.replay else []
+
+    @property
+    def commands_allowed(self):
+        return self.choice in ("allow", "package-manager")
+
+    @property
+    def http_allowed(self):
+        return self.choice == "allow"
+
+    # -- privacy ---------------------------------------------------------------------------------------
+
+    def mark_private(self, names=(), scopes=()):
+        self.private_names.update(names)
+        self.private_scopes.update(scopes)
+
+    def is_private(self, name):
+        return name in self.private_names or any(name.startswith(scope + "/") for scope in self.private_scopes)
+
+    def _guard(self, url, body):
+        path = urllib.parse.unquote(urllib.parse.urlsplit(url).path)
+        carried = list(strings(body)) + [path]
+        for name in self.private_names:
+            if any(s == name for s in carried) or path.endswith("/" + name) or ("/" + name + "/") in path:
+                raise PrivacyError("refused to send the private package %s to %s" % (name, url))
+        for scope in self.private_scopes:
+            if any(s.startswith(scope + "/") for s in carried) or ("/" + scope + "/") in path:
+                raise PrivacyError("refused to send the private scope %s to %s" % (scope, url))
+
+    # -- recordings ------------------------------------------------------------------------------------
+
+    @staticmethod
+    def _load(folder):
+        found = []
+        for path in sorted(glob.glob(os.path.join(folder, "*.json"))):
+            with open(path, encoding="utf-8") as f:
+                data = json.load(f)
+            found.append((canonical(data["request"]), data["response"]))
+        return found
+
+    def _replayed(self, request):
+        key = canonical(request)
+        for recorded, response in self.recordings:
+            if recorded == key:
+                return response
+        raise ReplayMiss("no recording in %s for %s" % (self.replay, key))
+
+    def _save(self, request, response):
+        os.makedirs(self.record, exist_ok=True)
+        if "command" in request:
+            slug = "-".join(request["command"][:2])
+        else:
+            parts = urllib.parse.urlsplit(request["url"])
+            slug = parts.netloc + "-" + parts.path.split("/")[-1]
+        slug = re.sub(r"[^A-Za-z0-9.@-]+", "-", slug).strip("-")[:60]
+        digest = hashlib.sha1(canonical(request).encode("utf-8")).hexdigest()[:8]
+        with open(os.path.join(self.record, "%s-%s.json" % (slug, digest)), "w", encoding="utf-8", newline="\n") as f:
+            json.dump({"request": request, "response": response}, f, indent=2, ensure_ascii=False)
+            f.write("\n")
+
+    # -- calls -----------------------------------------------------------------------------------------
+
+    def run(self, argv, cwd):
+        """Run a package manager command in cwd. Returns (exit code, stdout text), or None when the
+        program is not installed. Never called when the choice is offline."""
+        assert self.commands_allowed, "a command under the offline choice"
+        rel = os.path.relpath(cwd, self.root).replace(os.sep, "/")
+        request = {"command": list(argv), "cwd": rel}
+        self.commands.append(" ".join(argv) if rel == "." else "%s (in %s)" % (" ".join(argv), rel))
+        if self.replay:
+            response = self._replayed(request)
+        else:
+            try:
+                exe = find_exe(argv[0])
+            except FileNotFoundError:
+                response = {"missing": True}
+            else:
+                done = subprocess.run([exe, *argv[1:]], cwd=cwd, capture_output=True, text=True,
+                                      encoding="utf-8", errors="replace", timeout=600)
+                response = {"exit": done.returncode, "stdout": done.stdout}
+                if done.stderr.strip() and not done.stdout.strip():
+                    response["stderr"] = done.stderr[-2000:]
+            if self.record:
+                saved = dict(response)
+                try:  # JSON output is kept as JSON, so a recording reads and edits like the real thing
+                    saved["stdout"] = json.loads(saved.get("stdout") or "")
+                except ValueError:
+                    pass
+                self._save(request, saved)
+        if response.get("missing"):
+            return None
+        stdout = response.get("stdout", "")
+        return response.get("exit", 0), stdout if isinstance(stdout, str) else json.dumps(stdout)
+
+    def get_json(self, url):
+        return self._http({"method": "GET", "url": url})
+
+    def post_json(self, url, body):
+        return self._http({"method": "POST", "url": url, "body": body})
+
+    def _http(self, request):
+        """The JSON body of a 200 answer; None on any other status. Raises OSError when the host cannot
+        be reached, PrivacyError before a private name would leave."""
+        assert self.http_allowed, "an HTTP request under the %s choice" % self.choice
+        self._guard(request["url"], request.get("body"))
+        self.requests.append("%s %s" % (request["method"], request["url"]))
+        if self.replay:
+            response = self._replayed(request)
+        else:
+            data = None
+            headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
+            if "body" in request:
+                data = json.dumps(request["body"]).encode("utf-8")
+                headers["Content-Type"] = "application/json"
+            req = urllib.request.Request(request["url"], data=data, headers=headers, method=request["method"])
+            try:
+                with urllib.request.urlopen(req, timeout=TIMEOUT) as answer:
+                    response = {"status": answer.status, "body": json.loads(answer.read().decode("utf-8"))}
+            except urllib.error.HTTPError as e:
+                response = {"status": e.code, "body": None}
+            if self.record:
+                self._save(request, response)
+        return response.get("body") if response.get("status") == 200 else None

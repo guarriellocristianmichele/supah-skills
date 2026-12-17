@@ -48,6 +48,7 @@ With no arguments it asks which of four groups your situation is in (code, docs 
 | slop kept out of every session | install the `slop-guard` plugin |
 | writing something new | nothing: ai-slop-prose drafts to its rules |
 | docs that may have drifted from the code | `/doc-truth` |
+| outdated dependencies, or which ones have a known vulnerability | `/deps-review audit` |
 | tests you don't trust | `/mutation-check <file> <test command>` |
 | fine text flagged as slop | keep with reason `fp`, `scan.py verdict`, now and then `scan.py audit` |
 | skills that learn from you and remember your corrections | nothing: each skill keeps lessons in `.supah/LESSONS.md`, each scanner moves a rule's tier after 30 of your verdicts |

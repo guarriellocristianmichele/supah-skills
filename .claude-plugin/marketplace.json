@@ -9,7 +9,7 @@
     {
       "name": "supah-skills",
       "source": "./",
-      "description": "All nine skills: ai-slop-audit, ai-slop-design, ai-slop-prose, buyer-panel, context-audit, doc-truth, mutation-check, orchestrate and supah-help.",
+      "description": "All ten skills: ai-slop-audit, ai-slop-design, ai-slop-prose, buyer-panel, context-audit, deps-review, doc-truth, mutation-check, orchestrate and supah-help.",
       "category": "productivity",
       "keywords": [
         "skills",
@@ -81,6 +81,19 @@
         "tokens",
         "memory",
         "audit"
+      ]
+    },
+    {
+      "name": "deps-review",
+      "source": "./skills/deps-review",
+      "version": "0.16.1",
+      "description": "Review a project's dependencies with sources: outdated packages and known advisories with their first fixed version, with private packages kept off every request.",
+      "category": "development",
+      "keywords": [
+        "dependencies",
+        "security",
+        "npm",
+        "upgrades"
       ]
     },
     {

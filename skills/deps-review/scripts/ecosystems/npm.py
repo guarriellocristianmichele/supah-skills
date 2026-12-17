@@ -61,9 +61,11 @@ def is_public(url):
 
 def registry_config(folder, stop):
     """Scopes sent to a registry other than the public one, and whether the default registry is private:
-    ({scope}, bool). Read from .npmrc (npm, pnpm), .yarnrc (yarn 1) and .yarnrc.yml (yarn 2+) in folder,
-    every folder above it up to stop and the user's home, and from npm_config_registry."""
-    scopes, private_default = set(), False
+    and whether every scoped package must stay home: ({scope}, bool, bool). Read from .npmrc (npm, pnpm),
+    .yarnrc (yarn 1) and .yarnrc.yml (yarn 2+) in folder, every folder above it up to stop and the user's
+    home, and from npm_config_registry. An npmScopes in .yarnrc.yml is never parsed: its presence alone
+    keeps every scoped package home, so a layout this reader does not know cannot leak a name."""
+    scopes, private_default, all_scoped = set(), False, False
     default = os.environ.get("npm_config_registry") or os.environ.get("NPM_CONFIG_REGISTRY")
     if default and not is_public(default):
         private_default = True
@@ -77,19 +79,15 @@ def registry_config(folder, stop):
                         scopes.add(match.group(1)[:-1])
                     else:
                         private_default = True
-        scope = None
-        for line in read_lines(os.path.join(here, ".yarnrc.yml")):
-            top = re.match(r'npmRegistryServer:\s*(\S+)', line)
-            if top and not is_public(top.group(1)):
+        yml = read_lines(os.path.join(here, ".yarnrc.yml"))
+        scoped = any("npmScopes" in line for line in yml)
+        all_scoped = all_scoped or scoped  # scopes there are not parsed: every scoped package stays home
+        for line in yml:  # a server outside npmScopes, wherever it sits on the line, sets the default
+            server = re.search(r"""npmRegistryServer["']?\s*:\s*["']?([^"'\s,}]+)""", line)
+            nested = line[:1].isspace() or "{" in line
+            if server and not is_public(server.group(1)) and not (scoped and nested):
                 private_default = True
-            if re.match(r"\S", line):
-                scope = "" if line.startswith("npmScopes:") else None
-            elif scope is not None and re.match(r"  [\w\"'@.-]+:\s*$", line):
-                scope = "@" + line.strip().rstrip(":").strip("'\"").lstrip("@")
-            elif scope and re.match(r"\s+npmRegistryServer:\s*(\S+)", line):
-                if not is_public(line.split(":", 1)[1]):
-                    scopes.add(scope)
-    return scopes, private_default
+    return scopes, private_default, all_scoped
 
 
 def read_lines(path):
@@ -100,20 +98,24 @@ def read_lines(path):
 
 
 def runs_project_code(manager, folder, stop):
-    """The project file that would make the package manager run code of the project's own, or None:
-    a pnpmfile (pnpm loads it on every command), a yarnPath or plugins in .yarnrc.yml (yarn runs them).
-    yarn 1's yarn-path in .yarnrc is switched off with YARN_IGNORE_PATH instead."""
+    """The project file that could make the package manager run the project's own code, or None. Fails
+    closed: any pnpmfile, or the word pnpmfile in .npmrc, pnpm-workspace.yaml or package.json (pnpm 10
+    has no --ignore-pnpmfile for outdated and audit); yarnPath or plugins anywhere in .yarnrc.yml, or
+    yarn-path anywhere in .yarnrc."""
     for here in list(folders(folder, stop))[:-1]:
         if manager == "pnpm":
-            if os.path.isfile(os.path.join(here, ".pnpmfile.cjs")):
-                return os.path.relpath(os.path.join(here, ".pnpmfile.cjs"), stop).replace(os.sep, "/")
-            if any(re.match(r"\s*(global-)?pnpmfile\s*=", line) for line in read_lines(os.path.join(here, ".npmrc"))):
-                return "the pnpmfile setting in .npmrc"
+            for name in sorted(os.listdir(here)):
+                if name.lower().startswith(".pnpmfile"):
+                    return os.path.relpath(os.path.join(here, name), stop).replace(os.sep, "/")
+            for name in (".npmrc", "pnpm-workspace.yaml", "package.json"):
+                if any("pnpmfile" in line.lower() for line in read_lines(os.path.join(here, name))):
+                    return "pnpmfile in %s" % name
         if manager == "yarn":
-            for line in read_lines(os.path.join(here, ".yarnrc.yml")):
-                key = re.match(r"(yarnPath|plugins):", line)
-                if key:
-                    return "%s in .yarnrc.yml" % key.group(1)
+            for name, keys in ((".yarnrc.yml", ("yarnPath", "plugins")), (".yarnrc", ("yarn-path",))):
+                text = "\n".join(read_lines(os.path.join(here, name))).lower()
+                for key in keys:
+                    if key.lower() in text:
+                        return "%s in %s" % (key, name)
     return None
 
 
@@ -339,12 +341,13 @@ def audit(manifest, transport):
 
     # privacy: what never leaves the machine
     own = {n.split("/")[0] for n in [package.get("name") or ""] if n.startswith("@")}
-    npmrc, private_default = registry_config(folder, root)
+    npmrc, private_default, all_scoped = registry_config(folder, root)
     reasons = {}
     for name in sorted(set(declared) | set(locked)):
         scope = name.split("/")[0] if name.startswith("@") else None
         spec = declared.get(name, (None, False))[0]
         reason = ("own scope" if scope in own else "private registry" if scope in npmrc
+                  else "npmScopes in .yarnrc.yml" if scope and all_scoped
                   else spec_reason(spec) or next((r for _, r in locked.get(name, []) if r), None)
                   or ("private registry" if private_default else None))
         if reason:

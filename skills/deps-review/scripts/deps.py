@@ -135,11 +135,14 @@ def audit(args):
     ledger.create()
     if args.network:
         ledger.set_network(args.network)
-    choice = ledger.network()
+    choice = args.network or ledger.network()
     modules = ecosystems.load()
     if choice is None:
         step = next_step([], None)
         ledger.write_status("audit", None, "0 manifests audited (waiting for the network choice)", [], step)
+        if not ledger.verified():
+            print("git could not confirm that %s/ is untracked, so no stored choice is used: pass --network on "
+                  "each run, or run inside a git repository with git on PATH." % FOLDER)
         print(ask(modules) + "\nNext: " + step)
         return 4
 

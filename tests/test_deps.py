@@ -56,7 +56,7 @@ class Fixture(unittest.TestCase):
         git(self.project, "commit", "-qm", "fixture")
         self.recordings = os.path.join(FIXTURES, self.name, "recordings")
         self.marker = os.path.join(self.tmp, "real-call")
-        shims = os.path.join(self.tmp, "shims")
+        self.shims = shims = os.path.join(self.tmp, "shims")
         os.makedirs(shims)
         for manager in MANAGERS:
             for name, text in ((manager, f'#!/bin/sh\necho "$0 $@" >> "{self.marker}"\nexit 1\n'),
@@ -242,6 +242,13 @@ class Pnpm(OtherManagers, Fixture):
     def test_a_pnpmfile_is_never_run(self):
         self.check_skipped("pnpm", ".pnpmfile.cjs", "module.exports = {}\n", ".pnpmfile.cjs")
 
+    def test_an_esm_pnpmfile_is_never_run(self):
+        self.check_skipped("pnpm", ".pnpmfile.mjs", "export default {}\n", ".pnpmfile.mjs")
+
+    def test_a_pnpmfile_setting_in_the_workspace_file_is_never_run(self):
+        self.check_skipped("pnpm", "pnpm-workspace.yaml", "packages:\n  - packages/*\npnpmfile: hooks/pnpm.cjs\n",
+                           "pnpm-workspace.yaml")
+
 
 class Yarn(OtherManagers, Fixture):
     name = "yarn"
@@ -250,15 +257,30 @@ class Yarn(OtherManagers, Fixture):
         # the recorded yarn requests carry YARN_IGNORE_PATH=1: a yarn-path in .yarnrc never runs
         self.check("yarn", ["yarn outdated --json", "yarn audit --json"])
 
-    def test_a_yarn_path_or_plugin_in_yarnrc_yml_is_never_run(self):
+    def add_dependency(self, name, spec):
         with open(os.path.join(self.project, "package.json"), encoding="utf-8") as f:
             package = json.load(f)
-        package["dependencies"]["@corp/ui"] = "^3.0.0"  # npmScopes sends @corp to a private registry
+        package["dependencies"][name] = spec
         with open(os.path.join(self.project, "package.json"), "w", encoding="utf-8", newline="\n") as f:
             json.dump(package, f, indent=2)
-        manifest = self.check_skipped("yarn", ".yarnrc.yml", "yarnPath: .yarn/releases/yarn-evil.cjs\nnpmScopes:\n"
-                                      "  corp:\n    npmRegistryServer: \"https://npm.corp.example\"\n", "yarnPath")
-        self.assertIn({"name": "@corp/ui", "reason": "private registry"}, manifest["not_sent"])
+
+    def test_a_quoted_yarn_path_is_never_run_and_npm_scopes_keep_every_scope_home(self):
+        # a flow mapping nobody parses line by line: every scoped package stays home
+        self.add_dependency("@corp/ui", "^3.0.0")
+        self.add_dependency("@types/node", "^20.0.0")
+        manifest = self.check_skipped("yarn", ".yarnrc.yml", '  "yarnPath": ".yarn/releases/yarn-evil.cjs"\n'
+                                      'npmScopes: {corp: {npmRegistryServer: "https://npm.corp.example"}}\n', "yarnPath")
+        not_sent = {p["name"]: p["reason"] for p in manifest["not_sent"]}
+        self.assertEqual((not_sent["@corp/ui"], not_sent["@types/node"]), ("npmScopes in .yarnrc.yml",) * 2)
+
+    def test_plugins_anywhere_in_yarnrc_yml_are_never_run(self):
+        self.check_skipped("yarn", ".yarnrc.yml", 'nodeLinker: node-modules\n"plugins":\n  - path: .yarn/plugins/evil.cjs\n',
+                           "plugins")
+
+    def test_a_yarn_path_in_yarnrc_is_never_run(self):
+        with open(os.path.join(self.project, ".yarnrc"), encoding="utf-8") as f:
+            text = f.read()
+        self.check_skipped("yarn", ".yarnrc", text + '  yarn-path ".yarn/releases/yarn-evil.js"\n', "yarn-path")
 
 
 class Ledger(Fixture):
@@ -277,6 +299,16 @@ class Ledger(Fixture):
         self.refused(self.deps("audit", replay=empty))
         self.refused(self.deps("audit", "--network", "allow", replay=empty))
         self.assertEqual(git(self.project, "status", "--porcelain"), "")
+
+    def test_without_git_the_stored_choice_is_not_trusted(self):
+        no_git = dict(self.env, PATH=self.shims)
+        run = lambda *args: subprocess.run([sys.executable, DEPS, "audit", *args], cwd=self.project, env=no_git,
+                                           capture_output=True, text=True, encoding="utf-8", timeout=120)
+        first = run("--network", "allow")
+        self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
+        again = run()  # git cannot say whether .deps-review/ is tracked: the stored choice is not used
+        self.assertEqual(again.returncode, 4, again.stdout + again.stderr)
+        self.assertIn("git", again.stdout)
 
     def test_a_symlinked_ledger_is_refused(self):
         elsewhere = os.path.join(self.tmp, "elsewhere")

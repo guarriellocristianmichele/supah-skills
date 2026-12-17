@@ -36,6 +36,13 @@ class Ledger:
     def path(self, name):
         return os.path.join(self.dir, name)
 
+    def verified(self):
+        """Whether git confirmed that the ledger is untracked. Without git, or outside a repository, it
+        cannot, and a stored network choice is not used."""
+        if not hasattr(self, "_verified"):
+            self._verified = git(self.root, "ls-files", "--", FOLDER) == ""
+        return self._verified
+
     def untrusted(self):
         """Why the ledger cannot be trusted, or None. A ledger the repository tracks, or one that is a
         link, could carry a network choice the user never made, or send writes outside the repository."""
@@ -90,7 +97,8 @@ class Ledger:
     # -- network choice --------------------------------------------------------------------------------
 
     def network(self):
-        return self.read_json("network.json", {}).get("choice")
+        """The stored network choice, used only when git confirms the ledger is untracked."""
+        return self.read_json("network.json", {}).get("choice") if self.verified() else None
 
     def set_network(self, choice):
         self.write_json("network.json", {"choice": choice, "date": datetime.date.today().isoformat()})

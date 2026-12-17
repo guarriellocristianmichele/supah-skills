@@ -285,6 +285,16 @@ def cmd_sample(args):
 #   points (`lace(name)`) and a V8 test of indirect eval.
 # - restating-docstring/py: the fps are Home Assistant methods, whose linter requires a docstring.
 # - annotated-isinstance/py: the fp is a public crypto API checking its argument's class.
+#
+# 2026-12-17, #67, judged by the model that added the rules (seed 0; offer a human audit of these samples):
+# - async-without-await/py, --n 10: the fps are Home Assistant platform hooks and aioamqp consumers, which
+#   the framework calls as coroutines, and a test double of an async API; js, --n 10: a plugin method marked
+#   `eslint-disable require-await` and placeholder bodies standing in for an async call.
+# - unused-parameter/py, --n 12: the fps are signatures a caller fixes (Home Assistant setup hooks, Ansible
+#   and OPC UA callbacks, KBEngine events, dispatch tables of sibling functions) and dummy bodies; js, --n 12:
+#   Express handlers, event and node callbacks, placeholders; the real ones are mostly unused injected
+#   AngularJS and Aurelia services. php, --n 12: simulated or placeholder bodies, xajax and Drupal callbacks.
+# - bool-return/js: one hit in the corpus, none judged.
 PRECISION = {
     "placeholder/py": (6, 8), "step-comment/py": (4, 8), "restating-comment/py": (8, 8),
     "restating-docstring/py": (5, 8), "catch-rethrow/py": (7, 8), "swallowed-exception/py": (9, 15),
@@ -292,6 +302,8 @@ PRECISION = {
     "placeholder/js": (5, 5), "step-comment/js": (3, 6), "restating-comment/js": (8, 8),
     "catch-rethrow/js": (4, 4), "swallowed-exception/js": (1, 5), "forwarding-wrapper/js": (5, 8),
     "placeholder/php": (8, 8), "step-comment/php": (8, 8), "restating-comment/php": (6, 8),
+    "async-without-await/py": (2, 10), "async-without-await/js": (6, 10),
+    "unused-parameter/py": (1, 12), "unused-parameter/js": (6, 12), "unused-parameter/php": (3, 12),
 }
 S_PRECISION, M_PRECISION, MIN_JUDGED = 0.9, 0.7, 8
 

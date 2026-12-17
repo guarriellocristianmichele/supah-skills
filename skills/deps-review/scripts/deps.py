@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """deps-review: a project's dependencies with sources. Stdlib only.
 
-  deps.py audit [path] [--network allow|package-manager|offline] [--json]
+  deps.py audit [path] [--network allow|package-manager|offline] [--json] [--list | --manifest PATH ...]
   deps.py plan [--json]
   deps.py publish [B<n> ...] [--route github|local] [--approve] [--record B<n>=<ref> ...] [--json]
 
@@ -10,6 +10,13 @@ outdated and audit commands, fills the gaps from OSV and the public registry, re
 GitHub releases (gh api) for what it brings and what it breaks, searches the code for the APIs it
 removes or deprecates, adds end-of-life dates from endoflife.date, and writes the ledger in
 .deps-review/ at the repository root. It changes no tracked file.
+
+An audit is a run over the manifests under path (test fixture folders left out and named), each audited
+in its own folder and written into the ledger as soon as it finishes. A run left unfinished (an
+interruption, a crash) resumes at its next pending manifest when the same path is audited again; a
+finished run makes the next audit start over. --list starts or resumes the run and lists its pending
+manifests without running anything; --manifest audits one of them, so parallel processes (orchestrate
+workers) can share a run, and a final `audit [path]` prints the whole run's report.
 
 The first run needs a network choice; without one in the ledger or on the command line it sends nothing
 and exits 4 with the options:
@@ -31,8 +38,10 @@ tracks or that is a link, refused before anything runs.
 Testing: DEPS_REVIEW_REPLAY=<folder> answers every command and HTTP call from recordings, and
 DEPS_REVIEW_RECORD=<folder> saves real ones there (format in transport.py)."""
 import argparse
+import datetime
 import json
 import os
+import re
 import sys
 from collections import Counter
 
@@ -45,19 +54,36 @@ from ledger import FOLDER, Ledger, git, render_findings
 from transport import CHOICES, PrivacyError, ReplayMiss, Transport
 
 SKIP = {"node_modules", "vendor", "__pycache__", "venv", "bower_components"}
+FIXTURES = {"fixtures", "__fixtures__", "testdata"}  # test data: its manifests are never installed
+
+
+def manifest_in(files, module):
+    return next((n for n in module.MANIFESTS if n in files), None)
+
+
+def folders(top):
+    """os.walk without dependency, virtualenv and dot folders; a caller may prune the yielded dirs."""
+    for folder, dirs, files in os.walk(top):
+        dirs[:] = sorted(d for d in dirs if d not in SKIP and not d.startswith("."))
+        yield folder, dirs, files
 
 
 def discover(top, modules):
-    """(absolute manifest path, module) for every folder under top holding a manifest, one per folder and
-    ecosystem: the first name in the module's MANIFESTS order."""
-    found = []
-    for folder, dirs, files in os.walk(top):
-        dirs[:] = sorted(d for d in dirs if d not in SKIP and not d.startswith("."))
+    """([(absolute manifest path, module)], [(fixture folder, manifest count)]) for every folder under top
+    holding a manifest, one per folder and ecosystem: the first name in the module's MANIFESTS order.
+    Folders named in FIXTURES are left out and counted: pass one as top to audit it."""
+    found, skipped = [], []
+    for folder, dirs, files in folders(top):
+        for d in [d for d in dirs if d in FIXTURES]:
+            dirs.remove(d)
+            count = sum(bool(manifest_in(f, m)) for _, _, f in folders(os.path.join(folder, d)) for m in modules)
+            if count:
+                skipped.append((os.path.join(folder, d), count))
         for module in modules:
-            name = next((n for n in module.MANIFESTS if n in files), None)
+            name = manifest_in(files, module)
             if name:
                 found.append((os.path.join(folder, name), module))
-    return found
+    return found, skipped
 
 
 def ask(modules):
@@ -114,8 +140,10 @@ def impact_lines(item, shown=3):
     return out
 
 
-def text_report(reports, transport, choice, next_line):
-    out = ["deps-review audit · network: %s · %d manifest%s" % (choice, len(reports), "" if len(reports) == 1 else "s")]
+def text_report(reports, transport, choice, next_line, earlier=0, skipped=()):
+    out = ["deps-review audit · network: %s · %d manifest%s%s" % (
+        choice, len(reports), "" if len(reports) == 1 else "s",
+        " (%d audited earlier in this run)" % earlier if earlier else "")]
     if any(o.get("impact", {}).get("benefits") for r in reports for o in r["outdated"]):
         out.append(QUOTED)
     for r in reports:
@@ -147,6 +175,7 @@ def text_report(reports, transport, choice, next_line):
             out.append("  note: " + note)
     hosts = Counter(req.split("/")[2] for req in transport.requests)
     out.append("")
+    out += skipped_lines(skipped)
     out.append("sent: %d command%s, %d HTTP request%s%s" % (
         len(transport.commands), "" if len(transport.commands) == 1 else "s", len(transport.requests),
         "" if len(transport.requests) == 1 else "s", " (%s)" % ", ".join("%s %d" % h for h in sorted(hosts.items())) if hosts else ""))
@@ -184,46 +213,191 @@ def audit(args):
         print(ask(modules) + "\nNext: " + step)
         return 4
 
+    if args.manifest:
+        run = load_run(ledger, root, modules) if ledger.verified() else None
+        paths = [m.replace("\\", "/").removeprefix("./") for m in args.manifest]
+        known = {row["path"] for row in run["manifests"]} if run and not run["complete"] else set()
+        unknown = [m for m in paths if m not in known]
+        if unknown:
+            print("deps.py: %s: not a manifest of the audit in progress; start one with `deps.py audit [path] --list`"
+                  % ", ".join(unknown), file=sys.stderr)
+            return 2
+    else:
+        run = start_run(ledger, root, start, modules)
+        paths = [row["path"] for row in run["manifests"] if row["status"] == "pending"]
+    if args.list:
+        return list_run(run, choice, args.json)
+
+    earlier = sum(row["status"] != "pending" for row in run["manifests"]) if not args.manifest else 0
     transport = Transport(root, choice)
-    found = discover(start, modules)
-    reports, rows = [], []
+    module = {m.NAME: m for m in modules}
+    rows = {row["path"]: row for row in run["manifests"]}
     head = ledger.head()
-    cache = {}  # releases, endoflife.date answers: fetched once per run
-    for manifest, module in found:
-        rel = os.path.relpath(manifest, root).replace(os.sep, "/")
-        try:
-            report = module.audit(manifest, transport)
-            status = "audited@%s" % head
-        except (ReplayMiss, PrivacyError):
-            raise
-        except Exception as e:  # one broken manifest must not hide the others
-            report = ecosystems.report("?")
-            report["failed"] = "%s: %s" % (type(e).__name__, e)
-            status = "failed:%s" % type(e).__name__
-        if not report.get("failed"):
-            try:
-                impact.annotate(report, module, manifest, transport, cache)
-            except (ReplayMiss, PrivacyError):
-                raise
-            except OSError as e:
-                report["notes"].append("changelog or end-of-life dates incomplete, a host was unreachable: %s" % e)
-            except Exception as e:  # the audit's findings stand without the impact
-                report["notes"].append("upgrade impact not read: %s: %s" % (type(e).__name__, e))
-        report.update(path=rel, ecosystem=module.NAME)
-        reports.append(report)
-        rows.append((rel, module.NAME, report["manager"], status))
-    findings = ledger.record(reports)
-    ledger.write_inventory(rows)
-    step = next_step(reports, choice)
-    audited = sum(not r.get("failed") for r in reports)
-    ledger.write_status("audit", choice, "%d/%d manifests audited" % (audited, len(reports)), findings, step,
-                        [s for r in reports for s in r.get("support", [])])
+    cache = {}  # releases, endoflife.date answers: fetched once per process
+    for rel in paths:
+        report = audit_one(os.path.join(root, rel), module[rows[rel]["ecosystem"]], transport, cache)
+        report.update(path=rel, ecosystem=rows[rel]["ecosystem"])
+        status = "failed:%s" % report["failed"].split(":")[0] if report.get("failed") else "audited@%s" % head
+        run = checkpoint(ledger, root, modules, report, status, choice)
+    if args.manifest:
+        reports = [row["report"] for row in run["manifests"] if row["path"] in paths]
+        left = sum(row["status"] == "pending" for row in run["manifests"])
+        step = ("`/deps-review audit` (resumes the run: %d manifest%s still pending)" % (left, "" if left == 1 else "s")
+                if left else "`/deps-review audit` (every manifest is audited: closes the run with the whole report)")
+    else:
+        with ledger.lock():
+            run = load_run(ledger, root, modules) or run
+            run["complete"] = True
+            ledger.write_json("run.json", run)
+            reports = [row["report"] for row in run["manifests"] if row["report"]]
+            step = next_step(reports, choice)
+            write_status(ledger, run, choice, step)
+    skipped = run.get("skipped", []) if not args.manifest else []
     if args.json:
         print(json.dumps({"network": {"choice": choice, "commands": transport.commands, "requests": transport.requests},
-                          "manifests": reports, "next": step}, indent=2, ensure_ascii=False))
+                          "manifests": reports, "skipped": skipped, "next": step}, indent=2, ensure_ascii=False))
     else:
-        print(text_report(reports, transport, choice, step))
+        print(text_report(reports, transport, choice, step, earlier, skipped))
     return 0
+
+
+STATUS = re.compile(r"pending|audited@(?:[0-9a-f]{4,40}|-)|failed:\w+")
+MANAGER = re.compile(r"[\w.?-]{1,20}")
+
+
+def safe_manifest(root, path, module):
+    """Whether path, read back from run.json, names a manifest file of module inside root: relative, in
+    forward slashes, no `.` or `..` segment, a file name from the module's MANIFESTS, and still inside the
+    root once links are resolved. run.json is a file on disk, and its paths choose where commands run."""
+    if module is None or not isinstance(path, str) or not path or "\\" in path or os.path.splitdrive(path)[0]:
+        return False
+    parts = path.split("/")
+    if os.path.isabs(path) or any(p in ("", ".", "..") for p in parts) or parts[-1] not in module.MANIFESTS:
+        return False
+    top = os.path.normcase(os.path.realpath(root))
+    full = os.path.normcase(os.path.realpath(os.path.join(root, *parts)))
+    return full.startswith(top.rstrip(os.sep) + os.sep) and os.path.isfile(full)
+
+
+def load_run(ledger, root, modules):
+    """run.json with only the rows this script could have written: a safe manifest path of a known
+    ecosystem, a status in the script's own shape, and a report for every row that is not pending (a row
+    without one is pending again). None when the file is missing or not a run."""
+    run = ledger.read_json("run.json", None)
+    if not isinstance(run, dict) or not isinstance(run.get("manifests"), list):
+        return None
+    module = {m.NAME: m for m in modules}
+    rows = []
+    for row in run["manifests"]:
+        if not isinstance(row, dict) or not safe_manifest(root, row.get("path"), module.get(row.get("ecosystem"))):
+            continue
+        status, report = row.get("status"), row.get("report")
+        done = isinstance(status, str) and STATUS.fullmatch(status) and status != "pending" and isinstance(report, dict)
+        manager = row.get("manager") if isinstance(row.get("manager"), str) and MANAGER.fullmatch(row["manager"]) else "-"
+        if done:
+            report.update(path=row["path"], ecosystem=row["ecosystem"])
+        rows.append({"path": row["path"], "ecosystem": row["ecosystem"], "manager": manager if done else "-",
+                     "status": status if done else "pending", "report": report if done else None})
+    skipped = [s for s in run.get("skipped") or [] if isinstance(s, dict) and isinstance(s.get("folder"), str)
+               and isinstance(s.get("manifests"), int)]
+    return {"scope": run.get("scope"), "started": run.get("started"), "complete": run.get("complete") is True,
+            "skipped": skipped, "manifests": rows}
+
+
+def start_run(ledger, root, start, modules):
+    """The run this audit continues: the unfinished one over the same path, else a new one. Either way the
+    manifests are the ones found under start; an unfinished run lends only the status and report of each
+    manifest it already audited. Without git confirming the ledger is untracked, nothing is resumed."""
+    scope = os.path.relpath(start, root).replace(os.sep, "/")
+    with ledger.lock():
+        stored = load_run(ledger, root, modules) if ledger.verified() else None
+        resumed = stored is not None and not stored["complete"] and stored["scope"] == scope
+        done = {r["path"]: r for r in stored["manifests"] if r["report"]} if resumed else {}
+        found, skipped = discover(start, modules)
+        rows = []
+        for manifest, module in found:
+            rel = os.path.relpath(manifest, root).replace(os.sep, "/")
+            old = done.get(rel)
+            rows.append(old if old and old["ecosystem"] == module.NAME else
+                        {"path": rel, "ecosystem": module.NAME, "manager": "-", "status": "pending", "report": None})
+        run = {"scope": scope, "complete": False,
+               "started": stored["started"] if resumed else datetime.datetime.now().isoformat(timespec="seconds"),
+               "skipped": [{"folder": os.path.relpath(f, root).replace(os.sep, "/"), "manifests": n} for f, n in skipped],
+               "manifests": rows}
+        ledger.write_json("run.json", run)
+        ledger.write_inventory([(r["path"], r["ecosystem"], r["manager"], r["status"]) for r in run["manifests"]])
+        return run
+
+
+def audit_one(manifest, module, transport, cache):
+    """One manifest's report, in a context of its own: its own package manager run in its folder, its own
+    lockfile and code. A broken manifest gives a failed report instead of stopping the others."""
+    try:
+        report = module.audit(manifest, transport)
+    except (ReplayMiss, PrivacyError):
+        raise
+    except Exception as e:
+        report = ecosystems.report("?")
+        report["failed"] = "%s: %s" % (type(e).__name__, e)
+        return report
+    try:
+        impact.annotate(report, module, manifest, transport, cache)
+    except (ReplayMiss, PrivacyError):
+        raise
+    except OSError as e:
+        report["notes"].append("changelog or end-of-life dates incomplete, a host was unreachable: %s" % e)
+    except Exception as e:  # the audit's findings stand without the impact
+        report["notes"].append("upgrade impact not read: %s: %s" % (type(e).__name__, e))
+    return report
+
+
+def checkpoint(ledger, root, modules, report, status, choice):
+    """Write one audited manifest into the ledger: its findings, its inventory row, its report for the run's
+    final output, and STATUS.md. An audit stopped after this point resumes at the next pending manifest."""
+    with ledger.lock():
+        run = load_run(ledger, root, modules)
+        ledger.record([report])  # gives the report's findings their ids
+        row = next(r for r in run["manifests"] if r["path"] == report["path"])
+        row.update(manager=report["manager"], status=status, report=report)
+        ledger.write_json("run.json", run)
+        ledger.write_inventory([(r["path"], r["ecosystem"], r["manager"], r["status"]) for r in run["manifests"]])
+        pending = [r["path"] for r in run["manifests"] if r["status"] == "pending"]
+        step = ("`/deps-review audit` (resumes the run at %s)" % pending[0] if pending
+                else next_step([r["report"] for r in run["manifests"]], choice))
+        write_status(ledger, run, choice, step)
+    return run
+
+
+def write_status(ledger, run, choice, step):
+    reports = [r["report"] for r in run["manifests"] if r["report"]]
+    audited = sum(r["status"].startswith("audited@") for r in run["manifests"])
+    coverage = "%d/%d manifests audited%s" % (audited, len(run["manifests"]), "" if run["complete"] else " (run in progress)")
+    ledger.write_status("audit", choice, coverage, ledger.read_json("findings.json", {"findings": []})["findings"], step,
+                        [s for r in reports for s in r.get("support", [])])
+
+
+def list_run(run, choice, as_json):
+    """The run's manifests, for a caller that fans the pending ones out (one `--manifest` per unit)."""
+    pending = [r["path"] for r in run["manifests"] if r["status"] == "pending"]
+    step = ("`deps.py audit --manifest <path>` for each pending manifest (through orchestrate when more than 3), "
+            "then `/deps-review audit`" if pending else "`/deps-review audit` (closes the run with the whole report)")
+    if as_json:
+        print(json.dumps({"network": {"choice": choice}, "scope": run["scope"], "pending": pending,
+                          "manifests": [{k: r[k] for k in ("path", "ecosystem", "status")} for r in run["manifests"]],
+                          "skipped": run.get("skipped", []), "next": step}, indent=2, ensure_ascii=False))
+        return 0
+    out = ["deps-review audit run over %s · network: %s · %d manifests, %d pending" % (
+        run["scope"], choice, len(run["manifests"]), len(pending))]
+    out += ["  %s (%s)" % (r["path"], r["ecosystem"]) for r in run["manifests"] if r["status"] == "pending"]
+    out += skipped_lines(run.get("skipped", []))
+    out.append("Next: " + step)
+    print("\n".join(out))
+    return 0
+
+
+def skipped_lines(skipped):
+    return ["left out: %s (%d manifest%s in a test fixture folder; pass the folder as path to audit it)"
+            % (s["folder"], s["manifests"], "" if s["manifests"] == 1 else "s") for s in skipped]
 
 
 def open_ledger(mode):
@@ -261,7 +435,8 @@ def plan(args):
     ledger = open_ledger("plan")
     if not ledger:
         return 6 if ledger is None else 0
-    result, data = batches.make(ledger)
+    with ledger.lock():  # an audit's checkpoint may write findings.json meanwhile
+        result, data = batches.make(ledger)
     planned = [b for b in result["batches"] if b["status"] == "planned"]
     unpublished = [b for b in planned if not b["issue"]]
     if unpublished:
@@ -289,6 +464,10 @@ def main(argv=None):
     p.add_argument("path", nargs="?", help="folder to search for manifests (default: the repository root)")
     p.add_argument("--network", choices=CHOICES, help="record the network choice and use it")
     p.add_argument("--json", action="store_true", help="print the report as JSON")
+    p.add_argument("--list", action="store_true",
+                   help="start or resume the run and list its manifests; runs and sends nothing")
+    p.add_argument("--manifest", action="append", metavar="PATH",
+                   help="audit only this manifest of the run in progress (repeatable): one unit of a fan-out")
     p = sub.add_parser("plan", help="order the open findings into batches; writes only the ledger")
     p.add_argument("--json", action="store_true", help="print the plan as JSON")
     p = sub.add_parser("publish", help="draft one issue per batch and a map issue; --approve publishes them")

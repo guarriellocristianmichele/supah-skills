@@ -10,7 +10,7 @@ import urllib.parse
 import osv
 import versions
 from ecosystems import report as empty_report
-from ecosystems._common import Unreadable, config_json, json_doc, read_json
+from ecosystems._common import Unreadable, config_json, json_doc, read_json, rel
 
 NAME = "composer"
 MANIFESTS = ("composer.json",)
@@ -74,7 +74,7 @@ def runtimes(manifest, root):
     except (OSError, ValueError, AttributeError):
         return []
     if isinstance(php, str) and re.search(r"\d", php):
-        where = os.path.relpath(manifest, root).replace(os.sep, "/")
+        where = rel(manifest, root)
         return [{"product": "php", "version": php.strip(), "declared_in": "%s require.php" % where}]
     return []
 

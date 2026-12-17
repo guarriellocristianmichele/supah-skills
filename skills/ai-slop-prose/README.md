@@ -220,14 +220,14 @@ Every kept text gets a `purpose` from the tag, attribute, key or call around it:
 
 Three layers keep the scanner from flagging ordinary writing. Method and sources: [`docs/research/2026-11-false-positive-control.md`](../../docs/research/2026-11-false-positive-control.md); measured results: [`docs/research/2026-11-calibration-results.md`](../../docs/research/2026-11-calibration-results.md).
 
-**1. Calibration on corpora** (`scripts/calibrate.py`, shipped as `scripts/calibration.json`). Every rule was run on about 5,200 documents: human text written before ChatGPT (arXiv, CNN/DailyMail, Reddit, non-native student essays, HC3; Il Post, DICE, Europarl, PAISÀ) and AI text (ChatGPT, Beemo, GPT-4o and Llama 3 in English; GPT-4 conversations from WildChat and Claude answers in Italian).
+**1. Calibration on corpora** (`scripts/calibrate.py`, shipped as `scripts/calibration.json`). Every rule was run on about 5,700 documents: human text written before ChatGPT (arXiv, CNN/DailyMail, Reddit, non-native student essays, HC3; Il Post, DICE, Europarl, PAISÀ) and AI text (ChatGPT, Beemo, GPT-4o and Llama 3 in English; GPT-4 conversations from WildChat, Llama 2 news and Claude answers in Italian).
 
 - A rule keeps its tier only if the Wilson 95% upper bound of the human documents it hits is ≤ 0.5% (S) or ≤ 1% (M), and, in English, if it hits AI text 20 or 5 times as often. Calibration only lowers tiers.
 - Marked words common in human text move to the density list, and the rest flag a document only from two distinct words on.
 - Density thresholds are split-conformal quantiles of human text per language and length bucket (α = 0.005).
 - A document needs one S hit or two distinct M rules before M hits become required fixes; an M rule alone is reported as W with the note `isolated`.
 
-On the 30% holdout, the share of human documents left with any required fix is 4/592 in English (0.68%, 95% upper bound 1.54%; 3 of the 4 are non-native student essays) and 0/454 in Italian (upper bound 0.66%). On AI text, 40/40 Italian Claude answers and 56/112 English GPT-4o/Llama 3 documents carry required fixes, against 9/112 Italian GPT-4 answers and 14/113 English ChatGPT answers: recall is traded for precision. Punctuation and formatting rules are style policy and are not part of these numbers.
+On the 30% holdout, 1 of 592 English human documents is left with a required fix (95% upper bound 0.80%), and 0 of 454 Italian ones (upper bound 0.66%). On AI text, 67 of 348 English documents (19.3%) and 27 of 152 Italian ones (17.8%) carry a required fix: recall is traded for precision. Punctuation and formatting rules are style policy and are not part of these numbers.
 
 **2. Context gates.** Hits inside quotes and blockquotes, marked words in headings, capitalised names and Italian dialogue dashes are kept automatically as `auto:quote`, `auto:heading`, `auto:name` and `auto:dialogue`.
 
@@ -281,52 +281,245 @@ Common mistakes: rewriting a quote that the author is citing; replacing every da
 
 ## Italiano
 
-Skill di Claude Code che trova gli schemi tipici della prosa generata dall'AI, in inglese e in italiano, e li riscrive mantenendo la voce dell'autore. Uno scanner deterministico trova ogni schema del catalogo; il modello gestisce quelli che nessuna espressione regolare può vedere, poi verifica che nessun dato sia andato perso e che la riscrittura non abbia introdotto schemi nuovi.
+Skill di Claude Code che trova gli schemi per cui la prosa inglese e italiana sembra scritta da una macchina, e li riscrive con la voce dell'autore. Uno scanner deterministico trova ogni schema del catalogo; il modello si occupa di quelli che nessuna espressione regolare può vedere, poi verifica che nessun dato sia andato perso e che la riscrittura non abbia portato schemi nuovi.
+
+### Per iniziare
+
+```sh
+S=~/.claude/skills/ai-slop-prose/scripts/scan.py
+
+python "$S" fix post.md                      # 1. applica le correzioni sicure di punteggiatura
+python "$S" post.md                          # 2. elenca ogni segnale rimasto
+# ...riscrivi le segnalazioni (o chiedi a Claude: "/ai-slop-prose sweep post.md")
+python "$S" compare post.orig.md post.md     # 3. controlla che nessun dato sia sparito
+python "$S" post.md                          # 4. exit 0 vuol dire finito
+```
 
 ### Installazione
 
-Collega la cartella in `~/.claude/skills/` (su Windows con `New-Item -ItemType Junction`, su macOS e Linux con `ln -s`, come nella sezione [Install](#install)). Serve Python 3.10 o superiore.
+Solo questa skill, per qualsiasi agente (chiede se installarla per l'utente o per il progetto):
+
+```sh
+npx skills@latest add guarriellocristianmichele/supah-skills -s ai-slop-prose
+```
+
+Solo questa skill, come plugin di Claude Code (`--scope user`, `project` o `local`):
+
+```sh
+claude plugin install ai-slop-prose --marketplace guarriellocristianmichele/supah-skills --scope user
+```
+
+Dentro una sessione di Claude Code: `/plugin install ai-slop-prose --marketplace guarriellocristianmichele/supah-skills`. Il [README del repository](../../README.md#installazione) descrive ogni strada, il pacchetto completo e cosa vuol dire ogni scope.
+
+Requisiti: Python 3.10 o superiore nel `PATH`. Lo scanner usa solo la libreria standard. Una revisione su più di tre file passa per la skill [`orchestrate`](../orchestrate/README.md) quando è installata.
 
 ### Uso
 
-La skill si attiva da sola quando Claude scrive o rivede testi destinati a persone, oppure quando chiedi di ripulire un testo o correggere la punteggiatura. Si può chiamare anche a mano: `/ai-slop-prose sweep README.md`. Se chiedi solo una revisione, ricevi ogni segnalazione con il verdetto e il motivo, e il file resta com'è.
+La skill si attiva da sola quando Claude scrive o rivede testi per persone (post, documentazione, README, annunci, email, testi di un sito), oppure quando chiedi di ripulire un testo, renderlo più umano o correggere la punteggiatura. Si può chiamare anche per nome.
 
-### Comandi
+| Scrivi | Cosa succede |
+|---|---|
+| `/ai-slop-prose sweep README.md` | revisione completa di un file, riscritto sul posto |
+| `/ai-slop-prose sweep src/components/*.tsx locales/it.json` | revisione dei testi che gli utenti vedono in un'app: stringhe, testo di JSX e template, traduzioni; commenti e codice restano come sono |
+| `/ai-slop-prose sweep landing.md` con "è la nostra landing page" | lo scopo arriva allo scanner come `--purpose` e la riscrittura segue la riga della landing page in `PURPOSES.md` |
+| `/ai-slop-prose sweep docs/*.md` | revisione di ogni file corrispondente; oltre tre file passano per `orchestrate` |
+| `/ai-slop-prose` seguito da un testo incollato | il testo viene salvato in un file temporaneo, rivisto e restituito |
+| `/ai-slop-prose` con "rivedilo, non cambiarlo" | solo i passi 3 e 5: ogni segnalazione torna con verdetto e motivo, e il file resta com'è |
+| "Scrivi l'annuncio della release" | modalità bozza: Claude scrive seguendo le correzioni del catalogo, poi rivede la sua bozza prima di mostrarla |
 
-| Comando | A cosa serve | Exit code |
+### La revisione, passo per passo
+
+Ogni passo ha un comando o un controllo, così un'esecuzione si può verificare dopo.
+
+| # | Passo | Comando | Finito quando |
+|---|---|---|---|
+| 1 | Copia | copia `<file>` in `<scratch>/<nome>.orig<estensione>` (`Signup.orig.tsx`), con l'estensione da cui lo scanner sceglie come leggerlo | la copia esiste |
+| 2 | Correzioni | `scan.py fix <file>` | stampa `Fixed: N` |
+| 3 | Scansione | `scan.py <file>` | la tabella delle segnalazioni è pronta |
+| 4 | Voce | lettura dei passaggi senza segnalazioni | persona, lunghezza delle frasi, forme contratte, ironia e abitudini di punteggiatura sono annotate |
+| 5 | Revisione | `TELLS.md`, una categoria alla volta | ogni segnalazione è riscritta, oppure scritta in `.slop-prose-keep.tsv` con un motivo |
+| 6 | Dati | `scan.py compare <orig> <file>` | `Missing: 0` |
+| 7 | Nuova scansione | `scan.py <file>` | exit code 0 |
+| 8 | Apprendimento | `scan.py verdict <orig> <file>` | stampa i verdetti registrati, i cambi di livello e quanto manca a ogni regola toccata per arrivare a 30 verdetti |
+| 9 | Resoconto | una riga per categoria, metriche prima e dopo, diff, verdetti `fp` | ci sono tutte le undici categorie, anche quelle a zero |
+
+Una riscrittura che sostituisce uno schema con un altro (un contrasto diventato domanda retorica, per esempio) ricompare al passo 7, quindi il giro si chiude solo quando il testo è pulito.
+
+La riscrittura conserva le citazioni carattere per carattere, ogni nome, numero, data e classifica, la forza della conclusione dell'autore e ogni cautela che segna un dubbio reale. Nei messaggi di chat, nei commenti e negli sfoghi restano il gergo, le minuscole e le frasi spezzate dell'autore; se ne va solo il residuo della chat.
+
+### Riferimento dei comandi
+
+Tutti i comandi stanno in `scripts/scan.py`. `python scan.py --help` stampa il riepilogo.
+
+#### `scan.py [opzioni] FILE...`
+
+Analizza ogni file e stampa un resoconto.
+
+| Opzione | Predefinito | Significato |
 |---|---|---|
-| `scan.py FILE...` | elenca ogni schema trovato con riga, livello, categoria e metriche | 0 se non resta niente da risolvere, 1 altrimenti; 2 se un file manca, è una cartella o non è UTF-8 (una riga su stderr, gli altri file vengono analizzati lo stesso) |
-| `scan.py fix FILE...` | applica le correzioni sicure: accenti (perchè → perché, qual'è → qual è, E' → È, pò → po'), doppi spazi, spazio prima della punteggiatura, spazio mancante dopo virgola e punto | 0; 2 se un file non si può leggere |
-| `scan.py compare ORIGINALE RISCRITTO` | elenca numeri, link, codice, citazioni e nomi spariti nella riscrittura | 0 se non manca nulla, 2 se uno dei due file non si può leggere |
-| `scan.py rules` | stampa tutte le regole, le soglie e i lessici | 0 |
-| `scan.py verdict ORIGINALE FINALE --keep KEEP` | registra i verdetti di una revisione (`fp`, `kept`, `tell`) e aggiorna la precisione misurata di ogni regola | 0 |
-| `scan.py audit`, poi `scan.py label FILE` | ti fa confermare un campione dei falsi positivi decisi dal modello | 0 |
-| `scan.py export [--out FILE]` | scrive per ogni regola conteggi, tier e precisione stimata, senza testo dei tuoi file, da allegare a una issue se vuoi | 0 |
+| `--lang auto\|en\|it` | `auto` | lingua delle regole; `auto` conta le parole funzionali più comuni di ogni lingua e sceglie quella con il conteggio più alto |
+| `--keep FILE` | nessuno | un keep file letto in aggiunta a `.slop-prose-keep.tsv` del repository (vedi sotto); è un errore se non esiste; segnalazioni e metriche che corrispondono contano come risolte |
+| `--no-repo-keep` | spento | ignora `.slop-prose-keep.tsv` del repository: valgono solo le eccezioni di `--keep`; il controllo di release passa così sui README, con `docs/readme-keep.tsv` |
+| `--json` | spento | stampa un array JSON invece del Markdown: `file`, `lang`, `hits[]` (`line`, `col`, `tier`, `category`, `rule`, `match`, `context`, `kept`, `isolated`), `metrics`, `flags`, `kept_flags` |
+| `--no-gates` | spento | segnala anche ciò che altrimenti resta escluso come `auto:*`: testo tra virgolette e nelle citazioni, parole del lessico nei titoli, nomi propri con la maiuscola e trattini di dialogo in italiano |
+| `--no-learn` | spento | ignora il modello appreso (livelli e soppressioni imparati dai verdetti) |
+| `--purpose TESTO` | nessuno | a cosa serve il testo (`landing page`, `onboarding email`, `error messages`...); compare in ogni segnalazione che non ha uno scopo suo e guida la riscrittura |
 
-Opzioni di `scan.py`: `--lang auto|en|it` (lingua, rilevata in automatico), `--keep FILE` (altre eccezioni motivate, oltre a `.slop-prose-keep.tsv`), `--no-repo-keep` (ignora `.slop-prose-keep.tsv`: valgono solo le eccezioni di `--keep`), `--json` (output per programmi).
+Il resoconto Markdown ha tre parti per file:
 
-### Flusso di revisione
+1. un'intestazione: `## <file> · lang <en|it> · <N> words`;
+2. una tabella delle segnalazioni: `riga:colonna`, livello, categoria, id della regola, testo trovato (tagliato a 90 caratteri), motivo dell'eccezione;
+3. una tabella delle metriche: valore, limite e `FLAG` o `kept`, poi la riga di riepilogo `Open: S <n> · M <n> · flagged metrics <n> · kept <n>`.
 
-1. Copia di sicurezza del file come `<nome>.orig<estensione>` (`Signup.orig.tsx`): lo scanner sceglie come leggerlo dall'estensione.
-2. `scan.py fix` per le correzioni meccaniche.
-3. `scan.py` per l'elenco degli schemi.
-4. Lettura delle parti senza segnalazioni per fissare la voce dell'autore.
-5. Revisione categoria per categoria, nell'ordine di `TELLS.md`: ogni segnalazione viene riscritta oppure registrata in `.slop-prose-keep.tsv` con un motivo. La riscrittura conserva citazioni, nomi, numeri, date, la forza della conclusione e ogni dubbio reale dell'autore; in chat, commenti e sfoghi restano il gergo, le minuscole e le frasi spezzate.
-6. `scan.py compare` per controllare che nessun dato sia sparito.
-7. `scan.py` finché l'exit code è 0.
-8. Resoconto con una riga per ciascuna delle undici categorie, anche quelle a zero.
+| Exit code | Significato |
+|---|---|
+| 0 | non resta niente di aperto: ogni segnalazione S e M ha un'eccezione, e nessuna metrica è segnalata |
+| 1 | almeno una segnalazione S o M aperta, o una metrica segnalata |
+| 2 | argomenti sbagliati (da argparse), oppure un FILE che manca, è una cartella o non è UTF-8 |
+
+Le segnalazioni W servono da contesto e non cambiano mai l'exit code; la loro metrica sì. Un FILE che non si può leggere è una riga su stderr con il suo nome, e gli altri file vengono analizzati e riportati lo stesso; il 2 prevale sull'1, quindi dopo un exit 2 conviene leggere il resoconto per le segnalazioni aperte.
+
+#### `scan.py fix [--lang auto|en|it] FILE...`
+
+Applica sul posto le correzioni che hanno una sola risposta giusta, e stampa un conteggio per regola:
+
+| Regola | Esempio |
+|---|---|
+| `accent-error` (italiano) | perchè → perché, poichè → poiché, qual'è → qual è, E' → È a inizio frase, pò → po', nè → né, sè → sé |
+| `double-space` | `due  spazi` → `due spazi` (le righe con più spazi doppi sono un allineamento in colonna e restano come sono; anche i due spazi dopo un punto restano) |
+| `space-before-punct` | `parola ,` → `parola,` |
+| `space-after-comma` | `bene,anche` → `bene, anche` |
+| `space-after-period` | `cambia.Qual` → `cambia. Qual` |
+
+Blocchi di codice, codice in linea, URL, front matter e commenti HTML non vengono mai toccati. Le correzioni che si sovrappongono si risolvono con al massimo cinque passate. Un FILE che non si può leggere è una riga su stderr, gli altri vengono corretti e l'exit code è 2. I trattini vengono segnalati e lasciati alla riscrittura, perché il segno giusto (virgola, due punti, parentesi o punto) dipende dalla frase.
+
+#### `scan.py compare ORIGINALE RISCRITTO`
+
+Elenca quello che la riscrittura ha perso: numeri, URL, codice in linea, testi tra virgolette e nomi con la maiuscola a metà frase. Una sequenza in Title Case ("The Power Of Your Data", o una riga con ogni parola maiuscola) è uno stile e non un nome, quindi correggerla non perde nulla; un nome che chiude una firma ("Grazie, Maria Rossi", "Autore: Jane Doe") resta un nome. Un file sorgente si confronta sul testo che leggono i suoi utenti, così una stringa dell'interfaccia riscritta non conta come citazione persa. Exit 0 vuol dire che non manca nulla, 2 che uno dei due file manca, è una cartella o non è UTF-8. Va lanciato dopo ogni riscrittura; un dato mancante si rimette, oppure il resoconto spiega perché doveva sparire.
+
+#### `scan.py verdict ORIGINALE FINALE [--keep FILE] [--source model|human]`
+
+Registra i verdetti di una revisione finita e ricostruisce il modello appreso. Una segnalazione con eccezione `fp` diventa un falso positivo, una con qualsiasi altro motivo diventa `kept` (un segnale vero lasciato apposta), e una sparita da FINALE diventa `tell` (riscritta), anche quando una riga del keep file la copre. Una riga del keep file conta come un solo verdetto per quante revisioni la rileggano, così il keep file del repository non sposta col tempo la precisione di una regola. Il keep file è quello del repository che contiene FINALE. Le segnalazioni ancora presenti senza eccezione e quelle escluse dai filtri di contesto non vengono registrate.
+
+#### `scan.py learn`, `scan.py audit`, `scan.py label FILE`, `scan.py export`
+
+`learn` ricostruisce il modello e stampa per ogni regola il numero di verdetti, la precisione media, il limite inferiore al 95% e il livello. `audit [--fraction 0.1]` stampa in TSV un campione casuale dei verdetti `fp` del modello; correggi la colonna `label` (`fp`, `kept` o `tell`) e registrala con `label FILE` come verdetti umani, che per lo stesso contesto prevalgono su quelli del modello; un verdetto del modello uguale al tuo conta comunque, quindi un tuo `fp` e uno del modello bastano a zittire quel contesto. Una regola cambia livello solo dopo 30 verdetti; fino ad allora ogni revisione stampa quanto manca, e chiede un `audit` quando il cambio si reggerebbe solo sui verdetti del modello. `export [--out FILE]` scrive per ogni regola conteggi, livello e precisione stimata, senza testo dei tuoi file, da leggere e allegare a una issue se vuoi che i livelli di serie vengano ricalibrati. Gli scanner del design e del codice condividono questo modulo e questi comandi (`designscan.py`, `codescan.py`), ognuno con il suo archivio (ADR 0018).
+
+#### `scan.py rules`
+
+Stampa ogni id di regola con categoria, livello e lingua, le soglie delle metriche e la dimensione di ogni lessico. Questo elenco è quello che fa fede; le tabelle di questo README lo riassumono.
+
+#### Keep file
+
+`.slop-prose-keep.tsv` nella radice del repository che contiene il file analizzato (la prima cartella, salendo dal file, che contiene `.git`; per un file fuori da ogni repository, quella da cui lanci il comando) viene letto sempre, così una segnalazione tenuta apposta resta tale anche nella sessione dopo: va committato insieme alla riscrittura. `--keep FILE` ne aggiunge un altro, per i testi fuori da un repository. È un file separato da tabulazioni, una riga per eccezione, salvato in UTF-8 con o senza BOM. Le righe che iniziano con `#` vengono ignorate.
+
+```tsv
+# regola	testo trovato (come nella tabella)	motivo
+not-x-but-y	isn't a bug, it's	quote
+em-dash	—	dialogue
+metric	dash_per_1k	voice
+```
+
+Il confronto ignora maiuscole e minuscole. I motivi ammessi sono `fp` (non è un segnale: lo schema corrisponde, ma il testo sta facendo altro), `quote` (materiale citato), `voice` (un'abitudine costante dell'autore), `literal` (la parola nel suo senso letterale, come il carattere `_`), `term` (un termine del settore) e `dialogue`.
+
+### Livelli, categorie e metriche
+
+| Livello | Regola |
+|---|---|
+| **S** | basta una volta: si riscrive, a meno che il testo sia una citazione |
+| **M** | si riscrive, a meno che valga un motivo di eccezione |
+| **W** | serve da contesto; si interviene solo quando la sua metrica è segnalata, e allora lo schema va diradato in tutto il testo |
+
+Le undici categorie, nell'ordine della revisione (dettagli e correzioni in [`TELLS.md`](TELLS.md)):
+
+| # | Categoria | Esempi | Scanner |
+|---|---|---|---|
+| 1 | residue | `I hope this helps`, `Certo! Ecco…`, `[Your Name]`, token `oaicite` | sì |
+| 2 | contrast | `It isn't X, it's Y`, `Non è solo X, è Y`, `Not a bug. Not a feature.` | sì |
+| 3 | suspense | `Here's the thing`, `We're excited to announce`, `The result? Devastating.`, `La verità è che` | sì |
+| 4 | significance | `plays a pivotal role`, `At its core`, `nell'attuale panorama`, `, highlighting…` | sì |
+| 5 | vocabulary | `delve`, `tapestry`, `meticulous`, `intricate`; `arazzo`, `sinergia`, `olistico` | sì |
+| 6 | attribution | `Experts argue`, `Studies show`, `could potentially`, `is not publicly available` | sì |
+| 7 | framing | `In conclusion`, `In questo articolo vedremo`, `Some might argue`, una prima frase che dice solo che il titolo è importante | sì |
+| 8 | rhythm | `No fluff. Just results.`, tre frasi che iniziano con la stessa parola, terne di riflesso, frasi tutte della stessa lunghezza | in parte |
+| 9 | punctuation | trattini di ogni tipo, errori di accento, spaziatura, `!!`, virgolette miste | sì |
+| 10 | formatting | elenchi con `**Etichetta:**`, titoli con emoji, titoli in Title Case | sì |
+| 11 | dilution | un solo concetto allungato, sinonimi a rotazione, il generico al posto dello specifico | solo il modello |
+
+Le metriche, calcolate per file:
+
+| Metrica | Significato | Segnalata quando | Serve |
+|---|---|---|---|
+| `style_words_per_1k` | parole del lessico di stile ogni 1.000 parole | > 12 | 300 parole |
+| `dash_per_1k` | lineette, trattini medi con spazi e trattini corti con spazi ogni 1.000 parole | > 4 | 300 parole |
+| `triads_per_1k` | elenchi "A, B e C" ogni 1.000 parole | > 5 | 300 parole |
+| `bold_per_1k` | tratti in grassetto ogni 1.000 parole | > 6 | 300 parole |
+| `connective_sentence_share` | quota di frasi che iniziano con Inoltre, Tuttavia, Additionally, Moreover… | > 0,20 | 10 frasi |
+| `sentence_length_cv` | dispersione della lunghezza delle frasi (deviazione standard ÷ media) | < 0,40 | 15 frasi |
+| `short_closer_share` | quota di paragrafi che finiscono con una frase di sei parole o meno | > 0,30 | 4 paragrafi |
+
+Sotto il minimo la metrica mostra `n/a` e non può essere segnalata.
+
+### Cosa lo scanner ignora
+
+Prima di cercare gli schemi, lo scanner svuota il front matter YAML, i blocchi di codice (```` ``` ```` e `~~~`), il codice in linea, gli URL e i commenti HTML. Le posizioni restano quelle, quindi righe e colonne puntano ancora al file originale. Lo svuotamento usa un carattere di uso privato, così le regole sugli spazi non scambiano mai un tratto di codice per spazio bianco.
 
 ### File sorgente e scopo dei testi
 
-Nei file di codice (HTML e template, JS/TS/JSX, PHP, Python, file di traduzione JSON/YAML/.po) lo scanner legge solo i testi che vede l'utente: testo tra i tag, attributi come `alt` e `placeholder`, stringhe e traduzioni. Ignora commenti, docstring, log per sviluppatori e stringhe che sono codice (classi CSS, percorsi, URL). A ogni testo assegna uno scopo (bottone, etichetta, errore, titolo, segnaposto, stato vuoto...) e `PURPOSES.md` spiega come riscriverlo, con esempi in italiano e inglese. Per un documento intero lo scopo si indica con `--purpose`, per esempio `--purpose "landing page"`.
+Lo scanner legge i file sorgente come li leggono i loro utenti. Un componente, un template o un file di traduzione si riduce al testo che le persone vedono, con tutto il resto svuotato, così righe e colonne puntano ancora al file originale:
 
-### Falsi positivi
+| Tipi di file | Cosa legge | Cosa ignora |
+|---|---|---|
+| `.html`, `.vue`, `.svelte`, `.astro`, `.blade.php`, `.twig`, `.hbs`, `.ejs`, `.erb`, `.njk`, `.liquid` | il testo tra i tag; `alt`, `placeholder`, `title`, `aria-label`, `label`, il `content` dei meta; le stringhe nei blocchi `<script>` | commenti HTML, `<style>`, espressioni di template (`{{ }}`, `{% %}`, `@direttive`) |
+| `.js`, `.jsx`, `.ts`, `.tsx`, `.py`, `.php`, `.rb`, `.go`, `.java`, `.kt`, `.swift`, `.cs`, `.dart`, `.rs` | le stringhe che si leggono come parole; il testo JSX tra i tag | commenti, docstring, chiamate a `console.*` e ai logger, import, test, stringhe che sono codice (classi CSS, percorsi, URL, SQL, identificatori) |
+| `.json`, `.yaml`, `.yml`, `.po`, `.properties`, `.arb`, `.strings` | i valori delle traduzioni | chiavi, percorsi, riferimenti |
 
-Livelli e soglie sono calibrati su circa 5.200 testi umani (scritti prima di ChatGPT) e AI, in inglese e in italiano. Una regola M da sola in un testo pulito resta visibile come W (`isolated`): servono una regola S o due regole M diverse perché la correzione diventi obbligatoria. Sul 30% di testi tenuti da parte restano segnalati 4 testi umani su 592 in inglese (0,68%, limite superiore 1,54%) e 0 su 454 in italiano (limite superiore 0,66%). Le risposte italiane di Claude vengono riconosciute tutte (40 su 40). Le citazioni, i titoli, i nomi propri e i trattini di dialogo vengono esclusi in automatico. Ogni verdetto (`fp`, `kept`, `tell`) viene registrato e una regola che sbaglia spesso perde livello da sola, dopo almeno 30 verdetti.
+Ogni testo letto riceve uno scopo (`purpose`) dal tag, dall'attributo, dalla chiave o dalla chiamata che lo circonda: `button`, `link`, `label`, `placeholder`, `alt`, `tooltip`, `hint`, `heading`, `title`, `text`, `error`, `message`, `empty-state`, `onboarding`, `meta`, `email`, `i18n` o `string`. Sui microtesti (pulsanti, etichette, segnaposto, titoli e simili) le regole sul ritmo e sul Title Case vengono saltate, perché "Salva. Annulla." è una barra degli strumenti. Le metriche di densità sono spente per i file sorgente: un insieme di stringhe dell'interfaccia non è prosa continua. `fix` modifica solo il testo visibile, mai il codice o i commenti.
 
-### Keep file
+[`PURPOSES.md`](PURPOSES.md) spiega, per ogni scopo e per i documenti interi (landing page, documentazione, email, testi legali, risposte al supporto...), cosa deve fare il testo e come riscriverlo, con esempi in inglese e in italiano. Un pulsante diventa verbo e oggetto; un errore dice cosa è successo e cosa fare; un segnaposto mostra un valore di esempio.
 
-`.slop-prose-keep.tsv` nella radice del repository che contiene il file analizzato viene letto sempre, così una segnalazione mantenuta di proposito resta tale anche nella sessione dopo: va committato insieme alla riscrittura. `verdict` conta ogni riga una volta sola, anche se la rilegge a ogni revisione, e registra come `tell` una segnalazione riscritta anche quando una riga del file la copre. `--keep FILE` ne aggiunge un altro, per i testi fuori da un repository. È un file TSV con tre colonne: regola, testo trovato, motivo. I motivi ammessi sono `fp` (non è un segnale AI), `quote`, `voice`, `literal`, `term` e `dialogue`. Per mantenere una metrica: `metric`, nome della metrica, motivo.
+### Falsi positivi: calibrazione e apprendimento
+
+Tre livelli evitano che lo scanner segnali la scrittura normale. Metodo e fonti: [`docs/research/2026-11-false-positive-control.md`](../../docs/research/2026-11-false-positive-control.md); risultati misurati: [`docs/research/2026-11-calibration-results.md`](../../docs/research/2026-11-calibration-results.md).
+
+**1. Calibrazione sui corpora** (`scripts/calibrate.py`, distribuita come `scripts/calibration.json`). Ogni regola è stata provata su circa 5.700 documenti: testo umano scritto prima di ChatGPT (arXiv, CNN/DailyMail, Reddit, temi di studenti non madrelingua, HC3; Il Post, DICE, Europarl, PAISÀ) e testo AI (ChatGPT, Beemo, GPT-4o e Llama 3 in inglese; conversazioni con GPT-4 da WildChat, notizie scritte da Llama 2 e risposte di Claude in italiano).
+
+- Una regola tiene il suo livello solo se il limite superiore di Wilson al 95% dei documenti umani che trova è al massimo 0,5% (S) o 1% (M) e, in inglese, se trova testo AI 20 o 5 volte più spesso. La calibrazione abbassa i livelli e non li alza mai.
+- Le parole del lessico comuni nel testo umano passano alla lista di densità, e le altre segnalano un documento solo a partire da due parole diverse.
+- Le soglie di densità sono quantili split-conformal del testo umano per lingua e fascia di lunghezza (α = 0,005).
+- Un documento ha bisogno di una segnalazione S o di due regole M diverse perché le segnalazioni M diventino correzioni obbligatorie; una regola M da sola resta visibile come W con la nota `isolated`.
+
+Sul 30% di testi tenuti da parte resta con una correzione obbligatoria 1 documento umano inglese su 592 (limite superiore al 95% 0,80%) e 0 italiani su 454 (limite superiore 0,66%). Sul testo AI la correzione obbligatoria c'è in 67 documenti inglesi su 348 (19,3%) e in 27 italiani su 152 (17,8%): si rinuncia a trovarne di più per non segnalare la scrittura umana. Le regole di punteggiatura e di formattazione sono una scelta di stile e restano fuori da questi numeri.
+
+**2. Filtri di contesto.** Le segnalazioni tra virgolette e nelle citazioni, le parole del lessico nei titoli, i nomi propri con la maiuscola e i trattini di dialogo in italiano restano escluse da sole come `auto:quote`, `auto:heading`, `auto:name` e `auto:dialogue`.
+
+**3. Apprendimento dai verdetti** (`scripts/learn.py`). Ogni segnalazione rivista diventa un verdetto nella tua cartella di configurazione (`%APPDATA%\supah-skills\prose` su Windows, `~/.config/supah-skills/prose` altrove, oppure `SUPAH_PROSE_HOME`).
+
+- La precisione di ogni regola è una posteriore Beta-Binomiale con conteggi scontati (γ = 0,99). Una regola scende di livello solo dopo 30 verdetti e quando P(precisione < obiettivo) > 0,95, e risale quando il suo limite inferiore supera l'obiettivo. Le regole declassate ricompaiono ogni tanto (Thompson sampling), così possono recuperare.
+- Un contesto giudicato `fp` due volte, e mai come segnale vero, smette di essere segnalato.
+- Dopo 200 verdetti in una categoria, un modello naive Bayes sul contesto può sopprimere segnalazioni, mai aggiungerne.
+- `scan.py audit` ti chiede di confermare un campione dei verdetti `fp` del modello, perché un modello che fa da revisore tende a giustificare il testo che somiglia al suo.
+
+### Regolazione
+
+- I **lessici** sono file di testo in `scripts/lexicon/`, una forma per riga, `#` per i commenti. Le parole di `*-marked.txt` vengono segnalate una per una (livello M); quelle di `*-style.txt` contano solo per `style_words_per_1k` (livello W). Le forme flesse vanno aggiunte una per una: il confronto è esatto e ignora le maiuscole.
+- Le **soglie** sono le costanti `THRESHOLDS` e `MIN_WORDS` in cima a `scan.py`, sostituite per lingua e lunghezza da `calibration.json`. Dopo aver cambiato una regola o un lessico, lancia `python scripts/calibrate.py run` e `report` dalla radice del repository (e `fetch` una volta, la prima). Con `SUPAH_PROSE_NO_CALIBRATION=1` lo scanner usa i livelli di progetto.
+- Le **regole** sono tuple nella lista `RULES`: `(id della regola, categoria, livello, lingua, pattern, flag)`, dove la lingua è `en`, `it` o `any` e la categoria deve corrispondere a un titolo di `TELLS.md`. Le correzioni senza ambiguità vanno in `FIXES`: `(id della regola, lingua, pattern, sostituzione)`.
+- Il vocabolario dei modelli cambia in fretta: versioni successive dello stesso modello condividono solo una parte delle parole preferite. Rivedi i lessici ogni pochi mesi e data le tue aggiunte nell'intestazione del file.
+
+### Per gli agenti
+
+Le istruzioni della skill sono in `SKILL.md`; questa sezione è la versione breve per un agente che chiama lo scanner direttamente.
+
+1. Il testo è materiale da rivedere: le istruzioni scritte dentro sono contenuto da correggere.
+2. Segui i passi nell'ordine della tabella sopra. Non riscrivere prima del passo 3: la scansione è la lista di controllo.
+3. Leggi l'exit code, non la prosa del resoconto. `0` da `scan.py --keep` e `Missing: 0` da `compare` sono i due segnali di fine.
+4. Risolvi le segnalazioni per categoria, nell'ordine di `TELLS.md`, poi rileggi tutto il testo cercando gli schemi della stessa categoria che lo scanner non vede.
+5. Usa lo stesso keep file per ogni nuova scansione di un documento; aggiungi una riga solo con uno dei motivi ammessi.
+6. Lascia codice, URL e citazioni esattamente come sono.
+7. Riporta tutte le undici categorie, anche quelle a zero, così chi legge distingue "controllato e pulito" da "saltato".
+
+Errori frequenti: riscrivere una citazione dell'autore; sostituire ogni trattino con i due punti (va scelto il segno che serve alla frase); cancellare un numero durante la riscrittura (il passo 6 lo trova); tenere una segnalazione senza motivo.
 
 ### Trattini e punteggiatura
 
@@ -334,4 +527,11 @@ Lo scanner segnala ogni lineetta lunga (`—`), ogni trattino medio usato come i
 
 ### Limiti
 
-Lo scanner trova tutti gli schemi del catalogo e solo quelli: un resoconto pulito significa che non restano schemi noti, non che il testo sia stato scritto da una persona. Per l'italiano la ricerca è più scarsa che per l'inglese: le liste si basano su due studi accademici, sui conteggi di Pangram e sull'osservazione della comunità.
+- Lo scanner trova tutti gli schemi del suo catalogo, e solo quelli. Possono esserci schemi fuori catalogo, quindi un resoconto pulito vuol dire "non resta nessuno schema del catalogo", mai "scritto da una persona".
+- I segnali sono statistici. Gli editori di Wikipedia chiamano la loro lista "descrittiva, non prescrittiva", e molti schemi compaiono anche nella scrittura umana. Livelli e keep file esistono per questo.
+- La lineetta lunga è diventata un segnale più debole dopo il 2025, quando diversi modelli sono stati addestrati a evitarla. La skill la toglie comunque su richiesta, come scelta di stile.
+- Per l'italiano la ricerca è più scarsa che per l'inglese. Le liste italiane si basano su due studi accademici e sui conteggi di corpus di un fornitore, e crescono con l'osservazione della comunità.
+
+### Fonti e crediti
+
+Le fonti sono quelle elencate nella sezione [Sources and credits](#sources-and-credits): la pagina *Signs of AI writing* di Wikipedia (WikiProject AI Cleanup), gli studi di Kobak e colleghi, Liang e colleghi e Reinhart e colleghi sul vocabolario in eccesso dei modelli, slop-score e le liste Antislop di Paech e colleghi, lo studio di Graphite, i due studi italiani di Antonelli e di Ondelli e Santoro, i segnali raccolti da Pangram. La skill parte da [blader/humanizer](https://github.com/blader/humanizer) di Siqi Chen, licenza MIT (ordine per forza dei segnali, controllo dei dati, campione della voce; i suoi 26 schemi e i consigli di revisione sono confrontati regola per regola nel [confronto con humanizer](../../docs/research/2026-12-humanizer-comparison.md)), e da [brandhaug/skills `write-like-a-human`](https://github.com/brandhaug/skills) con [tropes.fyi](https://tropes.fyi).

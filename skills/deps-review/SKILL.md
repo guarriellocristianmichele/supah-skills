@@ -1,7 +1,7 @@
 ---
 name: deps-review
-description: Review a project's dependencies with sources, changing no file. Mode audit lists every outdated package (installed, wanted, latest) with what its upgrade brings and breaks in this code (file and line), every known advisory with its link and first fixed version, and end-of-life dates, for npm, pnpm, yarn, Composer and Python (pip, uv, Poetry); private packages never leave the machine.
-argument-hint: "audit [path]"
+description: Review a project's dependencies with sources, changing no file. Mode audit lists every outdated package (installed, wanted, latest) with what its upgrade brings and breaks in this code (file and line), every known advisory with its link and first fixed version, and end-of-life dates, for npm, pnpm, yarn, Composer and Python (pip, uv, Poetry); private packages never leave the machine. Mode plan orders the upgrades into batches each testable alone (security first), and publish turns them into issues plus a map issue after you approve the drafts, or into local files without GitHub.
+argument-hint: "audit [path] | plan | publish [B<n>…]"
 arguments: [mode, target]
 disable-model-invocation: true
 allowed-tools: Read Grep Glob Bash(python *deps.py*) Bash(git rev-parse *) Bash(git status *)
@@ -36,6 +36,10 @@ Read the mode's file in `${CLAUDE_SKILL_DIR}/` and follow it to its completion c
 | mode | file | writes |
 |---|---|---|
 | `audit [path]` | `AUDIT.md` | ledger |
+| `plan` | `PLAN.md` | ledger |
+| `publish [B<n>…]` | `PUBLISH.md` | issue tracker or `.deps-review/issues/`, ledger |
+
+Tracker writes happen in `publish --approve` only, after the user approved the drafts.
 
 Any other mode: show the argument-hint and `.deps-review/STATUS.md`, then stop.
 
@@ -64,5 +68,7 @@ The package manager never runs the project's own code. Any pnpmfile, or the word
 - `inventory.md`: `| manifest | ecosystem | manager | status |` of the run, status `audited@<sha>`, `failed:<reason>` or `pending`.
 - `findings.json`: the source of truth; `findings.md` shows the same findings one block each, then the end-of-life dates. IDs `DEP-001` upward, kept across runs, never reused. An outdated finding carries its `impact` (target, benefits, announced breaking changes, evidence with file and line, notes); `support` holds each manifest's end-of-life dates.
 - `network.json`: the network choice and its date.
+- `plan.json`: the batches `B1` upward, the truth that `plan.md` shows, each with its upgrades, findings, commands, `depends_on`, status (`planned`, `done`) and issue once published; the map issue. The format is in `scripts/batches.py`.
+- `drafts/`: the issues `publish` drafted and the user has yet to approve; `issues/`: on the local route, one `B<n>.md` per published batch and `map.md`.
 
-Finding status: `open` → `fixed` (set by the next audit that no longer sees it); `fixed` → `open` when it comes back.
+Finding status: `open` → `planned` (in a batch) → `fixed` (set by the next audit that no longer sees it, or by a batch's issue closed as completed); `rejected:<reason>` from any state, `rejected:wontfix (<issue>)` for an issue closed as not planned; `fixed` → `open` when it comes back.

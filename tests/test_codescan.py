@@ -231,6 +231,11 @@ class AsyncWithoutAwait(unittest.TestCase):
         self.assertEqual(found("async-without-await.slop.ts", "async-without-await")[0], [3, 7, 14, 19])
         self.assertEqual(found("async-without-await.clean.ts", "async-without-await")[0], [])
 
+    def test_an_unclosed_body_is_not_guessed(self):
+        for ext in ("js", "ts"):
+            with self.subTest(ext=ext):
+                self.assertEqual(found("unclosed.%s" % ext, "async-without-await")[0], [])
+
     def test_fixtures_hit_no_other_rule(self):
         for name in ("async-without-await.slop.py", "async-without-await.clean.py",
                      "async-without-await.slop.ts", "async-without-await.clean.ts"):
@@ -249,6 +254,11 @@ class UnusedParameter(unittest.TestCase):
     def test_javascript(self):
         self.assertEqual(found("unused-parameter.slop.js", "unused-parameter")[0], [1, 5])
         self.assertEqual(found("unused-parameter.clean.js", "unused-parameter")[0], [])
+
+    def test_an_unclosed_body_is_not_guessed(self):
+        for ext in ("js", "ts"):
+            with self.subTest(ext=ext):
+                self.assertEqual(found("unclosed.%s" % ext, "unused-parameter")[0], [])
 
     def test_the_match_names_the_unused_parameters(self):
         r, _ = scan(os.path.join(FIX, "unused-parameter.slop.py"))

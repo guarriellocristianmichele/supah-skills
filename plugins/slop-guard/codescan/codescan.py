@@ -355,7 +355,7 @@ def js_code(source):
     return "".join(out)
 
 
-def closing(code, at):
+def js_closing(code, at):
     """The index of the bracket closing the one at code[at], or None."""
     pairs = {"(": ")", "{": "}", "[": "]"}
     stack = []
@@ -414,7 +414,7 @@ def js_async_hits(code):
     methods of a class that extends or implements another (an override keeps its async) are left out."""
     subclass = []
     for m in JS_SUBCLASS.finditer(code):
-        end = closing(code, m.end() - 1)
+        end = js_closing(code, m.end() - 1)
         subclass.append((m.end(), end if end is not None else len(code)))
     hits = []
     for m in JS_ASYNC.finditer(code):
@@ -425,12 +425,12 @@ def js_async_hits(code):
         if m.group("single"):
             start = m.end() - 2
         else:
-            close = closing(code, m.end() - 1)
+            close = js_closing(code, m.end() - 1)
             if close is None:
                 continue
             start = close + 1
         body = js_body(code, start, arrow=not (m.group("fn") is not None or m.group("method")))
-        end = closing(code, body) if body is not None else None
+        end = js_closing(code, body) if body is not None else None
         if end is None or not code[body + 1:end].strip() or re.search(r"\bawait\b", code[body:end]):
             continue
         name = m.group("fn") or m.group("method")
@@ -446,9 +446,9 @@ def js_unused_hits(code):
     be overrides); only the parameters after the last one read, since earlier ones hold a position."""
     hits = []
     for m in JS_FUNCTION.finditer(code):
-        close = closing(code, m.end() - 1)
+        close = js_closing(code, m.end() - 1)
         body = js_body(code, close + 1, arrow=False) if close is not None else None
-        end = closing(code, body) if body is not None else None
+        end = js_closing(code, body) if body is not None else None
         if end is None or not code[body + 1:end].strip() or re.search(r"\b(arguments|eval)\b", code[body:end]):
             continue
         params, names, later = js_split(code[m.end():close]), [], []
@@ -473,7 +473,7 @@ def js_unused_hits(code):
 def js_bool_return_hits(code, source):
     hits = []
     for m in re.finditer(r"\bif\s*\(", code):
-        close = closing(code, m.end() - 1)
+        close = js_closing(code, m.end() - 1)
         tail = JS_BOOL_RETURN.match(code, close + 1) if close is not None else None
         if tail and tail.group("v1") != tail.group("v2"):
             hits.append(("bool-return", js_line(code, m.start()),
@@ -729,7 +729,7 @@ def split_doc_type(text):
     return text, ""
 
 
-def closing(sig, i):
+def php_closing(sig, i):
     """Index of the bracket that closes sig[i]."""
     pairs, depth = {"(": ")", "{": "}", "[": "]", "T_CURLY_OPEN": "}", "T_DOLLAR_OPEN_CURLY_BRACES": "}"}, 0
     for j in range(i, len(sig)):
@@ -782,12 +782,12 @@ def php_functions(tokens, sig):
         j += name is not None
         if j >= len(sig) or sig[j][0] != "(":
             continue
-        close = closing(sig, j)
+        close = php_closing(sig, j)
         fn = {"name": name, "line": t[2], "at": k, "params": php_params(sig, j, close), "returns": "",
               "body": None, "doc": None, "attributed": False}
         j = close + 1
         if j < len(sig) and sig[j][0] == "T_USE":
-            j = closing(sig, j + 1) + 1
+            j = php_closing(sig, j + 1) + 1
         if j < len(sig) and sig[j][0] == ":":
             r = j + 1
             while r < len(sig) and sig[r][0] not in ("{", ";", "T_DOUBLE_ARROW"):
@@ -795,7 +795,7 @@ def php_functions(tokens, sig):
             fn["returns"] = "".join(x[1] for x in sig[j + 1:r])
             j = r
         if j < len(sig) and sig[j][0] == "{" and t[0] == "T_FUNCTION":
-            fn["body"] = (j, closing(sig, j))
+            fn["body"] = (j, php_closing(sig, j))
         out.append(fn)
     # docblock and attributes: walk back from `function` over modifiers, attributes, whitespace and comments
     index = {id(t): n for n, t in enumerate(tokens)}
@@ -833,7 +833,7 @@ def php_forwards(fn, sig):
     if len(body) < 5 or body[0][0] != "T_RETURN" or body[-1][0] != ";" or body[-2][0] != ")":
         return False
     paren = next((k for k, t in enumerate(body) if t[0] == "("), None)
-    if paren is None or paren < 2 or closing(body, paren) != len(body) - 2:
+    if paren is None or paren < 2 or php_closing(body, paren) != len(body) - 2:
         return False
     callee = body[1:paren]
     if any(t[0] not in PHP_CALLEE for t in callee) or callee[0][1].lower() == "parent":
@@ -940,7 +940,7 @@ def php_structure_hits(tokens, lines):
     hits = []
     for k, (kind, text, row) in enumerate(sig):
         if kind == "T_CATCH" and k + 1 < len(sig) and sig[k + 1][0] == "(":
-            close = closing(sig, k + 1)
+            close = php_closing(sig, k + 1)
             inside = sig[k + 2:close]
             var = inside[-1][1] if inside and inside[-1][0] == "T_VARIABLE" else None
             types = php_type_set("".join(t[1] for t in inside if t[0] != "T_VARIABLE"))
@@ -952,7 +952,7 @@ def php_structure_hits(tokens, lines):
                     tokens[n][0] == "T_WHITESPACE" for n in range(index[id(body[0])] + 1, index[id(body[1])])):
                 hits.append(("swallowed-exception", row, lines[row - 1].strip()))
         elif kind in ("T_IF", "T_ELSEIF") and k + 1 < len(sig) and sig[k + 1][0] == "(":
-            after, first = php_returns_bool(sig, closing(sig, k + 1) + 1)
+            after, first = php_returns_bool(sig, php_closing(sig, k + 1) + 1)
             if after is not None and after < len(sig) and sig[after][0] == "T_ELSE":
                 _, second = php_returns_bool(sig, after + 1)
                 if second is not None and second != first:

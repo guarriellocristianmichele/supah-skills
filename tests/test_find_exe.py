@@ -1,6 +1,6 @@
 """A git or php planted in the scanned repository never runs. On Windows, CreateProcess and shutil.which (3.10)
-look in the current folder before PATH, so every script that runs git or php resolves it on PATH's absolute
-entries only. Run: python -m unittest discover -s tests"""
+look in the current folder before PATH, so every script that runs or looks up a tool (git, php, node, hyperfine...)
+resolves it on PATH's absolute entries only, never through shutil.which. Run: python -m unittest discover -s tests"""
 import glob
 import importlib.util
 import os
@@ -14,7 +14,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPTS = {name: os.path.join(ROOT, "skills", skill, "scripts", name + ".py")
            for skill, name in (("mutation-check", "mutate"), ("doc-truth", "doctruth"),
                                ("ai-slop-design", "designscan"), ("ai-slop-audit", "codescan"),
-                               ("deps-review", "transport"))}
+                               ("deps-review", "transport"), ("perf-check", "bench"))}
 EXE = "git.exe" if os.name == "nt" else "git"
 
 
@@ -64,11 +64,18 @@ class FindExe(unittest.TestCase):
 
 class EveryCall(unittest.TestCase):
     def test_no_script_runs_git_php_or_taskkill_by_bare_name(self):
-        for path in glob.glob(os.path.join(ROOT, "skills", "*", "scripts", "*.py")):
+        for path in glob.glob(os.path.join(ROOT, "skills", "*", "scripts", "**", "*.py"), recursive=True):
             with open(path, encoding="utf-8") as f:
                 text = f.read()
             with self.subTest(script=os.path.relpath(path, ROOT)):
                 self.assertEqual(re.findall(r"""\[\s*["'](?:git|php|taskkill)["']""", text), [])
+
+    def test_no_script_looks_a_tool_up_with_shutil_which(self):
+        for path in glob.glob(os.path.join(ROOT, "skills", "*", "scripts", "**", "*.py"), recursive=True):
+            with open(path, encoding="utf-8") as f:
+                text = f.read()
+            with self.subTest(script=os.path.relpath(path, ROOT)):
+                self.assertEqual(re.findall(r"shutil\.which\(|from shutil import which", text), [])
         with open(SCRIPTS["mutate"], encoding="utf-8") as f:
             self.assertRegex(f.read(), r"""["']System32["'],\s*["']taskkill\.exe["']""")
 

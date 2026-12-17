@@ -8,6 +8,8 @@ HTTP alike. Three things happen here and nowhere else:
 - the test seam: with DEPS_REVIEW_REPLAY set to a folder, every call is answered from the recordings in it
   and nothing runs or leaves the machine; a call with no recording raises ReplayMiss. With
   DEPS_REVIEW_RECORD set to a folder, real calls are made and each one is saved there as a recording.
+  With both set to the same folder, recorded calls replay and only the missing ones run for real and are
+  saved: the way to extend a fixture when the script starts making a new call.
 
 A recording is one JSON file: {"request": ..., "response": ...}.
   command: request {"command": [argv], "cwd": "<dir relative to the root>"}, plus "env": {...} when the
@@ -86,7 +88,7 @@ class Transport:
         self.private_names, self.private_scopes = set(), set()
         self.commands, self.requests = [], []  # what this run ran and sent, for the report
         self.replay = os.environ.get("DEPS_REVIEW_REPLAY") or None
-        self.record = None if self.replay else os.environ.get("DEPS_REVIEW_RECORD") or None
+        self.record = os.environ.get("DEPS_REVIEW_RECORD") or None
         self.recordings = self._load(self.replay) if self.replay else []
 
     @property
@@ -106,15 +108,23 @@ class Transport:
     def is_private(self, name):
         return name in self.private_names or any(name.startswith(scope + "/") for scope in self.private_scopes)
 
-    def _guard(self, url, body):
-        path = urllib.parse.unquote(urllib.parse.urlsplit(url).path)
+    def carried_private(self, url, body=None):
+        """The private name or scope a request to url with body would carry, or None."""
+        path = "/" + urllib.parse.unquote(urllib.parse.urlsplit(url).path).lstrip("/")
         carried = list(strings(body)) + [path]
-        for name in self.private_names:
+        for name in sorted(self.private_names):
             if any(s == name for s in carried) or path.endswith("/" + name) or ("/" + name + "/") in path:
-                raise PrivacyError("refused to send the private package %s to %s" % (name, url))
-        for scope in self.private_scopes:
+                return name
+        for scope in sorted(self.private_scopes):
             if any(s.startswith(scope + "/") for s in carried) or ("/" + scope + "/") in path:
-                raise PrivacyError("refused to send the private scope %s to %s" % (scope, url))
+                return scope
+        return None
+
+    def _guard(self, url, body):
+        carried = self.carried_private(url, body)
+        if carried:
+            raise PrivacyError("refused to send the private %s %s to %s" % (
+                "scope" if carried in self.private_scopes else "package", carried, url))
 
     # -- recordings ------------------------------------------------------------------------------------
 
@@ -128,10 +138,14 @@ class Transport:
         return found
 
     def _replayed(self, request):
+        """The recorded response, or None when filling a fixture (DEPS_REVIEW_RECORD set too) and the
+        call has no recording yet."""
         key = canonical(request)
         for recorded, response in self.recordings:
             if recorded == key:
                 return response
+        if self.record:
+            return None
         raise ReplayMiss("no recording in %s for %s" % (self.replay, key))
 
     def _save(self, request, response):
@@ -157,13 +171,16 @@ class Transport:
         offline."""
         assert self.commands_allowed, "a command under the offline choice"
         rel = os.path.relpath(cwd, self.root).replace(os.sep, "/")
+        self.commands.append(" ".join(argv) if rel == "." else "%s (in %s)" % (" ".join(argv), rel))
+        return self._command(argv, cwd, env)
+
+    def _command(self, argv, cwd, env=None):
+        rel = os.path.relpath(cwd, self.root).replace(os.sep, "/")
         request = {"command": list(argv), "cwd": rel}
         if env:
             request["env"] = dict(env)
-        self.commands.append(" ".join(argv) if rel == "." else "%s (in %s)" % (" ".join(argv), rel))
-        if self.replay:
-            response = self._replayed(request)
-        else:
+        response = self._replayed(request) if self.replay else None
+        if response is None:
             try:
                 exe = find_exe(argv[0], avoid=[self.root])
             except FileNotFoundError:
@@ -187,6 +204,16 @@ class Transport:
         stdout = response.get("stdout", "")
         return response.get("exit", 0), stdout if isinstance(stdout, str) else json.dumps(stdout)
 
+    def gh_api(self, path, jq=None):
+        """GET path from the GitHub API through `gh api` (the user's own GitHub login), filtered by the jq
+        expression when given: (exit code, stdout text), or None when gh is not installed. Under the allow
+        choice only, and refused like an HTTP request when the path carries a private name."""
+        assert self.http_allowed, "gh api under the %s choice" % self.choice
+        url = "https://api.github.com/" + path
+        self._guard(url, None)
+        self.requests.append("GET %s (gh api)" % url)
+        return self._command(["gh", "api", path] + (["--jq", jq] if jq else []), self.root)
+
     def get_json(self, url):
         return self._http({"method": "GET", "url": url})
 
@@ -199,9 +226,8 @@ class Transport:
         assert self.http_allowed, "an HTTP request under the %s choice" % self.choice
         self._guard(request["url"], request.get("body"))
         self.requests.append("%s %s" % (request["method"], request["url"]))
-        if self.replay:
-            response = self._replayed(request)
-        else:
+        response = self._replayed(request) if self.replay else None
+        if response is None:
             data = None
             headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
             if "body" in request:

@@ -4,9 +4,11 @@ from it for people and agents to read.
 
   network.json    the network choice: {"choice", "date"}
   inventory.md    | manifest | ecosystem | manager | status |, status audited@<sha>, failed:<reason> or pending
-  findings.json   {"next": <n>, "findings": [...]}: every finding with id DEP-<nnn> (never reused), key,
-                  finding (outdated or advisory), status (open, planned, fixed) and the report's fields
-  findings.md     the same findings, one block each
+  findings.json   {"next": <n>, "findings": [...], "support": {<manifest>: [...]}}: every finding with id
+                  DEP-<nnn> (never reused), key, finding (outdated or advisory), status (open, planned,
+                  fixed) and the report's fields; an outdated finding carries `impact` (impact.py), and
+                  support holds each audited manifest's end-of-life dates
+  findings.md     the same findings, one block each, then the end-of-life dates
   STATUS.md       at most 15 lines: last mode and HEAD, network choice, coverage, counts, next action
 Stdlib only."""
 import datetime
@@ -137,8 +139,12 @@ class Ledger:
         for finding in data["findings"]:
             if finding["manifest"] in audited and finding["key"] not in seen:
                 finding["status"] = "fixed"
+        support = data.setdefault("support", {})
+        for report in reports:
+            if report["path"] in audited:
+                support[report["path"]] = report.get("support", [])
         self.write_json("findings.json", data)
-        self.write("findings.md", render_findings(data["findings"]))
+        self.write("findings.md", render_findings(data["findings"], support))
         return data["findings"]
 
     def write_inventory(self, rows):
@@ -146,7 +152,7 @@ class Ledger:
         lines += ["| %s | %s | %s | %s |" % row for row in rows]
         self.write("inventory.md", "\n".join(lines) + "\n")
 
-    def write_status(self, mode, choice, coverage, findings, next_step):
+    def write_status(self, mode, choice, coverage, findings, next_step, support=()):
         open_ = [f for f in findings if f["status"] != "fixed"]
         adv = [f for f in open_ if f["finding"] == "advisory"]
         out = [f for f in open_ if f["finding"] == "outdated"]
@@ -163,12 +169,14 @@ class Ledger:
             "Advisories open: %d%s" % (len(adv), " (%s)" % by_level if by_level else ""),
             "Outdated open: %d%s" % (len(out), " (%s)" % by_update if by_update else ""),
             "Fixed: %d" % sum(f["status"] == "fixed" for f in findings),
+            "End of life passed: %s" % (", ".join(sorted({"%s %s (%s)" % (s["product"], s["cycle"], s["eol"] or "date not given")
+                                                          for s in support if s["ended"]})) or "none"),
             "Next: %s" % next_step,
         ]
         self.write("STATUS.md", "\n".join(lines) + "\n")
 
 
-def render_findings(findings):
+def render_findings(findings, support):
     blocks = ["# deps-review findings", ""]
     for f in findings:
         if f["finding"] == "advisory":
@@ -190,6 +198,31 @@ def render_findings(findings):
                                                                     f["installed"], f.get("wanted") or "unknown", f["latest"]),
                 "Repository: %s" % (f.get("repository") or "unknown"),
                 "Sources: %s" % ", ".join(f["sources"]),
-                "",
             ]
+            blocks += render_impact(f.get("impact"))
+            blocks.append("")
+    entries = [(path, s) for path, items in sorted(support.items()) for s in items]
+    if entries:
+        blocks += ["## End of life (endoflife.date)", ""]
+        blocks += ["- %s: %s %s (%s %s): end of life %s%s, active support until %s, latest %s, %s" % (
+            path, s["product"], s["cycle"], s["kind"], s["version"], s["eol"] or "not announced", " (ended)" if s["ended"] else "",
+            s["support_until"] or "not announced", s["latest"], s["link"]) for path, s in entries]
+        blocks.append("")
     return "\n".join(blocks)
+
+
+def render_impact(impact):
+    """What the upgrade brings and costs, every line with its link."""
+    if not impact:
+        return []
+    lines = ["Target: %s" % impact["target"]]
+    if impact.get("changelog"):
+        lines.append("Changelog: %s, releases read: %s (%s)" % (impact["changelog"]["source"],
+                                                              ", ".join(impact["changelog"]["read"]) or "none",
+                                                              impact["changelog"]["link"]))
+    lines += ["Brings (%s, %s): %s %s" % (b["kind"], b["version"], b["quote"], b["link"]) for b in impact["benefits"]]
+    lines += ["Uses %s API %s (%s): %s:%d `%s` %s" % (e["change"], e["api"], e["version"], e["file"], e["line"], e["text"], e["link"])
+              for e in impact["evidence"]]
+    lines += ["Announces (%s, %s): %s %s" % (c["kind"], c["version"], c["quote"], c["link"]) for c in impact["breaking"]]
+    lines += ["Note: %s" % n for n in impact["notes"]]
+    return lines

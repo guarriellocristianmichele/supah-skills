@@ -15,6 +15,7 @@ NAME = "npm"
 MANIFESTS = ("package.json",)
 COMMANDS = ("npm outdated --json", "npm audit --json", "or the pnpm and yarn equivalents")
 HOSTS = ("registry.npmjs.org",)
+PURL = "npm"  # package URL type: frameworks are matched against endoflife.date's pkg:npm/ identifiers
 REGISTRY = "https://registry.npmjs.org"
 PUBLIC = ("https://registry.npmjs.org/", "https://registry.yarnpkg.com/", "https://registry.npmjs.com/")
 LOCKS = (("package-lock.json", "npm"), ("npm-shrinkwrap.json", "npm"), ("pnpm-lock.yaml", "pnpm"), ("yarn.lock", "yarn"))
@@ -24,6 +25,25 @@ VCS = ("git+", "git:", "git://", "github:", "gitlab:", "bitbucket:", "gist:")
 
 def upgrade_command(manager, name, version):
     return {"pnpm": "pnpm add %s@%s", "yarn": "yarn add %s@%s"}.get(manager, "npm install %s@%s") % (name, version)
+
+
+def runtimes(manifest, root):
+    """The Node.js version the project declares: package.json engines.node, else .nvmrc or .node-version in
+    the manifest's folder or a folder above it, up to root."""
+    package = read_json(manifest)
+    node = (package.get("engines") or {}).get("node") if isinstance(package.get("engines"), dict) else None
+    if isinstance(node, str) and re.search(r"\d", node):
+        return [{"product": "nodejs", "version": node.strip(), "declared_in": "%s engines.node" % rel(manifest, root)}]
+    for here in list(folders(os.path.dirname(manifest), root))[:-1]:
+        for name in (".nvmrc", ".node-version"):
+            lines = [line.strip() for line in read_lines(os.path.join(here, name)) if line.strip()]
+            if lines and re.match(r"v?\d", lines[0]):
+                return [{"product": "nodejs", "version": lines[0], "declared_in": rel(os.path.join(here, name), root)}]
+    return []
+
+
+def rel(path, root):
+    return os.path.relpath(path, root).replace(os.sep, "/")
 
 
 # -- reading the project ----------------------------------------------------------------------------------

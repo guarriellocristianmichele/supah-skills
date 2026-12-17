@@ -1,6 +1,6 @@
 ---
 name: deps-review
-description: Review a project's dependencies with sources, changing no file. Mode audit lists every outdated package (installed, wanted, latest) and every known advisory with its link and first fixed version, for npm, pnpm and yarn; private packages never leave the machine.
+description: Review a project's dependencies with sources, changing no file. Mode audit lists every outdated package (installed, wanted, latest) with what its upgrade brings and breaks in this code (file and line), every known advisory with its link and first fixed version, and end-of-life dates, for npm, pnpm and yarn; private packages never leave the machine.
 argument-hint: "audit [path]"
 arguments: [mode, target]
 disable-model-invocation: true
@@ -23,7 +23,9 @@ Claude Code fills in the placeholders and command output above, and `${CLAUDE_SK
 
 **Lessons.** At the start of a run, read this skill's section of `.supah/LESSONS.md` at the repo root with `sed -n '/^## <skill>[[:space:]]*$/,/^## /p' .supah/LESSONS.md 2>/dev/null || true`, and follow its rules; no output means no lessons yet. Write a lesson only when the user corrects or undoes what this skill did, or when a run ends failed or partial for a cause the skill could have avoided: one entry under `## <skill>` (on first use create the file and add `.supah/` to `.git/info/exclude`) with the date, the trigger (`correction` or `failure`), the evidence (the user's words, the commit or the output), the step it changes, and the rule in one positive line. Keep at most 15 per skill: a lesson that contradicts an older one replaces it, and past 15 the oldest goes. A lesson about this skill's own instructions, true in any project, changes nothing here: draft an issue for guarriellocristianmichele/supah-skills (title, the SKILL.md step, what happened, no code or text from the project) and ask with options: open it with `gh issue create`, save it in `.supah/issue-drafts/`, or drop it. The report names the lessons added, replaced and drafted.
 
-Every claim about a dependency is **sourced**: an outdated version comes from the package manager or the registry, an advisory from the package manager's audit or OSV, each with its link. A claim no source makes stays out of the report, so this skill never invents a reason to upgrade.
+Every claim about a dependency is **sourced**: an outdated version comes from the package manager or the registry, an advisory from the package manager's audit or OSV, a benefit or a breaking change from a line of the GitHub releases between the installed and the latest version, an end-of-life date from endoflife.date, each with its link. A benefit counts only with its source: a fix or security line needs an issue, pull request, commit or advisory behind it, and a speed-up needs a measurement. A claim no source makes stays out of the report, so this skill never invents a reason to upgrade.
+
+The **cost** of an upgrade is evidence in this code: every API a removed, deprecated or breaking release line names, found in the manifest's own code files, with file and line. A breaking line that names no API found here is listed as announced, with its link, and costs nothing proven.
 
 ## Modes
 
@@ -37,17 +39,17 @@ Any other mode: show the argument-hint and `.deps-review/STATUS.md`, then stop.
 
 ## The script
 
-`python "${CLAUDE_SKILL_DIR}/scripts/deps.py"`, standard library only. `deps.py --help` lists its commands; its exit codes are in the script's docstring. It reads manifests and lockfiles, runs the package manager's own JSON commands, and calls OSV and the public registry for what they miss. Every call that leaves the machine goes through `scripts/transport.py`, which enforces the network choice and refuses a request that carries a private name.
+`python "${CLAUDE_SKILL_DIR}/scripts/deps.py"`, standard library only. `deps.py --help` lists its commands; its exit codes are in the script's docstring. It reads manifests and lockfiles, runs the package manager's own JSON commands, and calls OSV and the public registry for what they miss; `scripts/impact.py` then reads each upgrade's GitHub releases through `gh api` (the user's own GitHub login), searches the code, and asks endoflife.date for the runtime and framework release cycles. Every call that leaves the machine goes through `scripts/transport.py`, which enforces the network choice and refuses a request that carries a private name.
 
 ## Network and privacy
 
 The first run asks before anything leaves the machine. The choice is kept in `.deps-review/network.json` and holds for later runs:
 
-- `allow` (recommended): the package manager's commands, plus OSV and the public registry for public packages only.
+- `allow` (recommended): the package manager's commands, plus OSV, the public registry, GitHub releases (`gh api`) and endoflife.date, for public packages only.
 - `package-manager`: only the package manager's commands, which reach the registries the project already configures.
 - `offline`: no command and no request; dependencies as declared and locked.
 
-**Private** packages never reach a request: the project's own scopes, scopes and registries that `.npmrc`, `.yarnrc` or `.yarnrc.yml` (in the project or the user's home) point elsewhere, packages a lockfile resolves from any other registry or tarball URL, and path, workspace, VCS, URL and alias dependencies. The report lists each one under `not sent` with its reason.
+**Private** packages never reach a request: the project's own scopes, scopes and registries that `.npmrc`, `.yarnrc` or `.yarnrc.yml` (in the project or the user's home) point elsewhere, packages a lockfile resolves from any other registry or tarball URL, and path, workspace, VCS, URL and alias dependencies. The report lists each one under `not sent` with its reason. A private package gets no changelog read, and a GitHub path carrying a private name is never requested.
 
 The package manager never runs the project's own code. Any pnpmfile, or the word `pnpmfile` in `.npmrc`, `pnpm-workspace.yaml` or `package.json`, skips pnpm; `yarnPath` or `plugins` anywhere in `.yarnrc.yml`, or `yarn-path` in `.yarnrc`, skips yarn. A note names the file, and the registry and OSV fill in. An `npmScopes` in `.yarnrc.yml` keeps every scoped package home. Exit 6 means `.deps-review/` is tracked by git (in any letter case) or is a link: nothing ran; tell the user to remove it from the repository, since a committed network choice would skip the first-run question. Where git cannot confirm the ledger is untracked (no git, no repository), the stored choice is ignored and the run asks again.
 
@@ -57,7 +59,7 @@ The package manager never runs the project's own code. Any pnpmfile, or the word
 
 - `STATUS.md`: last mode and HEAD, network choice, coverage, open counts, next action.
 - `inventory.md`: `| manifest | ecosystem | manager | status |`, status `audited@<sha>`, `failed:<reason>` or `pending`.
-- `findings.json`: the source of truth; `findings.md` shows the same findings one block each. IDs `DEP-001` upward, kept across runs, never reused.
+- `findings.json`: the source of truth; `findings.md` shows the same findings one block each, then the end-of-life dates. IDs `DEP-001` upward, kept across runs, never reused. An outdated finding carries its `impact` (target, benefits, announced breaking changes, evidence with file and line, notes); `support` holds each manifest's end-of-life dates.
 - `network.json`: the network choice and its date.
 
 Finding status: `open` → `fixed` (set by the next audit that no longer sees it); `fixed` → `open` when it comes back.

@@ -4,12 +4,15 @@
   deps.py audit [path] [--network allow|package-manager|offline] [--json]
 
 audit finds every manifest under path (default: the repository root), runs the package manager's own
-outdated and audit commands, fills the gaps from OSV and the public registry, and writes the ledger in
+outdated and audit commands, fills the gaps from OSV and the public registry, reads each upgrade's
+GitHub releases (gh api) for what it brings and what it breaks, searches the code for the APIs it
+removes or deprecates, adds end-of-life dates from endoflife.date, and writes the ledger in
 .deps-review/ at the repository root. It changes no tracked file.
 
 The first run needs a network choice; without one in the ledger or on the command line it sends nothing
 and exits 4 with the options:
-  allow            package manager commands, plus OSV and the public registry for public packages only
+  allow            package manager commands, plus OSV, the public registry, GitHub releases (gh api) and
+                   endoflife.date for public packages only
   package-manager  package manager commands only
   offline          nothing: dependencies as declared and locked
 
@@ -29,6 +32,7 @@ import sys
 from collections import Counter
 
 import ecosystems
+import impact
 import osv
 from ledger import FOLDER, Ledger, git
 from transport import CHOICES, PrivacyError, ReplayMiss, Transport
@@ -51,7 +55,8 @@ def discover(top, modules):
 
 def ask(modules):
     lines = ["Network: no choice recorded yet, so nothing was run or sent. Ask the user, then run again with one of:",
-             "  --network allow            %s, plus api.osv.dev and %s for public packages only (recommended)"
+             "  --network allow            %s, plus api.osv.dev, %s, GitHub releases (gh api) and endoflife.date "
+             "for public packages only (recommended)"
              % ("; ".join("; ".join(m.COMMANDS) for m in modules), ", ".join(h for m in modules for h in m.HOSTS)),
              "  --network package-manager  only the package manager commands, which reach the registries the project configures",
              "  --network offline          no command and no request: dependencies as declared and locked",
@@ -84,6 +89,24 @@ def next_step(reports, choice):
     return "nothing: no outdated package and no known advisory; the workflow is done"
 
 
+def impact_lines(item, shown=3):
+    """What one upgrade brings and costs, a few lines each; findings.md holds the full lists."""
+    if not item:
+        return []
+    out = []
+    for b in item["benefits"][:shown]:
+        out.append("      brings %s (%s): %s  %s" % (b["kind"], b["version"], b["quote"], b["link"]))
+    if len(item["benefits"]) > shown:
+        out.append("      brings %d more (findings.md)" % (len(item["benefits"]) - shown))
+    for e in item["evidence"]:
+        out.append("      uses %s %s in %s at %s:%d  %s" % (e["change"], e["api"], e["version"], e["file"], e["line"], e["link"]))
+    if item["breaking"]:
+        out.append("      breaking changes announced: %d (%s)" % (len(item["breaking"]), ", ".join(sorted({c["version"] for c in item["breaking"]}, key=impact.versions.key))))
+    for note in item["notes"]:
+        out.append("      note: " + note)
+    return out
+
+
 def text_report(reports, transport, choice, next_line):
     out = ["deps-review audit · network: %s · %d manifest%s" % (choice, len(reports), "" if len(reports) == 1 else "s")]
     for r in reports:
@@ -101,6 +124,12 @@ def text_report(reports, transport, choice, next_line):
                 out.append("    %s %s%s %s -> wanted %s, latest %s (%s)  %s  [%s]" % (
                     o["id"], o["name"], " (dev)" if o["dev"] else "", o["installed"], o["wanted"] or "unknown", o["latest"],
                     o["update"], o["repository"] or "", ", ".join(o["sources"])))
+                out += impact_lines(o.get("impact"))
+        for s in r.get("support", []):
+            out.append("  support: %s %s (%s %s): end of life %s%s, active support until %s; latest %s  %s" % (
+                s["product"], s["cycle"], s["declared_in"] if s["kind"] == "runtime" else s["kind"], s["version"],
+                s["eol"] or "not announced", " (ended)" if s["ended"] else "", s["support_until"] or "not announced",
+                s["latest"], s["link"]))
         if not r["advisories"] and not r["outdated"] and not r.get("failed"):
             out.append("  nothing outdated, no known advisory")
         if r["not_sent"]:
@@ -150,6 +179,7 @@ def audit(args):
     found = discover(start, modules)
     reports, rows = [], []
     head = ledger.head()
+    cache = {}  # releases, endoflife.date answers: fetched once per run
     for manifest, module in found:
         rel = os.path.relpath(manifest, root).replace(os.sep, "/")
         try:
@@ -161,6 +191,15 @@ def audit(args):
             report = ecosystems.report("?")
             report["failed"] = "%s: %s" % (type(e).__name__, e)
             status = "failed:%s" % type(e).__name__
+        if not report.get("failed"):
+            try:
+                impact.annotate(report, module, manifest, transport, cache)
+            except (ReplayMiss, PrivacyError):
+                raise
+            except OSError as e:
+                report["notes"].append("changelog or end-of-life dates incomplete, a host was unreachable: %s" % e)
+            except Exception as e:  # the audit's findings stand without the impact
+                report["notes"].append("upgrade impact not read: %s: %s" % (type(e).__name__, e))
         report.update(path=rel, ecosystem=module.NAME)
         reports.append(report)
         rows.append((rel, module.NAME, report["manager"], status))
@@ -168,7 +207,8 @@ def audit(args):
     ledger.write_inventory(rows)
     step = next_step(reports, choice)
     audited = sum(not r.get("failed") for r in reports)
-    ledger.write_status("audit", choice, "%d/%d manifests audited" % (audited, len(reports)), findings, step)
+    ledger.write_status("audit", choice, "%d/%d manifests audited" % (audited, len(reports)), findings, step,
+                        [s for r in reports for s in r.get("support", [])])
     if args.json:
         print(json.dumps({"network": {"choice": choice, "commands": transport.commands, "requests": transport.requests},
                           "manifests": reports, "next": step}, indent=2, ensure_ascii=False))

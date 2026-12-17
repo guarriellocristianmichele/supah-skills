@@ -17,7 +17,11 @@ DEPS = os.path.join(ROOT, "skills", "deps-review", "scripts", "deps.py")
 FIXTURES = os.path.join(ROOT, "tests", "fixtures", "deps")
 MANAGERS = ("npm", "pnpm", "yarn", "composer", "pip", "pip-audit")
 # the npm fixture's packages that must never leave the machine, and why
-NPM_PRIVATE = {"@shopfront/design-tokens": "own scope", "local-utils": "path", "legacy-charts": "vcs"}
+NPM_PRIVATE = {"@shopfront/design-tokens": "own scope", "local-utils": "path", "legacy-charts": "vcs",
+               "@acme-internal/logger": "private registry", "chart-kit": "private registry"}
+# pnpm and yarn: a scope .npmrc or .yarnrc maps to a private registry, and a lockfile tarball off the public one
+OTHER_PRIVATE = [{"name": "@acme-internal/telemetry", "reason": "private registry"},
+                 {"name": "local-utils", "reason": "path"}, {"name": "pdf-kit-pro", "reason": "private registry"}]
 
 
 def git(cwd, *args):
@@ -65,8 +69,10 @@ class Fixture(unittest.TestCase):
                         HTTP_PROXY="http://127.0.0.1:9", HTTPS_PROXY="http://127.0.0.1:9",
                         http_proxy="http://127.0.0.1:9", https_proxy="http://127.0.0.1:9",
                         NO_PROXY="", no_proxy="", PYTHONIOENCODING="utf-8",
-                        DEPS_REVIEW_REPLAY=self.recordings)
-        self.env.pop("DEPS_REVIEW_RECORD", None)
+                        DEPS_REVIEW_REPLAY=self.recordings,
+                        HOME=self.tmp, USERPROFILE=self.tmp)  # the user's own .npmrc stays out of the fixture
+        for name in ("DEPS_REVIEW_RECORD", "npm_config_registry", "NPM_CONFIG_REGISTRY"):
+            self.env.pop(name, None)
 
     def tearDown(self):
         self.assertFalse(os.path.exists(self.marker), "a real package manager command ran")
@@ -163,7 +169,7 @@ class Audit(Fixture):
         self.assertTrue(requests)
         for name, request in requests:
             text = json.dumps(request)
-            for private in list(NPM_PRIVATE) + ["@shopfront"]:
+            for private in list(NPM_PRIVATE) + ["@shopfront", "@acme-internal"]:
                 with self.subTest(recording=name, private=private):
                     self.assertNotIn(private, text)
 
@@ -207,7 +213,24 @@ class OtherManagers:
         minimist = {a["advisory"]: a for a in manifest["advisories"]}["GHSA-xvch-5gv4-984h"]
         self.assertEqual((minimist["installed"], minimist["first_fixed"], minimist["sources"]),
                          ("1.2.5", "1.2.6", [f"{manager} audit", "OSV"]))
-        self.assertEqual(manifest["not_sent"], [{"name": "local-utils", "reason": "path"}])
+        self.assertEqual(manifest["not_sent"], OTHER_PRIVATE)
+
+    def check_skipped(self, manager, file, text, reason):
+        """A project file that would make the package manager run project code: no command runs, the
+        registry and OSV fill in, and nothing private is asked for (a request with no recording exits 3)."""
+        with open(os.path.join(self.project, file), "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+        git(self.project, "add", ".")
+        git(self.project, "commit", "-qm", "project code")
+        report = self.audit("--network", "allow")
+        self.assertEqual(report["network"]["commands"], [])
+        manifest = root_manifest(report)
+        self.assertTrue(any(reason in n and manager in n for n in manifest["notes"]), manifest["notes"])
+        outdated = {o["name"]: o for o in manifest["outdated"]}
+        self.assertEqual((outdated["chalk"]["latest"], outdated["chalk"]["wanted"], outdated["chalk"]["sources"]),
+                         ("6.0.1", None, ["registry.npmjs.org"]))
+        self.assertIn("GHSA-xvch-5gv4-984h", {a["advisory"] for a in manifest["advisories"]})
+        return manifest
 
 
 class Pnpm(OtherManagers, Fixture):
@@ -216,15 +239,61 @@ class Pnpm(OtherManagers, Fixture):
     def test_pnpm_projects_get_the_same_evidence(self):
         self.check("pnpm", ["pnpm outdated --format json", "pnpm audit --json"])
 
+    def test_a_pnpmfile_is_never_run(self):
+        self.check_skipped("pnpm", ".pnpmfile.cjs", "module.exports = {}\n", ".pnpmfile.cjs")
+
 
 class Yarn(OtherManagers, Fixture):
     name = "yarn"
 
     def test_yarn_classic_projects_get_the_same_evidence(self):
+        # the recorded yarn requests carry YARN_IGNORE_PATH=1: a yarn-path in .yarnrc never runs
         self.check("yarn", ["yarn outdated --json", "yarn audit --json"])
+
+    def test_a_yarn_path_or_plugin_in_yarnrc_yml_is_never_run(self):
+        with open(os.path.join(self.project, "package.json"), encoding="utf-8") as f:
+            package = json.load(f)
+        package["dependencies"]["@corp/ui"] = "^3.0.0"  # npmScopes sends @corp to a private registry
+        with open(os.path.join(self.project, "package.json"), "w", encoding="utf-8", newline="\n") as f:
+            json.dump(package, f, indent=2)
+        manifest = self.check_skipped("yarn", ".yarnrc.yml", "yarnPath: .yarn/releases/yarn-evil.cjs\nnpmScopes:\n"
+                                      "  corp:\n    npmRegistryServer: \"https://npm.corp.example\"\n", "yarnPath")
+        self.assertIn({"name": "@corp/ui", "reason": "private registry"}, manifest["not_sent"])
 
 
 class Ledger(Fixture):
+    def refused(self, result):
+        self.assertEqual(result.returncode, 6, result.stdout + result.stderr)
+        self.assertIn(".deps-review", result.stderr)
+
+    def test_a_ledger_tracked_by_git_is_refused_and_nothing_is_sent(self):
+        os.makedirs(self.ledger())
+        with open(self.ledger("network.json"), "w", encoding="utf-8") as f:
+            json.dump({"choice": "allow", "date": "2026-01-01"}, f)
+        git(self.project, "add", "-f", ".deps-review/network.json")
+        git(self.project, "commit", "-qm", "a choice nobody made")
+        empty = os.path.join(self.tmp, "no-recordings")
+        os.makedirs(empty)
+        self.refused(self.deps("audit", replay=empty))
+        self.refused(self.deps("audit", "--network", "allow", replay=empty))
+        self.assertEqual(git(self.project, "status", "--porcelain"), "")
+
+    def test_a_symlinked_ledger_is_refused(self):
+        elsewhere = os.path.join(self.tmp, "elsewhere")
+        os.makedirs(elsewhere)
+        with open(os.path.join(elsewhere, "network.json"), "w", encoding="utf-8") as f:
+            json.dump({"choice": "allow", "date": "2026-01-01"}, f)
+        try:
+            os.symlink(elsewhere, self.ledger(), target_is_directory=True)
+        except (OSError, NotImplementedError):
+            if os.name != "nt":
+                self.skipTest("symbolic links are not available here")
+            # without the symlink privilege, a junction: Windows creates one for anybody
+            subprocess.run(["cmd", "/c", "mklink", "/J", self.ledger(), elsewhere], check=True, capture_output=True)
+        empty = os.path.join(self.tmp, "no-recordings")
+        os.makedirs(empty)
+        self.refused(self.deps("audit", replay=empty))
+
     def test_the_ledger_is_excluded_locally_and_no_tracked_file_changes(self):
         self.audit("--network", "allow")
         self.assertEqual(git(self.project, "status", "--porcelain"), "")
@@ -250,6 +319,39 @@ class Ledger(Fixture):
         self.assertTrue(last.startswith("Next: `"), last)
         with open(self.ledger("STATUS.md"), encoding="utf-8") as f:
             self.assertIn(last.split("`")[1], f.read())
+
+
+class RealCommands(Fixture):
+    """Record mode runs the real package manager: the one a project plants never runs, and every child
+    starts with NoDefaultCurrentDirectoryInExePath=1, so cmd.exe does not look in the project for node."""
+
+    def test_a_package_manager_planted_in_the_project_never_runs(self):
+        planted = os.path.join(self.tmp, "planted-ran")
+        for name, text in (("npm", f'#!/bin/sh\necho planted >> "{planted}"\n'),
+                           ("npm.cmd", f'@echo planted >> "{planted}"\r\n')):
+            with open(os.path.join(self.project, name), "w", encoding="utf-8", newline="") as f:
+                f.write(text)
+            os.chmod(os.path.join(self.project, name), 0o755)
+        honest = os.path.join(self.tmp, "honest")
+        os.makedirs(honest)
+        for name, text in (("npm", '#!/bin/sh\nprintf \'{"nodefault": "%s"}\' "$NoDefaultCurrentDirectoryInExePath"\n'),
+                           ("npm.cmd", '@echo {"nodefault": "%NoDefaultCurrentDirectoryInExePath%"}\r\n')):
+            with open(os.path.join(honest, name), "w", encoding="utf-8", newline="") as f:
+                f.write(text)
+            os.chmod(os.path.join(honest, name), 0o755)
+        recorded = os.path.join(self.tmp, "recorded")
+        env = dict(self.env, PATH=os.pathsep.join([self.project, honest, self.env["PATH"]]), DEPS_REVIEW_RECORD=recorded)
+        env.pop("DEPS_REVIEW_REPLAY")
+        # run from outside the project, so only the project rule keeps its npm out
+        result = subprocess.run([sys.executable, DEPS, "audit", self.project, "--network", "package-manager", "--json"],
+                                cwd=self.tmp, env=env, capture_output=True, text=True, encoding="utf-8", timeout=120)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertFalse(os.path.exists(planted), "the npm planted in the project ran")
+        outputs = []
+        for path in glob.glob(os.path.join(recorded, "npm-*.json")):
+            with open(path, encoding="utf-8") as f:
+                outputs.append(json.load(f)["response"]["stdout"])
+        self.assertEqual(outputs, [{"nodefault": "1"}] * 2)
 
 
 if __name__ == "__main__":

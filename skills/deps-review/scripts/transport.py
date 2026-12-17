@@ -10,7 +10,8 @@ HTTP alike. Three things happen here and nowhere else:
   DEPS_REVIEW_RECORD set to a folder, real calls are made and each one is saved there as a recording.
 
 A recording is one JSON file: {"request": ..., "response": ...}.
-  command: request {"command": [argv], "cwd": "<dir relative to the root>"},
+  command: request {"command": [argv], "cwd": "<dir relative to the root>"}, plus "env": {...} when the
+           ecosystem sets variables for the command,
            response {"exit": 0, "stdout": "<text, or any JSON value>"} or {"missing": true} (not on PATH)
   HTTP:    request {"method": "GET", "url": ...} or {"method": "POST", "url": ..., "body": <JSON>},
            response {"status": 200, "body": <JSON>}
@@ -38,18 +39,23 @@ class PrivacyError(Exception):
     """A request that would carry a private package name."""
 
 
-def find_exe(name):
+def find_exe(name, avoid=()):
     """The full path of name on PATH, searching absolute entries only. On Windows, CreateProcess and
     shutil.which (Python 3.10) look in the current folder first, where a reviewed project could plant
     an npm.cmd; a relative entry, an empty one or the current folder itself is skipped for the same
-    reason. FileNotFoundError when name is on no such entry."""
+    reason, and so is any entry inside a folder of avoid (the reviewed repository).
+    FileNotFoundError when name is on no such entry."""
     here = os.path.normcase(os.path.abspath(os.getcwd()))
+    avoid = [os.path.normcase(os.path.realpath(a)) for a in avoid]
     exts = [""]
     if os.name == "nt":
         exts = [e for e in os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD").split(os.pathsep) if e]
     for folder in os.environ.get("PATH", "").split(os.pathsep):
         folder = folder.strip().strip('"')
         if not folder or not os.path.isabs(folder) or os.path.normcase(os.path.abspath(folder)) == here:
+            continue
+        real = os.path.normcase(os.path.realpath(folder))
+        if any(real == a or real.startswith(a.rstrip(os.sep) + os.sep) for a in avoid):
             continue
         for ext in exts:
             candidate = os.path.join(folder, name + ext)
@@ -143,22 +149,28 @@ class Transport:
 
     # -- calls -----------------------------------------------------------------------------------------
 
-    def run(self, argv, cwd):
-        """Run a package manager command in cwd. Returns (exit code, stdout text), or None when the
-        program is not installed. Never called when the choice is offline."""
+    def run(self, argv, cwd, env=None):
+        """Run a package manager command in cwd, with env added to the environment. Returns (exit code,
+        stdout text), or None when the program is not installed. The program comes from PATH's absolute
+        entries outside the repository, and the child gets NoDefaultCurrentDirectoryInExePath=1, so on
+        Windows cmd.exe does not pick up a node.exe the project plants. Never called when the choice is
+        offline."""
         assert self.commands_allowed, "a command under the offline choice"
         rel = os.path.relpath(cwd, self.root).replace(os.sep, "/")
         request = {"command": list(argv), "cwd": rel}
+        if env:
+            request["env"] = dict(env)
         self.commands.append(" ".join(argv) if rel == "." else "%s (in %s)" % (" ".join(argv), rel))
         if self.replay:
             response = self._replayed(request)
         else:
             try:
-                exe = find_exe(argv[0])
+                exe = find_exe(argv[0], avoid=[self.root])
             except FileNotFoundError:
                 response = {"missing": True}
             else:
-                done = subprocess.run([exe, *argv[1:]], cwd=cwd, capture_output=True, text=True,
+                child = dict(os.environ, NoDefaultCurrentDirectoryInExePath="1", **(env or {}))
+                done = subprocess.run([exe, *argv[1:]], cwd=cwd, env=child, capture_output=True, text=True,
                                       encoding="utf-8", errors="replace", timeout=600)
                 response = {"exit": done.returncode, "stdout": done.stdout}
                 if done.stderr.strip() and not done.stdout.strip():

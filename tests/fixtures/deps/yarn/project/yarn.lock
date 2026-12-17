@@ -49,6 +49,11 @@ lru-cache@^6.0.0:
   dependencies:
     yallist "^4.0.0"
 
+pdf-kit-pro@^2.0.0:
+  version "2.0.0"
+  resolved "https://npm.acme.example/pdf-kit-pro/-/pdf-kit-pro-2.0.0.tgz#5d1f0c7a3b9e2f4d6c8a1b3e5f7a9c0d2e4f6a8b"
+  integrity sha512-Zm9yIGEgdGVzdCBmaXh0dXJlIG9ubHksIG5vdCBhIHJlYWwgcGFja2FnZQ==
+
 minimist@1.2.5:
   version "1.2.5"
   resolved "https://registry.yarnpkg.com/minimist/-/minimist-1.2.5.tgz#67d66014b66a6a8aaa0c083c5fd58df4e4e97602"

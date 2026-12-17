@@ -5,7 +5,10 @@
       "outdated",
       "--json"
     ],
-    "cwd": "."
+    "cwd": ".",
+    "env": {
+      "YARN_IGNORE_PATH": "1"
+    }
   },
   "response": {
     "exit": 1,

@@ -36,6 +36,20 @@ class Ledger:
     def path(self, name):
         return os.path.join(self.dir, name)
 
+    def untrusted(self):
+        """Why the ledger cannot be trusted, or None. A ledger the repository tracks, or one that is a
+        link, could carry a network choice the user never made, or send writes outside the repository."""
+        real = os.path.normcase(os.path.realpath(self.dir))  # resolves symlinks and Windows junctions alike
+        if os.path.lexists(self.dir) and real != os.path.normcase(os.path.join(os.path.realpath(self.root), FOLDER)):
+            return "%s/ is a link" % FOLDER
+        if os.path.isdir(self.dir):
+            for name in os.listdir(self.dir):
+                if os.path.islink(self.path(name)):
+                    return "%s/%s is a link" % (FOLDER, name)
+        if git(self.root, "ls-files", "--", FOLDER):
+            return "%s/ is tracked by git" % FOLDER
+        return None
+
     def create(self):
         """Make the folder and keep it out of git without touching .gitignore."""
         os.makedirs(self.dir, exist_ok=True)

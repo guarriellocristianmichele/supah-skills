@@ -17,6 +17,9 @@ importers:
       minimist:
         specifier: 1.2.5
         version: 1.2.5
+      pdf-kit-pro:
+        specifier: ^2.0.0
+        version: 2.0.0
     devDependencies:
       chalk:
         specifier: ^4.1.2
@@ -55,6 +58,9 @@ packages:
   lru-cache@6.0.0:
     resolution: {integrity: sha512-Jo6dJ04CmSjuznwJSS3pUeWmd/H0ffTlkXXgwZi+eq1UCmqQwCh+eLsYOYCwY991i2Fah4h1BEMCx4qThGbsiA==}
     engines: {node: '>=10'}
+
+  pdf-kit-pro@2.0.0:
+    resolution: {integrity: sha512-Zm9yIGEgdGVzdCBmaXh0dXJlIG9ubHksIG5vdCBhIHJlYWwgcGFja2FnZQ==, tarball: https://npm.acme.example/pdf-kit-pro/-/pdf-kit-pro-2.0.0.tgz}
 
   minimist@1.2.5:
     resolution: {integrity: sha512-FM9nNUYrRBAELZQT3xeZQ7fmMOBg6nWNmJKTcgsJeaLstP/UODVpGsr5OhXhhXg6f+qtJ8uiZ+PUxkDWcgIXLw==}

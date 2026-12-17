@@ -39,7 +39,9 @@ The first run asks before anything leaves the machine, and remembers the answer:
 - `package-manager`: only the package manager's commands, which reach the registries your project already uses;
 - `offline`: nothing at all; dependencies as declared and locked.
 
-Packages from your own scope, from a scope or registry that `.npmrc` points elsewhere, and path, workspace, git and URL dependencies are kept off every request. The report lists each one under `not sent` with its reason, and counts the commands and requests the run made.
+Packages from your own scope, from a scope or registry that `.npmrc`, `.yarnrc` or `.yarnrc.yml` points elsewhere, packages your lockfile resolves from another registry or a tarball URL, and path, workspace, git and URL dependencies are kept off every request. The report lists each one under `not sent` with its reason, and counts the commands and requests the run made.
+
+The review never runs your project's code. A project with a pnpmfile, or with a `yarnPath` or plugins in `.yarnrc.yml`, gets no package manager command: the registry and OSV fill in, and the report says why. The package manager comes from your `PATH`, never from inside the repository. A `.deps-review/` folder that git tracks, or that is a link, is refused before anything runs, so a choice committed by someone else can't skip the first question.
 
 ## What a run looks like
 
@@ -49,7 +51,7 @@ package.json (npm, npm)
     DEP-001 critical minimist 1.2.5  GHSA-xvch-5gv4-984h  first fixed 1.2.6  Prototype Pollution in minimist  https://github.com/advisories/GHSA-xvch-5gv4-984h  [npm audit, OSV]
   outdated (5)
     DEP-010 lodash 4.17.20 -> wanted 4.18.1, latest 4.18.1 (minor)  https://github.com/lodash/lodash  [npm outdated, registry.npmjs.org]
-  not sent (3): @shopfront/design-tokens (own scope), legacy-charts (vcs), local-utils (path)
+  not sent (5): @acme-internal/logger (private registry), @shopfront/design-tokens (own scope), chart-kit (private registry), legacy-charts (vcs), local-utils (path)
 
 sent: 2 commands, 12 HTTP requests (api.osv.dev 8, registry.npmjs.org 4)
 Next: `npm install minimist@1.2.6`, then `/deps-review audit` (fixes GHSA-xvch-5gv4-984h, critical, in minimist 1.2.5)
@@ -67,5 +69,6 @@ Installazione: `npx skills@latest add guarriellocristianmichele/supah-skills -s 
 
 - Prima usa i comandi del package manager (`npm outdated --json`, `npm audit --json` o gli equivalenti di pnpm e yarn), poi completa con OSV, per gli advisory mancanti e la prima versione corretta, e con il registry di npm per il link al repository.
 - Alla prima esecuzione chiede cosa può uscire dalla macchina e ricorda la risposta: `allow` (comandi del package manager più OSV e registry, solo per i pacchetti pubblici), `package-manager` (solo i comandi del package manager) oppure `offline` (niente rete).
-- I pacchetti del tuo scope, quelli di scope o registry privati indicati in `.npmrc` e le dipendenze da percorso locale, workspace, git o URL non finiscono mai in una richiesta: il report li elenca sotto `not sent` con il motivo.
+- I pacchetti del tuo scope, quelli di scope o registry privati indicati in `.npmrc`, `.yarnrc` o `.yarnrc.yml`, quelli che il lockfile risolve da un altro registry o da un URL di tarball e le dipendenze da percorso locale, workspace, git o URL non finiscono mai in una richiesta: il report li elenca sotto `not sent` con il motivo.
+- Non esegue mai codice del progetto: con un pnpmfile, o con `yarnPath` o plugin in `.yarnrc.yml`, salta i comandi del package manager e usa registry e OSV. Il package manager viene dal `PATH`, mai da dentro il repository. Una cartella `.deps-review/` tracciata da git o che è un link viene rifiutata prima di fare qualsiasi cosa.
 - Lo stato resta in `.deps-review/` alla radice del repository, esclusa da git tramite `.git/info/exclude`. Ogni problema tiene il suo numero `DEP-` tra un'esecuzione e l'altra, e ogni esecuzione finisce con il comando successivo da lanciare.

@@ -3,9 +3,11 @@
   "version": "1.0.0",
   "private": true,
   "dependencies": {
+    "@acme-internal/telemetry": "^0.3.0",
     "local-utils": "file:./packages/local-utils",
     "lodash": "^4.17.20",
-    "minimist": "1.2.5"
+    "minimist": "1.2.5",
+    "pdf-kit-pro": "^2.0.0"
   },
   "devDependencies": {
     "chalk": "^4.1.2",

@@ -44,24 +44,77 @@ def find_lock(folder, stop):
         folder = os.path.dirname(folder)
 
 
-def npmrc_scopes(folder, stop):
-    """Scopes .npmrc sends to a registry other than the public one, and whether the default registry is
-    private: ({scope}, bool). Read from folder up to stop."""
-    scopes, private_default = set(), False
+def folders(folder, stop):
+    """folder and each folder above it up to stop (the repository root), then the user's home."""
     while True:
-        path = os.path.join(folder, ".npmrc")
-        if os.path.isfile(path):
-            with open(path, encoding="utf-8", errors="replace") as f:
-                for line in f:
-                    match = re.match(r"\s*(@[\w.-]+:)?registry\s*=\s*(\S+)", line)
-                    if match and not match.group(2).rstrip("/").startswith(tuple(p.rstrip("/") for p in PUBLIC)):
-                        if match.group(1):
-                            scopes.add(match.group(1)[:-1])
-                        else:
-                            private_default = True
+        yield folder
         if os.path.normcase(folder) == os.path.normcase(stop) or os.path.dirname(folder) == folder:
-            return scopes, private_default
+            break
         folder = os.path.dirname(folder)
+    yield os.path.expanduser("~")
+
+
+def is_public(url):
+    url = url.strip().strip("'\"").rstrip("/") + "/"
+    return url.startswith(PUBLIC) or url.replace("http://", "https://", 1).startswith(PUBLIC)
+
+
+def registry_config(folder, stop):
+    """Scopes sent to a registry other than the public one, and whether the default registry is private:
+    ({scope}, bool). Read from .npmrc (npm, pnpm), .yarnrc (yarn 1) and .yarnrc.yml (yarn 2+) in folder,
+    every folder above it up to stop and the user's home, and from npm_config_registry."""
+    scopes, private_default = set(), False
+    default = os.environ.get("npm_config_registry") or os.environ.get("NPM_CONFIG_REGISTRY")
+    if default and not is_public(default):
+        private_default = True
+    for here in folders(folder, stop):
+        for name, pattern in ((".npmrc", r"\s*(@[\w.-]+:)?registry\s*=\s*(\S+)"),
+                              (".yarnrc", r'\s*"?(@[\w.-]+:)?registry"?\s+"?([^"\s]+)')):
+            for line in read_lines(os.path.join(here, name)):
+                match = re.match(pattern, line)
+                if match and not is_public(match.group(2)):
+                    if match.group(1):
+                        scopes.add(match.group(1)[:-1])
+                    else:
+                        private_default = True
+        scope = None
+        for line in read_lines(os.path.join(here, ".yarnrc.yml")):
+            top = re.match(r'npmRegistryServer:\s*(\S+)', line)
+            if top and not is_public(top.group(1)):
+                private_default = True
+            if re.match(r"\S", line):
+                scope = "" if line.startswith("npmScopes:") else None
+            elif scope is not None and re.match(r"  [\w\"'@.-]+:\s*$", line):
+                scope = "@" + line.strip().rstrip(":").strip("'\"").lstrip("@")
+            elif scope and re.match(r"\s+npmRegistryServer:\s*(\S+)", line):
+                if not is_public(line.split(":", 1)[1]):
+                    scopes.add(scope)
+    return scopes, private_default
+
+
+def read_lines(path):
+    if not os.path.isfile(path):
+        return []
+    with open(path, encoding="utf-8", errors="replace") as f:
+        return f.read().splitlines()
+
+
+def runs_project_code(manager, folder, stop):
+    """The project file that would make the package manager run code of the project's own, or None:
+    a pnpmfile (pnpm loads it on every command), a yarnPath or plugins in .yarnrc.yml (yarn runs them).
+    yarn 1's yarn-path in .yarnrc is switched off with YARN_IGNORE_PATH instead."""
+    for here in list(folders(folder, stop))[:-1]:
+        if manager == "pnpm":
+            if os.path.isfile(os.path.join(here, ".pnpmfile.cjs")):
+                return os.path.relpath(os.path.join(here, ".pnpmfile.cjs"), stop).replace(os.sep, "/")
+            if any(re.match(r"\s*(global-)?pnpmfile\s*=", line) for line in read_lines(os.path.join(here, ".npmrc"))):
+                return "the pnpmfile setting in .npmrc"
+        if manager == "yarn":
+            for line in read_lines(os.path.join(here, ".yarnrc.yml")):
+                key = re.match(r"(yarnPath|plugins):", line)
+                if key:
+                    return "%s in .yarnrc.yml" % key.group(1)
+    return None
 
 
 def spec_reason(spec):
@@ -84,7 +137,7 @@ def resolved_reason(entry):
     if entry.get("link"):
         return "path"
     resolved = entry.get("resolved") or ""
-    if not resolved or resolved.startswith(PUBLIC):
+    if not resolved or is_public(resolved):
         return None
     if resolved.startswith(VCS) or resolved.startswith(("ssh:", "git@")):
         return "vcs"
@@ -121,8 +174,20 @@ def locked_text(path, manager):
         text = f.read()
     if manager == "pnpm":
         section = text.split("\npackages:", 1)[1] if "\npackages:" in text else ""
-        for match in re.finditer(r"^  '?/?(@?[^@\s/']+(?:/[^@\s/']+)?)[@/](\d[^:(\s']*)", section, re.M):
-            found.setdefault(match.group(1), []).append((match.group(2), None))
+        section = re.split(r"\n(?=\S)", section, 1)[0]
+        for block in re.split(r"\n(?=  \S)", section):
+            header = block.strip().split("\n", 1)[0].rstrip(":").strip("'\"")
+            match = re.match(r"/?(@?[^@/\s]+(?:/[^@/\s]+)?)[@/](.+)$", header)
+            if not match:
+                continue
+            name, rest = match.group(1), match.group(2).split("(")[0]
+            tarball = re.search(r"tarball:\s*([^,}\s]+)", block)
+            reason = (resolved_reason({"resolved": tarball.group(1)}) if tarball
+                      else "path" if re.search(r"directory:", block) or rest.startswith(("file:", "link:"))
+                      else "vcs" if re.search(r"type: git|repo:", block)
+                      else resolved_reason({"resolved": rest}) if rest.startswith(("http:", "https:")) else None)
+            version = rest if re.match(r"\d", rest) and not reason else None
+            found.setdefault(name, []).append((version, reason))
         return found
     for block in re.split(r"\n(?=\S)", text):
         header, _, body = block.partition("\n")
@@ -131,8 +196,15 @@ def locked_text(path, manager):
         version = re.search(r'^\s+version:?\s+"?([^"\s]+)', body, re.M)
         if not name or not version:
             continue
-        resolved = re.search(r'^\s+resolved\s+"?([^"\s]+)', body, re.M)
-        found.setdefault(name, []).append((version.group(1), resolved_reason({"resolved": resolved.group(1)}) if resolved else None))
+        resolved = re.search(r'^\s+resolved\s+"?([^"\s]+)', body, re.M)  # yarn 1
+        resolution = re.search(r'^\s+resolution:\s+"?[^"\s]*?@(\w+:)?([^"\s]*)', body, re.M)  # yarn 2+
+        reason = resolved_reason({"resolved": resolved.group(1)}) if resolved else None
+        if resolution and resolution.group(1) not in (None, "npm:"):
+            protocol = resolution.group(1)
+            reason = ("workspace" if protocol == "workspace:" else "path" if protocol in ("file:", "portal:", "link:")
+                      else "vcs" if protocol.startswith("git") or "#commit=" in resolution.group(2)
+                      else resolved_reason({"resolved": protocol + resolution.group(2)}))
+        found.setdefault(name, []).append((None if reason else version.group(1), reason))
     return found
 
 
@@ -267,7 +339,7 @@ def audit(manifest, transport):
 
     # privacy: what never leaves the machine
     own = {n.split("/")[0] for n in [package.get("name") or ""] if n.startswith("@")}
-    npmrc, private_default = npmrc_scopes(folder, root)
+    npmrc, private_default = registry_config(folder, root)
     reasons = {}
     for name in sorted(set(declared) | set(locked)):
         scope = name.split("/")[0] if name.startswith("@") else None
@@ -284,18 +356,27 @@ def audit(manifest, transport):
     for name, (spec, dev) in sorted(declared.items()):
         result["dependencies"].append({"name": name, "declared": spec, "installed": first_version(locked, name), "dev": dev})
 
-    # the package manager first
+    # the package manager first, unless the project would make it run code of its own
     outdated, advisories = {}, []
-    if transport.commands_allowed:
+    from_registry = not transport.commands_allowed  # latest versions from the registry instead
+    project_code = runs_project_code(manager, folder, root) if transport.commands_allowed else None
+    if project_code:
+        from_registry = True
+        notes.append("%s not run: %s would run the project's own code; latest versions come from the registry "
+                     "and advisories from OSV" % (manager, project_code))
+    elif transport.commands_allowed:
         commands = {"npm": (["npm", "outdated", "--json"], ["npm", "audit", "--json"]),
                     "pnpm": (["pnpm", "outdated", "--format", "json"], ["pnpm", "audit", "--json"]),
                     "yarn": (["yarn", "outdated", "--json"], ["yarn", "audit", "--json"])}[manager]
+        env = {"YARN_IGNORE_PATH": "1"} if manager == "yarn" else None  # yarn 1 skips a yarn-path in .yarnrc
         if berry:
             commands = (None, ["yarn", "npm", "audit", "--json"])
+            from_registry = True
             notes.append("yarn 2+ has no outdated command: latest versions come from the registry")
         if commands[0]:
-            answer = transport.run(commands[0], folder)
+            answer = transport.run(commands[0], folder, env)
             if answer is None:
+                from_registry = True
                 notes.append("%s is not installed: latest versions come from the registry" % manager)
             else:
                 docs = json_lines(answer[1])
@@ -307,7 +388,7 @@ def audit(manifest, transport):
                     if name and current and latest and versions.older(current, latest):
                         outdated[name] = {"name": name, "installed": current, "wanted": wanted, "latest": latest,
                                           "sources": ["%s outdated" % manager]}
-        answer = transport.run(commands[1], folder)
+        answer = transport.run(commands[1], folder, env)
         if answer is None:
             notes.append("%s is not installed: advisories come from OSV alone" % manager)
         else:
@@ -321,12 +402,11 @@ def audit(manifest, transport):
 
     # then the direct calls, for public packages only
     if transport.http_allowed:
-        missing_latest = transport.commands_allowed is False or any("latest versions come from the registry" in n for n in notes)
         try:
             for name, (spec, dev) in sorted(declared.items()):
                 if not public(name):
                     continue
-                if name in outdated or missing_latest:
+                if name in outdated or from_registry:
                     meta = registry_latest(transport, name)
                     if not meta:
                         continue

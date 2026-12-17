@@ -17,7 +17,8 @@ Private packages (the project's own scopes, private registries, path, VCS and UR
 off every request. Every run ends with a `Next:` line.
 
 Exit codes: 0 done (findings or not), 2 bad arguments, 3 a call with no recording (DEPS_REVIEW_REPLAY),
-4 network choice needed, 5 a request refused because it carried a private name.
+4 network choice needed, 5 a request refused because it carried a private name, 6 a ledger that git
+tracks or that is a link, refused before anything runs.
 
 Testing: DEPS_REVIEW_REPLAY=<folder> answers every command and HTTP call from recordings, and
 DEPS_REVIEW_RECORD=<folder> saves real ones there (format in transport.py)."""
@@ -125,6 +126,12 @@ def audit(args):
     if not args.path:
         start = root
     ledger = Ledger(root)
+    problem = ledger.untrusted()
+    if problem:
+        print("deps.py: refused: %s. The ledger stays local and untracked; remove it (git rm -r --cached %s, "
+              "or delete the link) and run again." % (problem, FOLDER), file=sys.stderr)
+        print("Next: remove %s/ from the repository, then `/deps-review audit`" % FOLDER)
+        return 6
     ledger.create()
     if args.network:
         ledger.set_network(args.network)

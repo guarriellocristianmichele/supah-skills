@@ -3,7 +3,9 @@
   "version": "1.0.0",
   "private": true,
   "dependencies": {
+    "@acme-internal/logger": "^1.2.0",
     "@shopfront/design-tokens": "^2.3.0",
+    "chart-kit": "^1.4.0",
     "legacy-charts": "github:shopfront/legacy-charts#v2.0.1",
     "local-utils": "file:./packages/local-utils",
     "lodash": "^4.17.20",

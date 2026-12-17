@@ -47,7 +47,9 @@ The first run asks before anything leaves the machine. The choice is kept in `.d
 - `package-manager`: only the package manager's commands, which reach the registries the project already configures.
 - `offline`: no command and no request; dependencies as declared and locked.
 
-**Private** packages never reach a request: the project's own scopes, scopes and registries `.npmrc` points elsewhere, path, workspace, VCS, URL and alias dependencies. The report lists each one under `not sent` with its reason.
+**Private** packages never reach a request: the project's own scopes, scopes and registries that `.npmrc`, `.yarnrc` or `.yarnrc.yml` (in the project or the user's home) point elsewhere, packages a lockfile resolves from any other registry or tarball URL, and path, workspace, VCS, URL and alias dependencies. The report lists each one under `not sent` with its reason.
+
+The package manager never runs the project's own code: a pnpmfile, or a `yarnPath` or `plugins` in `.yarnrc.yml`, skips its commands (a note says which file, and the registry and OSV fill in); yarn 1 runs with `YARN_IGNORE_PATH=1`. Exit 6 means `.deps-review/` is tracked by git or is a link: nothing ran; tell the user to remove it from the repository, since a committed network choice would skip the first-run question.
 
 ## Ledger
 

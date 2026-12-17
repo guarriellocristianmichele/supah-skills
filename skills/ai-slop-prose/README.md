@@ -62,6 +62,7 @@ The skill is model-invoked: Claude loads it on its own when it writes or edits t
 | `/ai-slop-prose sweep landing.md` with "it's our landing page" | The purpose goes to the scanner as `--purpose`, and rewrites follow the landing-page row of `PURPOSES.md` |
 | `/ai-slop-prose sweep docs/*.md` | Sweep of every matching file; more than three run through `orchestrate` |
 | `/ai-slop-prose` followed by pasted text | The text is saved to a scratch file, swept, and returned |
+| `/ai-slop-prose` with "review this, don't change it" | Steps 3 and 5 only: each hit comes back with its verdict and reason, and the file stays as it was |
 | "Write the release announcement" | Draft mode: Claude writes to the catalogue's fixes, then sweeps its own draft before showing it |
 
 ## The sweep, step by step
@@ -81,6 +82,8 @@ Every step has a command or a check, so a run can be audited afterwards.
 | 9 | Report | one line per category, metrics before and after, diff, `fp` verdicts | all eleven categories are listed, zeros included |
 
 A rewrite that swaps one pattern for another (a contrast turned into a rhetorical question, say) shows up again at step 7, so the loop closes only when the text is clean.
+
+Rewrites keep quotations to the character, every name, number, date and ranking, the strength of the author's conclusion and each hedge that marks a real doubt. In chat messages, comments and rants the author's slang, lowercase and fragments stay; only the chat residue goes.
 
 ## Command reference
 
@@ -171,12 +174,12 @@ The eleven categories, swept in this order (full detail and fixes in [`TELLS.md`
 |---|---|---|---|
 | 1 | residue | `I hope this helps`, `Certo! Ecco…`, `[Your Name]`, `oaicite` tokens | yes |
 | 2 | contrast | `It isn't X, it's Y`, `Non è solo X, è Y`, `Not a bug. Not a feature.` | yes |
-| 3 | suspense | `Here's the thing`, `The result? Devastating.`, `La verità è che` | yes |
-| 4 | significance | `plays a pivotal role`, `nell'attuale panorama`, `, highlighting…` | yes |
+| 3 | suspense | `Here's the thing`, `We're excited to announce`, `The result? Devastating.`, `La verità è che` | yes |
+| 4 | significance | `plays a pivotal role`, `At its core`, `nell'attuale panorama`, `, highlighting…` | yes |
 | 5 | vocabulary | `delve`, `tapestry`, `meticulous`, `intricate`; `arazzo`, `sinergia`, `olistico` | yes |
-| 6 | attribution | `Experts argue`, `Studies show`, `could potentially` | yes |
-| 7 | framing | `In conclusion`, `In this article we will`, `Imagine a world` | yes |
-| 8 | rhythm | `No fluff. Just results.`, reflexive triads, uniform sentence length | partly |
+| 6 | attribution | `Experts argue`, `Studies show`, `could potentially`, `is not publicly available` | yes |
+| 7 | framing | `In conclusion`, `In this article we will`, `Some might argue`, a first sentence that only says the heading matters | yes |
+| 8 | rhythm | `No fluff. Just results.`, three sentences opening on the same word, reflexive triads, uniform sentence length | partly |
 | 9 | punctuation | dashes of every kind, accent errors, spacing, `!!`, mixed quotes | yes |
 | 10 | formatting | `**Label:**` bullets, emoji headings, Title Case headings | yes |
 | 11 | dilution | one point stretched, synonym cycling, generic over specific | model only |
@@ -274,7 +277,7 @@ Common mistakes: rewriting a quote that the author is citing; replacing every da
 - Antonelli 2025, [Storia brevissima (ma molto intensa) dell'IA-taliano](https://riviste.unimi.it/index.php/LCdM/article/download/29341/24571/85920)
 - Ondelli and Santoro, [ChatGPT and Italian administrative writing](https://riviste.unimi.it/index.php/promoitals/article/download/30514/25430/90532)
 - Pangram, [Segnali di scrittura AI](https://www.pangram.com/it/signs-of-ai-writing) (vendor data)
-- Prior skills this one builds on: [blader/humanizer](https://github.com/blader/humanizer) (strength ordering, fact check, voice sample) and [brandhaug/skills `write-like-a-human`](https://github.com/brandhaug/skills) with [tropes.fyi](https://tropes.fyi)
+- Prior skills this one builds on: [blader/humanizer](https://github.com/blader/humanizer) by Siqi Chen, MIT licence (strength ordering, fact check, voice sample; its 26 patterns and editing guidance are compared rule by rule in [the humanizer comparison](../../docs/research/2026-12-humanizer-comparison.md)) and [brandhaug/skills `write-like-a-human`](https://github.com/brandhaug/skills) with [tropes.fyi](https://tropes.fyi)
 
 ## Italiano
 
@@ -286,7 +289,7 @@ Collega la cartella in `~/.claude/skills/` (su Windows con `New-Item -ItemType J
 
 ### Uso
 
-La skill si attiva da sola quando Claude scrive o rivede testi destinati a persone, oppure quando chiedi di ripulire un testo o correggere la punteggiatura. Si può chiamare anche a mano: `/ai-slop-prose sweep README.md`.
+La skill si attiva da sola quando Claude scrive o rivede testi destinati a persone, oppure quando chiedi di ripulire un testo o correggere la punteggiatura. Si può chiamare anche a mano: `/ai-slop-prose sweep README.md`. Se chiedi solo una revisione, ricevi ogni segnalazione con il verdetto e il motivo, e il file resta com'è.
 
 ### Comandi
 
@@ -308,7 +311,7 @@ Opzioni di `scan.py`: `--lang auto|en|it` (lingua, rilevata in automatico), `--k
 2. `scan.py fix` per le correzioni meccaniche.
 3. `scan.py` per l'elenco degli schemi.
 4. Lettura delle parti senza segnalazioni per fissare la voce dell'autore.
-5. Revisione categoria per categoria, nell'ordine di `TELLS.md`: ogni segnalazione viene riscritta oppure registrata in `.slop-prose-keep.tsv` con un motivo.
+5. Revisione categoria per categoria, nell'ordine di `TELLS.md`: ogni segnalazione viene riscritta oppure registrata in `.slop-prose-keep.tsv` con un motivo. La riscrittura conserva citazioni, nomi, numeri, date, la forza della conclusione e ogni dubbio reale dell'autore; in chat, commenti e sfoghi restano il gergo, le minuscole e le frasi spezzate.
 6. `scan.py compare` per controllare che nessun dato sia sparito.
 7. `scan.py` finché l'exit code è 0.
 8. Resoconto con una riga per ciascuna delle undici categorie, anche quelle a zero.
@@ -327,7 +330,7 @@ Livelli e soglie sono calibrati su circa 5.200 testi umani (scritti prima di Cha
 
 ### Trattini e punteggiatura
 
-Lo scanner segnala ogni lineetta lunga (`—`), ogni trattino medio usato come inciso nei testi inglesi e ogni trattino corto con spazi ( - ) usato come lineetta. La riscrittura sceglie il segno giusto per la frase: virgola per un inciso leggero, due punti prima di una spiegazione, parentesi per un inciso vero, punto per due pensieri distinti. In italiano l'inciso si fa con le virgole o con il trattino medio spaziato ( – ). Le virgolette vanno uniformate: «» oppure “”.
+Lo scanner segnala ogni lineetta lunga (`—`), ogni trattino medio usato come inciso nei testi inglesi e ogni trattino corto con spazi ( - oppure -- ) usato come lineetta. La riscrittura sceglie il segno giusto per la frase: virgola per un inciso leggero, due punti prima di una spiegazione, parentesi per un inciso vero, punto per due pensieri distinti. In italiano l'inciso si fa con le virgole o con il trattino medio spaziato ( – ). Le virgolette vanno uniformate: «» oppure “”.
 
 ### Limiti
 

@@ -165,6 +165,9 @@ class PeerBatches(Plan):
         # react-redux 9.2.0 wants react ^18.0 || ^19: react 17.0.2 has to move to 18.3.1 with it
         self.assertEqual([(u["package"], u["to"]) for u in react["upgrades"]],
                          [("react", "18.3.1"), ("react-dom", "18.3.1"), ("react-redux", "9.2.0")])
+        # two different moves in one batch: the title names each one
+        self.assertEqual(react["title"], "react 17.0.2 -> 18.3.1, react-dom 17.0.2 -> 18.3.1, react-redux 9.1.0 -> 9.2.0 "
+                                         "in apps/web/package.json")
 
     def test_a_requirement_the_installed_version_meets_keeps_the_upgrade_alone(self):
         batches = self.plan()["batches"]

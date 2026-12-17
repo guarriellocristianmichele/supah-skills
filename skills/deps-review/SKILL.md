@@ -82,4 +82,4 @@ In `audit` and `prs`, the package manager never runs the project's own code. `up
 - `drafts/`: the issues `publish` drafted and the user has yet to approve; `issues/`: on the local route, one `B<n>.md` per published batch, `map.md`, and the `scheduled` run's `report.md`.
 - `prs.md`: the last `prs` run, one block per open bot pull request with its verdict, reasons and evidence.
 
-Finding status: `open` → `planned` (in a batch) → `fixed` (set by an upgrade that lands its batch, by the next audit that no longer sees it, or by a batch's issue closed as completed); `rejected:<reason>` from any state, `rejected:wontfix (<issue>)` for an issue closed as not planned; `fixed` → `open` when it comes back.
+Finding status: `open` → `planned` (in a batch) → `fixed` (set by an upgrade that lands its batch, by the next audit that no longer sees it with the same or a wider network choice, or by a batch's issue closed as completed); `rejected:<reason>` from any state, `rejected:wontfix (<issue>)` for an issue closed as not planned; `fixed` → `open` when it comes back.

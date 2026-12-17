@@ -138,6 +138,7 @@ class OneBatch(Upgrade):
                               capture_output=True, text=True, encoding="utf-8", timeout=300).stdout
         self.assertIn("pre-existing (failing in the baseline, not blamed on this batch): " + PRE_EXISTING, text)
         self.assertIn("result: done", text)
+        self.assertIn("\nafter: exit 1, 1 failing\n", text)
 
     def test_a_batch_waits_for_its_blockers(self):
         refused = self.upgrade("B3", code=8)
@@ -197,6 +198,61 @@ class SeveralBatches(Upgrade):
         self.assertEqual(recorded.returncode, 0, recorded.stdout + recorded.stderr)
         self.assertEqual(self.plan_json()["B1"]["status"], "done")
         self.assertIn("`/deps-review upgrade B2`", recorded.stdout)
+
+
+class UpgradeEdges(Upgrade):
+    """Inputs the mutation check found no test using (upgrade.py)."""
+
+    def setUp(self):
+        super().setUp()
+        self.baseline()
+
+    def text(self, *args):
+        return subprocess.run([sys.executable, DEPS, "upgrade", *args], cwd=self.project, env=self.env,
+                              capture_output=True, text=True, encoding="utf-8", timeout=300)
+
+    def test_a_batch_the_plan_does_not_have_is_named_and_nothing_runs(self):
+        result = self.text("B99")
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("B99: not a batch, its issue, the map or `all`", result.stdout)
+        self.assertEqual(self.npm_calls(), [])
+
+    def test_a_job_of_several_batches_is_listed_in_text_with_its_next_step(self):
+        result = self.text("B2", "B3")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        lines = result.stdout.strip().splitlines()
+        self.assertEqual(lines[0], "deps-review upgrade job · 2 batches")
+        self.assertTrue(lines[-1].startswith("Next: run the batches through orchestrate as a graph job"), lines[-1])
+
+    def test_a_package_manager_command_that_fails_stops_the_batch_and_says_which(self):
+        for name, text in (("npm", "#!/bin/sh\nexit 3\n"), ("npm.cmd", "@exit /b 3\r\n")):
+            with open(os.path.join(self.shims, name), "w", encoding="utf-8", newline="") as f:
+                f.write(text)
+        report = self.upgrade("B1", code=7)
+        self.assertEqual((report["result"], report["reason"], report["after"]),
+                         ("worse", "`npm install lodash@4.17.21` failed (exit 3)", None))
+        text = self.text("B1").stdout
+        self.assertIn("WORSE: `npm install lodash@4.17.21` failed (exit 3); the batch is not applied", text)
+        self.assertNotIn("\nafter:", text)
+        self.assertEqual(self.pinned("lodash"), "4.17.20")
+
+
+class FreshBaseline(unittest.TestCase):
+    def test_the_first_baseline_of_a_project_creates_an_untracked_ledger(self):
+        import tempfile
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        with open(os.path.join(tmp, "package.json"), "w", encoding="utf-8") as f:
+            f.write("{}")
+        git(tmp, "init", "-q")
+        git(tmp, "add", ".")
+        git(tmp, "commit", "-qm", "init")
+        result = subprocess.run([sys.executable, DEPS, "upgrade", "--baseline", "--test", '"%s" -c pass' % sys.executable,
+                                 "--json"], cwd=tmp, capture_output=True, text=True, encoding="utf-8", timeout=120)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(json.loads(result.stdout)["exit"], 0)
+        self.assertTrue(os.path.isfile(os.path.join(tmp, ".deps-review", "checks.json")))
+        self.assertEqual(git(tmp, "status", "--porcelain"), "")
 
 
 class TestNames(Upgrade):

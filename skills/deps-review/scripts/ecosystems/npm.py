@@ -27,6 +27,7 @@ LOCKFILES = {  # in the order a folder's lockfile is chosen; each with the line 
 }
 SECTIONS = (("dependencies", False), ("optionalDependencies", False), ("devDependencies", True))
 VCS = ("git+", "git:", "git://", "github:", "gitlab:", "bitbucket:", "gist:")
+DRIVE = re.compile(r"[A-Za-z]:([\\/]|$)")  # a Windows drive, never a URL scheme
 
 
 NAME_RE = re.compile(r"(@[a-z0-9-~][a-z0-9-._~]*/)?[a-z0-9][a-z0-9-._~]*")  # npm's grammar, no leading - or ~
@@ -214,8 +215,8 @@ def stays_off_public(name, spec, npmrc, private_default):
 def spec_reason(spec):
     """Why a declared version spec points outside the public registry, or None."""
     spec = (spec or "").strip()
-    if spec.startswith(("file:", "link:", "portal:", "./", "../", "/", "~/")):
-        return "path"
+    if spec.startswith(("file:", "link:", "portal:", ".", "/", "\\", "~/")) or DRIVE.match(spec):
+        return "path"  # npm-package-arg: a leading `.`, `/`, `\\`, `~/` or drive letter names a folder on disk
     if spec.startswith("workspace:"):
         return "workspace"
     if spec.startswith(VCS) or re.fullmatch(r"[\w.-]+/[\w.-]+(#\S*)?", spec):
@@ -235,7 +236,7 @@ def resolved_reason(entry):
         return None
     if resolved.startswith(VCS) or resolved.startswith(("ssh:", "git@")):
         return "vcs"
-    if resolved.startswith("file:") or not re.match(r"\w+:", resolved):
+    if resolved.startswith("file:") or DRIVE.match(resolved) or not re.match(r"\w+:", resolved):
         return "path"
     return "private registry"
 

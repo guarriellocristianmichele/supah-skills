@@ -263,6 +263,10 @@ class Audit(Fixture):
         manifest = root_manifest(report)
         self.assertIn("lodash", {o["name"] for o in manifest["outdated"]})
         self.assertIn("GHSA-35jh-r3h4-6jhm", {a["advisory"] for a in manifest["advisories"]})
+        # with no gh api the impact still names the security fix the upgrade brings, and no changelog
+        impact = {o["name"]: o for o in manifest["outdated"]}["lodash"]["impact"]
+        self.assertEqual((impact["target"], impact["changelog"]), ({o["name"]: o for o in manifest["outdated"]}["lodash"]["latest"], None))
+        self.assertIn("security", {b["kind"] for b in impact["benefits"]})
 
     def test_a_private_default_registry_in_the_user_config_keeps_every_package_home(self):
         userconfig = os.path.join(self.tmp, "elsewhere", "npmrc")

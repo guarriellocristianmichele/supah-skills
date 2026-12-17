@@ -252,9 +252,9 @@ def admits(op, version, target):
     bounds = {">=": want >= have, ">": want > have, "<=": want <= have, "<": want < have}
     if op in bounds:
         return bounds[op]
-    if op not in ("^", "~", "~=") or want < have:
+    if op not in ("^", "~", "~=") or want < have or have[0] != want[0]:
         return False
-    a, b = have[0], want[0]
+    a, b = have[1], want[1]
     if op == "^":
         return a[0] == b[0] and (a[0] != 0 or a[1] == b[1]) and (a[:2] != (0, 0) or a[2] == b[2])
     if op == "~=" and len(version.split(".")) == 2:

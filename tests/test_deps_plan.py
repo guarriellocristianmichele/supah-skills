@@ -283,6 +283,35 @@ class LocalIssues(Publish):
         self.assertEqual(plan["batches"][4]["findings"], ["DEP-009", "DEP-010"])
 
 
+class PublishEdges(Publish):
+    """Inputs the mutation check found no test using (tracker.py)."""
+
+    def test_drafts_of_a_narrower_selection_replace_the_earlier_ones(self):
+        self.publish()
+        self.publish("B1")
+        self.assertEqual(sorted(os.listdir(self.ledger("drafts"))), ["B1.md", "drafts.json", "map.md"])
+
+    def test_an_approval_asked_for_json_answers_in_json(self):
+        self.publish()
+        published = json.loads(self.publish("--approve", "B1", "--json"))["published"]
+        self.assertEqual([(p["name"], p["issue"]) for p in published],
+                         [("map", ".deps-review/issues/map.md"), ("B1", ".deps-review/issues/B1.md")])
+
+    def test_the_map_ticks_a_done_batch_and_leaves_out_one_never_published(self):
+        self.publish()
+        self.publish("--approve", "B1", "B2")
+        path = self.ledger("issues", "B1.md")
+        text = read(path)
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text.replace("State: open", "State: done", 1))
+        self.publish()  # the sync reads B1 as done
+        self.publish("--approve", "B3")  # and the map is written again
+        lines = [line for line in self.issue("map").splitlines() if line.startswith("- [")]
+        self.assertTrue(lines[0].startswith("- [x] .deps-review/issues/B1.md B1: "), lines)
+        self.assertTrue(lines[1].startswith("- [ ] .deps-review/issues/B2.md B2: "), lines)
+        self.assertEqual(len(lines), 10)  # every batch still planned or published, B1 done
+
+
 class ThirdPartyText(Publish):
     """Advisory titles and links come from the package manager and OSV: quoted, cleaned, links checked."""
 
@@ -413,3 +442,13 @@ class GitHubIssues(Publish):
         findings = self.findings()
         self.assertEqual(findings["DEP-001"]["status"], "fixed")
         self.assertEqual(findings["DEP-005"]["status"], "rejected:wontfix (#3)")
+
+    def test_an_open_issue_labelled_wontfix_settles_its_findings_as_rejected(self):
+        self.publish()
+        self.publish("--approve")
+        issues = self.issues()
+        issues[2]["labels"] = [{"name": "wontfix"}]  # B2, still open
+        with open(self.state, "w", encoding="utf-8") as f:
+            json.dump({"issues": issues}, f)
+        self.publish()
+        self.assertEqual(self.findings()["DEP-005"]["status"], "rejected:wontfix (#3)")

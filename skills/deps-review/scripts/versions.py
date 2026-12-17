@@ -4,21 +4,28 @@ versions all sort correctly for the comparisons deps-review makes (is A older th
 Stdlib only."""
 import re
 
-_RELEASE = re.compile(r"^[vV=]?(\d+(?:\.\d+)*)(.*)$")
+_RELEASE = re.compile(r"^[vV=]?(?:(\d+)!)?(\d+(?:\.\d+)*)(.*)$")  # a PEP 440 epoch (`1!2.0`) first
+_POST = re.compile(r"(post|rev|patch|pl|p|r)(?![a-z])")  # PEP 440 post-releases, Composer's patch releases
+_LABEL = {"a": "alpha", "b": "beta", "c": "rc", "pre": "rc", "preview": "rc"}  # PEP 440's spellings
 
 
 def key(version):
-    """A sort key; an unparseable version sorts first."""
+    """A sort key (epoch, release, rank, label); an unparseable version sorts first. Release parts past the
+    third that are zero do not count (Composer's `2.0.0.0` is 2.0.0); labels compare without case, PEP 440's
+    short forms as their long ones, and `dev` before any other."""
     match = _RELEASE.match((version or "").strip())
     if not match:
-        return ((-1,), 0, ())
-    release = tuple(int(p) for p in match.group(1).split("."))
+        return (-1, (0, 0, 0), 0, ())
+    release = tuple(int(p) for p in match.group(2).split("."))
+    while len(release) > 3 and not release[-1]:
+        release = release[:-1]
     release += (0,) * (3 - len(release))
-    rest = match.group(2).split("+", 1)[0].lstrip("-.")
-    tag = tuple((0, int(p)) if p.isdigit() else (1, p) for p in re.findall(r"\d+|[A-Za-z]+", rest))
-    if rest.lower().startswith(("post", "rev", "r")) and not rest.lower().startswith("rc"):
-        return (release, 2, tag)  # a PEP 440 post-release (`2.0.post1`) comes after its release
-    return (release, 0 if rest else 1, tag)
+    rest = match.group(3).split("+", 1)[0].lstrip("-.").lower()
+    tag = tuple((0, int(p)) if p.isdigit() else (1, 0 if p == "dev" else 1, _LABEL.get(p, p))
+                for p in re.findall(r"\d+|[a-z]+", rest))
+    if _POST.match(rest):
+        return (int(match.group(1) or 0), release, 2, tag)  # `2.0.post1`, `1.2.3-p1` come after their release
+    return (int(match.group(1) or 0), release, 0 if rest else 1, tag)
 
 
 def older(a, b):
@@ -28,8 +35,8 @@ def older(a, b):
 def update(installed, latest):
     """`major`, `minor` or `patch`: the biggest part that moves from installed to latest. Below 1.0.0 a
     minor move counts as major, as semver's caret ranges treat 0.x."""
-    a, b = key(installed)[0], key(latest)[0]
-    if a[0] != b[0] or (a[0] == 0 and a[1] != b[1]):
+    (epoch_a, a), (epoch_b, b) = key(installed)[:2], key(latest)[:2]
+    if epoch_a != epoch_b or a[0] != b[0] or (a[0] == 0 and a[1] != b[1]):
         return "major"
     return "minor" if a[1] != b[1] else "patch"
 
@@ -132,7 +139,7 @@ def constraint(text, flavor):
             if low is None or high is None or high[1] or not high[0]:
                 return None
             numbers = high[0]
-            full = len(numbers) >= 3 or flavor == "composer"
+            full = len(numbers) >= 3  # a partial upper bound is a wildcard: `1.0 - 2.0` means <2.1 (npm, Composer)
             alternatives.append(low + [("<=", _bound(numbers, high[2])) if full else ("<", _bump(numbers, len(numbers) - 1))])
             continue
         terms = []
@@ -169,7 +176,7 @@ def prerelease(version):
     release = re.sub(r"^[vV=]", "", (version or "").strip()).split("+", 1)[0]
     if not _RELEASE.match(release):
         return True
-    rest = _RELEASE.match(release).group(2).lstrip("-.").lower()
+    rest = _RELEASE.match(release).group(3).lstrip("-.").lower()
     return bool(rest) and not re.match(r"(post|rev|r)\d*$|p(atch|l)?\d*$", rest)
 
 

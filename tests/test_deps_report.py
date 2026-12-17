@@ -289,6 +289,12 @@ class GitHubReport(Report):
         self.assertEqual(self.report()["route"], "local")  # origin names no repository: no tracker call
         self.assertEqual([c for c in self.calls() if any(".." in a for a in c)], [])
 
+    def test_a_repository_named_on_the_command_line_needs_no_origin(self):
+        git(self.project, "remote", "remove", "origin")
+        result = self.report("--route", "github", "--repo", "acme/shop")
+        self.assertEqual((result["route"], result["action"], result["issue"]), ("github", "created", "#1"))
+        self.assertTrue(any("repos/acme/shop/issues" in a for c in self.writes() for a in c), self.writes())
+
     def test_two_runs_with_no_change_open_one_issue_and_then_write_nothing(self):
         result = self.report()
         self.assertEqual((result["route"], result["action"], result["issue"]), ("github", "created", "#1"))

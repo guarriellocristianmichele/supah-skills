@@ -4,6 +4,7 @@ their formats (empty, lockfile v1/v2/v3, workspaces, no lockfile, unicode names)
 Expected values come from PEP 440, getcomposer.org's "Versions and constraints", semver.org and npm's
 package-lock.json documentation. Run: python -m unittest discover -s tests"""
 import os
+import re
 import sys
 import unittest
 
@@ -162,6 +163,22 @@ class NarrowerRuns(Fixture):
         result = json.loads(second.stdout)
         self.assertEqual((result["new"], result["gone"]), ([], []), second.stdout)  # the rows stay as they were
         self.assertIn("Network `offline`", read(self.ledger("issues", "report.md")))
+        self.audit("--network", "allow")
+        third = self.deps("report", "--route", "local", "--json")
+        self.assertEqual(json.loads(third.stdout)["action"], "updated", third.stdout)
+        runs = re.findall(r"^## Run @\w+", read(self.ledger("issues", "report.md")), re.M)
+        self.assertEqual(len(runs), 2, runs)  # every run section stays, the newest last
+
+    def test_the_report_next_step(self):
+        import scheduled
+        ref = ".deps-review/issues/report.md"
+        self.assertEqual(scheduled.next_step([{"package": "x"}], "allow", ref),
+                         "in a clone, `/deps-review audit`, then `/clear` and `/deps-review plan` and `publish` to "
+                         "batch the findings in the report (.deps-review/issues/report.md)")
+        self.assertEqual(scheduled.next_step([], "allow", ref),
+                         "nothing: no open advisory or outdated package outside the batches; the next weekly run "
+                         "checks again")
+        self.assertTrue(scheduled.next_step([{"package": "x"}], "offline", ref).startswith("name a network choice"))
 
 
 class Project(unittest.TestCase):

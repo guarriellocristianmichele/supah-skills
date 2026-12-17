@@ -1,0 +1,140 @@
+{
+  "request": {
+    "method": "POST",
+    "url": "https://api.osv.dev/v1/querybatch",
+    "body": {
+      "queries": [
+        {
+          "package": {
+            "name": "guzzlehttp/guzzle",
+            "ecosystem": "Packagist"
+          },
+          "version": "7.17.4"
+        },
+        {
+          "package": {
+            "name": "guzzlehttp/promises",
+            "ecosystem": "Packagist"
+          },
+          "version": "2.6.2"
+        },
+        {
+          "package": {
+            "name": "guzzlehttp/psr7",
+            "ecosystem": "Packagist"
+          },
+          "version": "2.13.8"
+        },
+        {
+          "package": {
+            "name": "monolog/monolog",
+            "ecosystem": "Packagist"
+          },
+          "version": "2.11.1"
+        },
+        {
+          "package": {
+            "name": "phpstan/phpstan",
+            "ecosystem": "Packagist"
+          },
+          "version": "1.4.0"
+        },
+        {
+          "package": {
+            "name": "psr/http-client",
+            "ecosystem": "Packagist"
+          },
+          "version": "1.0.3"
+        },
+        {
+          "package": {
+            "name": "psr/http-factory",
+            "ecosystem": "Packagist"
+          },
+          "version": "1.1.0"
+        },
+        {
+          "package": {
+            "name": "psr/http-message",
+            "ecosystem": "Packagist"
+          },
+          "version": "2.0"
+        },
+        {
+          "package": {
+            "name": "psr/log",
+            "ecosystem": "Packagist"
+          },
+          "version": "3.0.2"
+        },
+        {
+          "package": {
+            "name": "ralouphie/getallheaders",
+            "ecosystem": "Packagist"
+          },
+          "version": "3.0.3"
+        },
+        {
+          "package": {
+            "name": "symfony/deprecation-contracts",
+            "ecosystem": "Packagist"
+          },
+          "version": "v3.8.1"
+        },
+        {
+          "package": {
+            "name": "symfony/polyfill-mbstring",
+            "ecosystem": "Packagist"
+          },
+          "version": "v1.30.0"
+        },
+        {
+          "package": {
+            "name": "symfony/polyfill-php80",
+            "ecosystem": "Packagist"
+          },
+          "version": "v1.43.0"
+        },
+        {
+          "package": {
+            "name": "symfony/process",
+            "ecosystem": "Packagist"
+          },
+          "version": "v5.4.40"
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "results": [
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {
+          "vulns": [
+            {
+              "id": "GHSA-qq5c-677p-737q",
+              "modified": "2026-09-10T03:50:21.051244Z"
+            },
+            {
+              "id": "GHSA-r39x-jcww-82v6",
+              "modified": "2026-09-10T03:50:59.252205Z"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

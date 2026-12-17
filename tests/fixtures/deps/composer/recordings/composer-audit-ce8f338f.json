@@ -1,0 +1,92 @@
+{
+  "request": {
+    "command": [
+      "composer",
+      "audit",
+      "--locked",
+      "--format=json",
+      "--no-plugins",
+      "--no-scripts",
+      "--no-interaction"
+    ],
+    "cwd": ".",
+    "env": {
+      "COMPOSER_ROOT_VERSION": "dev-main",
+      "COMPOSER_HOME": "<fresh folder>",
+      "COMPOSER_CACHE_DIR": "<fresh folder>"
+    }
+  },
+  "response": {
+    "exit": 1,
+    "stdout": {
+      "advisories": {
+        "guzzlehttp/guzzle": [
+          {
+            "advisoryId": "PKSA-m2sm-vwsc-j9wy",
+            "packageName": "guzzlehttp/guzzle",
+            "affectedVersions": ">=7.0.0,<7.19.1|>=8.0.0,<8.8.1",
+            "title": "Proxy request header used as the HTTP proxy on CLI application servers in guzzlehttp/guzzle",
+            "cve": null,
+            "link": "https://github.com/guzzle/guzzle/security/advisories/GHSA-jxpx-53gf-mvvw",
+            "reportedAt": "2026-12-17T00:48:11+00:00",
+            "sources": [
+              {
+                "name": "GitHubRepository",
+                "remoteId": "GHSA-jxpx-53gf-mvvw"
+              }
+            ],
+            "severity": "high"
+          }
+        ],
+        "symfony/process": [
+          {
+            "advisoryId": "PKSA-rkkf-636k-qjb3",
+            "packageName": "symfony/process",
+            "affectedVersions": "<5.4.51|>=6.4,<6.4.33|>=7.3,<7.3.11|>=7.4,<7.4.5|>=8.0,<8.0.5",
+            "title": "Incorrect argument escaping under MSYS2/Git Bash on Windows can lead to destructive file operations",
+            "cve": "CVE-2026-24739",
+            "link": "https://github.com/symfony/symfony/security/advisories/GHSA-r39x-jcww-82v6",
+            "reportedAt": "2026-01-28T10:12:17+00:00",
+            "sources": [
+              {
+                "name": "GitHub",
+                "remoteId": "GHSA-r39x-jcww-82v6"
+              },
+              {
+                "name": "GitHubRepository",
+                "remoteId": "GHSA-r39x-jcww-82v6"
+              }
+            ],
+            "severity": "medium"
+          },
+          {
+            "advisoryId": "PKSA-wws7-mr54-jsny",
+            "packageName": "symfony/process",
+            "affectedVersions": ">=2.0.0,<3.0.0|>=3.0.0,<4.0.0|>=4.0.0,<5.0.0|>=5.0.0,<5.1.0|>=5.1.0,<5.2.0|>=5.2.0,<5.3.0|>=5.3.0,<5.4.0|>=5.4.0,<5.4.46|>=6.0.0,<6.1.0|>=6.1.0,<6.2.0|>=6.2.0,<6.3.0|>=6.3.0,<6.4.0|>=6.4.0,<6.4.14|>=7.0.0,<7.1.0|>=7.1.0,<7.1.7",
+            "title": "CVE-2024-51736: Command execution hijack on Windows with Process class",
+            "cve": "CVE-2024-51736",
+            "link": "https://symfony.com/cve-2024-51736",
+            "reportedAt": "2024-11-05T08:00:00+00:00",
+            "sources": [
+              {
+                "name": "GitHub",
+                "remoteId": "GHSA-qq5c-677p-737q"
+              },
+              {
+                "name": "GitHubRepository",
+                "remoteId": "GHSA-qq5c-677p-737q"
+              },
+              {
+                "name": "FriendsOfPHP/security-advisories",
+                "remoteId": "symfony/process/CVE-2024-51736.yaml"
+              }
+            ],
+            "severity": "high"
+          }
+        ]
+      },
+      "abandoned": [],
+      "filter": []
+    }
+  }
+}

@@ -14,7 +14,15 @@ CASES = os.path.join(ROOT, "tests", "fixtures", "engineering")
 MUTATE = os.path.join(ROOT, "skills", "mutation-check", "scripts", "mutate.py")
 
 # model-judged categories added to the audit; each needs a definition and a fixture case
-ENGINEERING = ("naming-drift", "inconsistent-errors", "shallow-module", "unguarded-behaviour")
+ENGINEERING = ("naming-drift", "inconsistent-errors", "shallow-module", "unguarded-behaviour", "analyzer-debt")
+# the analyzers analyzer-debt collects, with the files that configure each (any of them means configured)
+ANALYZERS = {
+    "PHPStan": ("phpstan.neon", "phpstan.neon.dist", "phpstan.dist.neon"),
+    "Psalm": ("psalm.xml", "psalm.xml.dist"),
+    "tsc": ("tsconfig.json",),
+    "ruff": ("ruff.toml", ".ruff.toml"),
+    "eslint": ("eslint.config.js", "eslint.config.mjs", "eslint.config.cjs", "eslint.config.ts", ".eslintrc.json", ".eslintrc.js"),
+}
 
 
 def doc(*parts):
@@ -64,6 +72,14 @@ class Definitions(unittest.TestCase):
         self.assertIn("`mutation-check`", body)
         self.assertIn("as `tautological-test` does", body)
 
+    def test_analyzer_debt_takes_the_analyzers_output_as_evidence_and_fixes_the_code(self):
+        body = category("analyzer-debt")
+        for field in ("the analyzer", "the rule or error identifier", "the configuration file and level"):
+            self.assertIn(field, body)
+        cure = body.split("Cure:", 1)[1]
+        self.assertIn("change the code", cure)
+        self.assertIn("baseline", cure)
+
     def test_each_category_ships_report_only_until_measured(self):
         for name in ENGINEERING:
             with self.subTest(name):
@@ -95,6 +111,25 @@ class Workflow(unittest.TestCase):
         for name in ENGINEERING:
             self.assertIn("`%s`" % name, falsify)
         self.assertIn("names the paths or reasons checked", falsify)
+
+    def test_tooling_names_php_among_the_files_the_code_scanner_reads(self):
+        tooling = step(doc("skills", "ai-slop-audit", "AUDIT.md"), 2, "Tooling")
+        scanner = tooling.split("codescan.py", 1)[1].split(".", 1)[0]
+        self.assertIn("PHP files", scanner)
+
+    def test_tooling_runs_only_the_analyzers_the_project_configures_at_their_level(self):
+        tooling = step(doc("skills", "ai-slop-audit", "AUDIT.md"), 2, "Tooling")
+        for analyzer, configs in ANALYZERS.items():
+            with self.subTest(analyzer):
+                self.assertIn(analyzer, tooling)
+                self.assertIn("`%s`" % configs[0], tooling)
+        self.assertIn("at the level and with the rules its configuration sets", tooling)
+        self.assertIn("An analyzer the project does not configure is never run", tooling)
+        self.assertIn("the analyzer decides", tooling)
+
+    def test_falsify_leaves_the_analyzers_verdict_standing(self):
+        falsify = step(doc("skills", "ai-slop-audit", "AUDIT.md"), 5, "Falsify")
+        self.assertIn("`analyzer-debt` is not falsified", falsify)
 
     def test_the_report_gives_one_line_per_category_and_no_score(self):
         report = step(doc("skills", "ai-slop-audit", "AUDIT.md"), 7, "Report")
@@ -167,6 +202,43 @@ class Fixtures(unittest.TestCase):
         self.assertNotIn(module, callers)
         self.assertGreater(len(callers), 1)
         self.assertEqual(len({i["text"] for i in c["instances"]}), 1, "every caller repeats the same chain")
+
+
+    def test_analyzer_debt_project_configures_one_analyzer_at_a_level(self):
+        (c,) = cases("analyzer-debt")
+        project = os.path.join(CASES, c["dir"])
+        configured = [a for a, configs in ANALYZERS.items()
+                      if any(os.path.exists(os.path.join(project, f)) for f in configs)]
+        self.assertEqual(configured, [c["analyzer"]])
+        self.assertIn(c["config"], ANALYZERS[c["analyzer"]])
+        self.assertEqual(c["reference"]["file"], c["config"])
+        self.assertIn("level: %d" % c["level"], c["reference"]["text"])
+        (finding,) = c["instances"]
+        self.assertTrue(finding["identifier"] and finding["message"])
+
+
+@unittest.skipUnless(shutil.which("phpstan"), "phpstan is not on PATH")
+class AnalyzerFixture(unittest.TestCase):
+    """The analyzer-debt claim, rerun: PHPStan at the configured level reports the case's finding, one level lower it does not."""
+
+    def analyse(self, *flags):
+        (c,) = cases("analyzer-debt")
+        (finding,) = c["instances"]
+        out = subprocess.run([shutil.which("phpstan"), "analyse", "--no-progress", "--error-format=json", *flags,
+                              finding["file"]], cwd=os.path.join(CASES, c["dir"]), capture_output=True, text=True,
+                             encoding="utf-8", timeout=300)
+        report = json.loads(out.stdout[out.stdout.index("{"):])
+        return finding, [m for f in report["files"].values() for m in f["messages"]]
+
+    def test_the_configured_level_reports_the_finding(self):
+        finding, messages = self.analyse()
+        self.assertEqual([(m["line"], m["identifier"], m["message"]) for m in messages],
+                         [(finding["line"], finding["identifier"], finding["message"])])
+
+    def test_a_lower_level_misses_it(self):
+        (c,) = cases("analyzer-debt")
+        _, messages = self.analyse("--level=%d" % (c["level"] - 1))
+        self.assertEqual(messages, [])
 
 
 class UnguardedFixture(unittest.TestCase):

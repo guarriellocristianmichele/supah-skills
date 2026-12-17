@@ -34,6 +34,10 @@ _Avoid_: ticket (the tracker's word), PR, chunk
 A category whose findings are falsified, reported and kept in the ledger, while `plan` puts them in no batch; a new category ships this way until a judged sample measures its precision at 70% or more, and `unpinned-input` stays this way for good.
 _Avoid_: advisory, warning-only
 
+**Configured analyzer**:
+A type checker or linter the project's own configuration sets up (PHPStan, Psalm, tsc, ruff, eslint); the code audit runs it at the configured level only, and each error it reports in an audited file is an `analyzer-debt` finding whose verdict the audit leaves standing.
+_Avoid_: linter pass, extra analyzer
+
 **Map issue**:
 The one issue per plan that lists every published batch in order with its blockers, under the plan's coverage and finding counts; each batch's issue links to it.
 _Avoid_: epic, tracking issue

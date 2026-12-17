@@ -17,8 +17,10 @@
   designscan.py --surfaces INVENTORY --out HITS [--keep FILE]
       Scan every file of the inventory in one run, write the results grouped by unit to HITS
       and print a summary per unit plus the duplication groups. A report, not a gate: exit 0 once
-      HITS is written, open hits or not (reconcile and a FILE rescan gate them). A file of the
-      inventory deleted since is one line on stderr, left out of HITS, and the exit is 2.
+      HITS is written, open hits or not (reconcile and a FILE rescan gate them). Files are read from
+      the folder `surfaces` ran in, wherever in the work tree the scan runs. A file of the inventory
+      deleted since is one line on stderr, left out of HITS, and the exit is 2; when more than half
+      are missing, HITS is not written and the exit is 2.
       HITS records the commit and, as dirty, the scanned files with uncommitted changes.
   designscan.py hits HITS [UNIT]
       The summary again, or one unit's results as JSON without its duplication hits. A route
@@ -32,7 +34,8 @@
   designscan.py reconcile FINDINGS HITS [--keep FILE] [--json] [--write]
       Compare a fresh hits file with the ledger's findings.md and keep file: each finding is
       fixed (its hit is gone), open (still there) or resolved (kept since), with the status it
-      takes; hits no finding or keep line covers are new. Exit 1 while any is open or new.
+      takes; hits no finding or keep line covers are new. Exit 1 while any is open or new; exit 2,
+      nothing reconciled, when HITS read no file.
       --write rewrites FINDINGS in place: each status, the line of a single-file Where:, and
       Scanned: set to the fresh commit (<sha>-dirty for a finding in an uncommitted file; a
       duplication group over several files names the uncommitted ones: <sha>-dirty (a.tsx)).
@@ -106,6 +109,8 @@ CLASS_CALL = re.compile(r"\b(?:cn|clsx|classnames|twMerge|cva|tw)\s*\(")
 STRING = re.compile(r"""`([^`]*)`|"([^"\n]*)"|'([^'\n]*)'""")
 STYLE_BLOCK = re.compile(r"<style[^>]*>(.*?)</style>", re.S | re.I)
 STYLE_ATTR = re.compile(r"""(?<![\w:-])style\s*=\s*(?:"([^"]*)"|'([^']*)')""")
+BLOCK_COMMENT = re.compile(r"/\*.*?\*/|<!--.*?-->", re.S)
+LINE_COMMENT = re.compile(r"""(?<![:\w/'"\\])//[^\n]*""")  # not in plain CSS; `https://` and `'//cdn'` stay code
 
 
 class Source:
@@ -120,6 +125,7 @@ class Source:
         self.classes = list(self._classes())
         self.css = list(self._css())
         self.texts = list(self._texts())
+        self._prose = None
 
     def line_of(self, pos):
         return bisect.bisect_right(self.starts, pos)
@@ -169,6 +175,18 @@ class Source:
         for m in re.finditer(r"(?<![=\-])>([^<>{}=;]+)<", blanked):
             if m.group(1).strip():
                 yield m.start(1) + len(m.group(1)) - len(m.group(1).lstrip()), m.group(1).strip()
+
+    def in_prose(self, pos):
+        """True when pos sits in a comment or in visible text, where `#169` names an issue, not a colour."""
+        if self._prose is None:
+            spans = [m.span() for m in BLOCK_COMMENT.finditer(self.text)]
+            if self.ext != ".css":
+                spans += [m.span() for m in LINE_COMMENT.finditer(self.text)]
+            spans += [(start, start + len(text)) for start, text in self.texts]
+            self._prose = bytearray(len(self.text))
+            for start, end in spans:
+                self._prose[start:end] = b"\1" * (end - start)
+        return bool(self._prose[pos])
 
     def tag_at(self, pos):
         """The opening tag that contains pos."""
@@ -1207,7 +1225,8 @@ def run_hits(sources):
         for offset, text in src.css:
             for m in re.finditer(r"#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{3}\b", text):
                 hexa = m.group(0).lower()
-                if hexa not in ("#000", "#fff", "#000000", "#ffffff") and not in_custom_property(text, m.start()):
+                if hexa not in ("#000", "#fff", "#000000", "#ffffff") and not in_custom_property(text, m.start()) \
+                        and not src.in_prose(offset + m.start()):
                     colours.setdefault(hexa, []).append((src, offset + m.start()))
     for key, occ in strings.items():
         if len(occ) >= MIN_REPEATS:
@@ -1287,9 +1306,10 @@ def open_hits(result):
 READ_AS = {}  # path -> the encoding a file that is not UTF-8 was read with
 
 
-def read(path):
+def read(path, name=None):
     """A file's text: UTF-8, else cp1252 (Windows Latin-1), else Latin-1, which decodes any byte.
-    A fallback is recorded in READ_AS, so a scan reports it instead of matching replacement characters."""
+    A fallback is recorded in READ_AS under name (default path), so a scan reports it instead of matching
+    replacement characters."""
     with open(path, "rb") as f:
         data = f.read()
     for encoding in ("utf-8", "cp1252", "latin-1"):
@@ -1298,21 +1318,23 @@ def read(path):
         except UnicodeDecodeError:
             continue
         if encoding != "utf-8":
-            READ_AS[path] = encoding
+            READ_AS[name or path] = encoding
         return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
 
-def read_inputs(paths):
-    """(text, path) for every path that can be read, and whether any could not: a missing path, a directory
-    or an unreadable file is one line on stderr and the rest go on. A file that is not UTF-8 is read (read())."""
+def read_inputs(paths, base="."):
+    """(text, path) for every path, read under base, that can be read, and whether any could not: a missing path,
+    a directory or an unreadable file is one line on stderr and the rest go on. A file that is not UTF-8 is read
+    (read())."""
     pairs, failed = [], False
     for path in paths:
-        if os.path.isdir(path):
+        full = os.path.join(base, path)
+        if os.path.isdir(full):
             reason = "a directory, not a file"
         else:
             try:
-                pairs.append((read(path), path))
+                pairs.append((read(full, path), path))
                 continue
             except FileNotFoundError:
                 reason = "no such file"
@@ -1399,6 +1421,26 @@ def git_dirty(root):
             return set()
         names |= {n.replace("\\", "/") for n in out.stdout.decode("utf-8", "replace").split("\0") if n}
     return names
+
+
+def git_top(folder):
+    """The top folder of the git work tree folder is in, or None outside one."""
+    try:
+        out = subprocess.run([find_exe("git"), "-C", folder, "rev-parse", "--show-toplevel"], capture_output=True,
+                             text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if out.returncode:
+        return None
+    return out.stdout.strip() or None
+
+
+def inventory_base(inv):
+    """The folder an inventory's paths are relative to: the one `surfaces` ran in, found again under the current
+    work tree's top folder, so a scan from anywhere in the repo, or in a worktree of it, reads the same files.
+    The current folder for an inventory written outside git."""
+    top = git_top(".") if inv.get("base") else None
+    return os.path.join(top, inv["base"]) if top else "."
 
 
 def root_path(root, rel):
@@ -1622,7 +1664,14 @@ def surfaces(root):
             if key in u:
                 u[key] = [root_path(root, f) for f in u[key]]
     dirty = git_dirty(root)
-    return {"root": root, "framework": framework, "fallback": None if entries else "directories",
+    top, base = git_top(root), None
+    if top:
+        try:
+            base = os.path.relpath(os.getcwd(), top).replace("\\", "/")
+        except ValueError:  # another drive
+            pass
+    return {"root": root, "base": None if base is None or base.startswith("..") else base,
+            "framework": framework, "fallback": None if entries else "directories",
             "files": len(files), "units": units, "skipped": [dict(s, file=root_path(root, s["file"])) for s in skipped],
             "dirty": [root_path(root, f) for f in files if f in dirty]}
 
@@ -1652,15 +1701,24 @@ def scan_inventory(inventory_path, keep, out):
     with open(inventory_path, encoding="utf-8") as f:
         inv = json.load(f)
     files = [f for u in inv["units"] for f in u["files"]]
-    pairs, failed = read_inputs(files)
+    base = inventory_base(inv)
+    missing = [f for f in files if not os.path.isfile(os.path.join(base, f))]
+    if len(missing) * 2 > len(files):
+        # a scan from the wrong folder: written out, its empty hits would let reconcile call every finding fixed
+        print("designscan.py: %d of %d files of %s are missing under %s; %s not written. Run it from the folder "
+              "`surfaces` ran in, or write the inventory again." % (
+                  len(missing), len(files), inventory_path, os.path.abspath(base), out), file=sys.stderr)
+        return 2
+    pairs, failed = read_inputs(files, base)
     readable = {path for _, path in pairs}
     results = iter(scan_many(pairs, keep))
+    root = os.path.join(base, inv["root"])
     try:
-        commit = subprocess.run([find_exe("git"), "-C", inv["root"], "rev-parse", "--short", "HEAD"], capture_output=True,
+        commit = subprocess.run([find_exe("git"), "-C", root, "rev-parse", "--short", "HEAD"], capture_output=True,
                                 text=True, timeout=30).stdout.strip() or None
     except (OSError, subprocess.SubprocessError):
         commit = None
-    dirty = {root_path(inv["root"], f) for f in git_dirty(inv["root"])} if commit else set()
+    dirty = {root_path(inv["root"], f) for f in git_dirty(root)} if commit else set()
     data = {"root": inv["root"], "framework": inv["framework"], "commit": commit,
             "dirty": [f for f in files if f in dirty],
             "units": [{"unit": u["unit"], "kind": u["kind"],
@@ -1885,8 +1943,8 @@ def reconcile(findings, data, keep):
             resolved.append(dict(item, reason=reason))
         else:
             new.append(item)
-    return {"commit": data.get("commit"), "dirty": sorted(data.get("dirty") or []), "findings": out, "new": new,
-            "resolved": resolved}
+    return {"commit": data.get("commit"), "files": sum(len(u["files"]) for u in data["units"]),
+            "dirty": sorted(data.get("dirty") or []), "findings": out, "new": new, "resolved": resolved}
 
 
 def write_findings(text, result):
@@ -1917,9 +1975,11 @@ def reconcile_summary(result, path):
     counts = {}
     for f in result["findings"]:
         counts[f["state"]] = counts.get(f["state"], 0) + 1
-    lines = ["%s: %d findings (%s), %d status changes, %d new hits, %d kept hits resolved, scanned at %s" % (
-        path, len(result["findings"]), ", ".join("%s %d" % kv for kv in sorted(counts.items())) or "none",
-        len(changed), len(result["new"]), len(result["resolved"]), result["commit"] or "no commit")]
+    lines = ["%s: %d findings (%s), %d status changes, %d new hits, %d kept hits resolved, %d files read, "
+             "scanned at %s" % (
+                 path, len(result["findings"]), ", ".join("%s %d" % kv for kv in sorted(counts.items())) or "none",
+                 len(changed), len(result["new"]), len(result["resolved"]), result["files"],
+                 result["commit"] or "no commit")]
     lines += ["  %s  %s -> %s  (%s)" % (f["id"], f["was"], f["status"], f["state"]) for f in changed]
     if result["new"]:
         lines.append("new hits, to judge:")
@@ -1943,6 +2003,10 @@ def cmd_reconcile(argv):
     with open(a.hits, encoding="utf-8") as f:
         data = json.load(f)
     result = reconcile(findings, data, load_keep(a.keep))
+    if not result["files"]:
+        print("designscan.py reconcile: %s read no file, so no hit can be called gone; nothing reconciled. Scan again "
+              "from the folder `surfaces` ran in." % a.hits, file=sys.stderr)
+        return 2
     if a.write:
         with open(a.findings, "w", encoding="utf-8", newline="\n") as f:
             f.write(write_findings(text, result))

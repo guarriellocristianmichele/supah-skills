@@ -78,7 +78,7 @@ Counted across every file of one scan, so pass all the files of a feature togeth
 
 - `repeated-class-string`: the same class string of six or more tokens three or more times. The copy-paste a generated codebase grows instead of a component. Fix: one component, a `cva` variant or a shared class, used everywhere.
 - `duplicate-css-block`: the same three or more declarations under two or more selectors. Fix: one class, or a shared selector list.
-- `untokened-colour`: one literal hex colour used five or more times outside a custom property. Fix: a named token (custom property or Tailwind theme colour), referenced everywhere.
+- `untokened-colour`: one literal hex colour used five or more times in code, outside a custom property (a `#169` in a comment or in visible text is an issue reference, not a use). Fix: a named token (custom property or Tailwind theme colour), referenced everywhere.
 - `role-split`: where the design system has no component for a role, one role (text field, action, container, status label) given different radii or focus rings in different files of one project: a square input on one page, a pill on the next. The audit summary counts each value. Keep: `brief` when the pages show a real variant. Fix: one component in the shared folder, its value chosen with the user (PLAN.md), used everywhere.
 
 ## 10. system

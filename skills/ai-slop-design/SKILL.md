@@ -55,7 +55,7 @@ A keep file is a TSV in the scratchpad (for an audit or a batch, the ledger's `k
 
 ## Ledger
 
-`.slop-design/` at the repo root holds `history.md`: one block per page craft built (date, subject, palette, fonts, layout concept, memorable element). On first use create it and append `.slop-design/` to `.git/info/exclude`, so it stays out of git without touching `.gitignore`.
+`.slop-design/` at the repo root holds `history.md`: one block per page craft built (date, subject, palette, fonts, layout concept, memorable element). On first use create it and append `.slop-design/` to `.git/info/exclude`, so it stays out of git without touching `.gitignore`. Every command these modes give runs from the repo root, so its `.slop-design/` paths name this folder; an inventory scan reads its files from the folder `surfaces` ran in, and one that finds most of them missing writes no hits file.
 
 An audit adds the rest, in the same roles as ai-slop-audit's ledger and in formats of its own:
 

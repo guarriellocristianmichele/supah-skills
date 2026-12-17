@@ -19,7 +19,7 @@ Any way code gets used: static or dynamic import, string reference, entrypoint, 
 _Avoid_: usage, caller (a caller is one kind of reach path)
 
 **Ledger**:
-The directory that holds an audit's state across sessions (`.slop-audit/` for code, `.slop-design/` for design); the single source of truth for findings and batches.
+The directory that holds an audit's state across sessions (`.slop-audit/` for code, `.slop-design/` for design, `.deps-review/` for dependencies); the single source of truth for findings and batches.
 _Avoid_: cache, report, state file
 
 **Infrastructure row**:
@@ -154,6 +154,20 @@ _Avoid_: rating, score label, Likert point
 **Grounding**:
 Comparing what real people did (interviews, a smoke test, pre-sales) with what the panel predicted for the same offer, and storing the ratio in the project's `.buyer-panel/grounding.jsonl` so later rounds of every panel show a corrected figure.
 _Avoid_: validation, calibration (calibration means the scanners' corpora here)
+
+### Dependencies
+
+**Network choice**:
+What deps-review may send, asked once before the first call and kept in its ledger: `allow` (package manager commands, plus OSV and the public registry), `package-manager` (the commands only) or `offline` (nothing).
+_Avoid_: consent, opt-in, online mode
+
+**Private package**:
+A dependency whose name must not leave the machine: the project's own scope, a scope or registry configured elsewhere than the public registry, a path, workspace, VCS, URL or alias dependency. Listed in the report as `not sent`, with its reason.
+_Avoid_: internal package, secret
+
+**Recording**:
+One saved call (a package manager command or an HTTP request) and its answer, replayed in place of the real call when `DEPS_REVIEW_REPLAY` names its folder.
+_Avoid_: mock, stub, cassette
 
 ### Orchestration
 

@@ -1,0 +1,50 @@
+{
+  "request": {
+    "command": [
+      "npm",
+      "outdated",
+      "--json"
+    ],
+    "cwd": "."
+  },
+  "response": {
+    "exit": 1,
+    "stdout": {
+      "@shopfront/design-tokens": {
+        "current": "2.3.0",
+        "wanted": "2.4.1",
+        "latest": "3.0.0",
+        "dependent": "web",
+        "location": "node_modules/@shopfront/design-tokens"
+      },
+      "chalk": {
+        "current": "4.1.2",
+        "wanted": "4.1.2",
+        "latest": "6.0.1",
+        "dependent": "npmproj",
+        "location": "node_modules/chalk"
+      },
+      "lodash": {
+        "current": "4.17.20",
+        "wanted": "4.18.1",
+        "latest": "4.18.1",
+        "dependent": "npmproj",
+        "location": "node_modules/lodash"
+      },
+      "minimist": {
+        "current": "1.2.5",
+        "wanted": "1.2.5",
+        "latest": "1.2.8",
+        "dependent": "npmproj",
+        "location": "node_modules/minimist"
+      },
+      "semver": {
+        "current": "7.5.1",
+        "wanted": "7.5.4",
+        "latest": "7.8.6",
+        "dependent": "npmproj",
+        "location": "node_modules/semver"
+      }
+    }
+  }
+}

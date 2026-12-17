@@ -159,14 +159,23 @@ PHP_STRUCTURE = {
     "docblock-type-echo": {"tokenizer": [12, 13, 14], "line-patterns": []},
     "annotated-type-check": {"tokenizer": [9, 19], "line-patterns": []},
 }
+# the comment and residue rules, read the same by both readers
+PHP_COMMENTS = {
+    "placeholder": [5, 11, 12],
+    "changelog-comment": [5, 11],
+    "step-comment": [5, 7],
+    "restating-comment": [5, 7],
+    "emoji-output": [5, 6],
+}
+PHP_TABLE = dict(PHP_STRUCTURE, **{rule: {"tokenizer": rows, "line-patterns": rows} for rule, rows in PHP_COMMENTS.items()})
 
 
 class PHPStructure(unittest.TestCase):
-    """One slop and one clean fixture per structural PHP rule, each read by both readers."""
+    """One slop and one clean fixture per PHP rule, each read by both readers."""
     readers = PHP.readers
 
     def test_slop_fixture_is_flagged_on_its_lines(self):
-        for rule, by_reader in PHP_STRUCTURE.items():
+        for rule, by_reader in PHP_TABLE.items():
             for reader, env in self.readers():
                 with self.subTest(rule=rule, reader=reader):
                     r, _ = scan(os.path.join(FIX, "php", rule + ".slop.php"), env=env)
@@ -175,7 +184,7 @@ class PHPStructure(unittest.TestCase):
                     self.assertEqual({h["rule"] for h in r["hits"]} - {rule}, set())
 
     def test_clean_fixture_has_no_hit(self):
-        for rule in PHP_STRUCTURE:
+        for rule in PHP_TABLE:
             for reader, env in self.readers():
                 with self.subTest(rule=rule, reader=reader):
                     r, code = scan(os.path.join(FIX, "php", rule + ".clean.php"), env=env)

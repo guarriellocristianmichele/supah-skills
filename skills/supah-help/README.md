@@ -30,6 +30,7 @@ With no arguments it asks which of four groups your situation is in (code, docs 
 |---|---|
 | a codebase built fast with AI that feels bloated | `/ai-slop-audit audit` → `/clear` → `plan` → `/clear` → `fix all` (or `fix B1` → `/clear` → `verify`) |
 | sharing the cleanup with a team or agents | `/ai-slop-audit publish` → `/clear` → `fix #<map>`, or `fix #<n>` or `/implement #<n>` one at a time |
+| the code audit every week, report only | a cloud scheduled task with `/ai-slop-audit:ai-slop-audit scheduled`, or cron running `claude -p "/ai-slop-audit scheduled"` without a tracker |
 | a plan with many batches, too slow one by one | `/ai-slop-audit fix all`, `/ai-slop-design sweep all` |
 | a new site or page that must not look generated | `/ai-slop-design craft <brief>` |
 | a site that looks generated, low-contrast text, copy-pasted styles | `/ai-slop-design sweep <files>`; with no files, above 5 surfaces or 40 frontend files it asks to audit first |

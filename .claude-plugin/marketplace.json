@@ -9,7 +9,7 @@
     {
       "name": "supah-skills",
       "source": "./",
-      "description": "All nine skills: ai-slop-audit, ai-slop-design, ai-slop-prose, buyer-panel, context-audit, doc-truth, mutation-check, orchestrate and supah-help.",
+      "description": "All ten skills: ai-slop-audit, ai-slop-design, ai-slop-prose, buyer-panel, context-audit, doc-truth, mutation-check, orchestrate, perf-check and supah-help.",
       "category": "productivity",
       "keywords": [
         "skills",
@@ -118,6 +118,18 @@
         "orchestration",
         "subagents",
         "parallel"
+      ]
+    },
+    {
+      "name": "perf-check",
+      "source": "./skills/perf-check",
+      "version": "0.16.1",
+      "description": "Make slow code faster with proof: a repeatable benchmark, a profile, and each change kept only when it beats the noise with the tests green.",
+      "category": "development",
+      "keywords": [
+        "performance",
+        "benchmark",
+        "profiling"
       ]
     },
     {

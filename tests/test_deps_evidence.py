@@ -3,7 +3,10 @@ version computed from the registry and the manifest's constraint, the runtime's 
 and Python, release notes read bullet by bullet, and upgrades whose target versions constrain each other
 kept in one batch. Run through deps.py's CLI on the recorded fixtures, as tests/test_deps.py does.
 Run: python -m unittest discover -s tests"""
+import json
+
 from test_deps import Fixture, root_manifest
+from test_deps_plan import Plan
 
 
 def outdated(manifest):
@@ -119,6 +122,56 @@ class PythonEvidence(Fixture):
                          [("python", "runtime", "^3.10", "3.10", "2026-10-01",
                            "legacy/pyproject.toml tool.poetry.dependencies.python")])
 
+
+class PeerBatches(Plan):
+    """The plan ledger plus upgrades whose target versions require other packages, as the audit stores them
+    from the registry (the npm peerDependencies of @vitejs/plugin-vue 5.2.1, react-redux 9.2.0 and
+    babel-loader 9.2.1)."""
+
+    def setUp(self):
+        super().setUp()
+        with open(self.ledger("findings.json"), encoding="utf-8") as f:
+            data = json.load(f)
+        web = {"finding": "outdated", "status": "open", "manifest": "apps/web/package.json", "ecosystem": "npm",
+               "manager": "npm", "dev": False, "wanted": None, "repository": None, "sources": ["npm outdated"]}
+        for number, name, installed, latest, update, requires in (
+                (23, "@vitejs/plugin-vue", "4.6.2", "5.2.1", "major", {"vite": "^5.0.0 || ^6.0.0", "vue": "^3.2.25"}),
+                (24, "vite", "4.5.3", "6.0.0", "major", {}),
+                (25, "react-redux", "9.1.0", "9.2.0", "minor", {"react": "^18.0 || ^19"}),
+                (26, "babel-loader", "8.3.0", "9.2.1", "major", {"@babel/core": "^7.12.0", "webpack": ">=5"})):
+            data["findings"].append(dict(web, key="apps/web/package.json|outdated|" + name, name=name, installed=installed,
+                                         latest=latest, update=update, requires=requires, id="DEP-%03d" % number))
+        data["next"] = 27
+        with open(self.ledger("findings.json"), "w", encoding="utf-8", newline="\n") as f:
+            json.dump(data, f, indent=1)
+
+    def test_a_plugin_moves_with_the_host_its_target_requires(self):
+        batches = self.plan()["batches"]
+        plugin = next(b for b in batches if "@vitejs/plugin-vue" in {u["package"] for u in b["upgrades"]})
+        # vite 6.0.0 and vue 3.5.47 are the versions plugin-vue 5.2.1 needs; vue's is also its security fix
+        self.assertEqual([(u["package"], u["from"], u["to"]) for u in plugin["upgrades"]],
+                         [("@vitejs/plugin-vue", "4.6.2", "5.2.1"), ("vite", "4.5.3", "6.0.0"), ("vue", "2.7.16", "3.5.47")])
+        self.assertEqual((plugin["kind"], plugin["update"]), ("security", "major"))
+        self.assertEqual(plugin["title"], "@vitejs/plugin-vue 4.6.2 -> 5.2.1, vite 4.5.3 -> 6.0.0, vue 2.7.16 -> 3.5.47 "
+                                          "in apps/web/package.json")
+        self.assertEqual([c["command"] for c in plugin["commands"]],
+                         ["npm install @vitejs/plugin-vue@5.2.1", "npm install vite@6.0.0", "npm install vue@3.5.47"])
+        moved = [u["package"] for b in batches for u in b["upgrades"]]
+        self.assertEqual([moved.count(p) for p in ("@vitejs/plugin-vue", "vite", "vue")], [1, 1, 1])
+
+    def test_a_peer_the_installed_host_does_not_meet_joins_the_hosts_batch(self):
+        batches = self.plan()["batches"]
+        react = next(b for b in batches if "react" in {u["package"] for u in b["upgrades"]})
+        # react-redux 9.2.0 wants react ^18.0 || ^19: react 17.0.2 has to move to 18.3.1 with it
+        self.assertEqual([(u["package"], u["to"]) for u in react["upgrades"]],
+                         [("react", "18.3.1"), ("react-dom", "18.3.1"), ("react-redux", "9.2.0")])
+
+    def test_a_requirement_the_installed_version_meets_keeps_the_upgrade_alone(self):
+        batches = self.plan()["batches"]
+        loader = next(b for b in batches if "babel-loader" in {u["package"] for u in b["upgrades"]})
+        # babel-loader 9.2.1 wants @babel/core ^7.12.0, which 7.20.0 already is
+        self.assertEqual(([(u["package"], u["to"]) for u in loader["upgrades"]], loader["kind"]),
+                         ([("babel-loader", "9.2.1")], "major"))
 
 if __name__ == "__main__":
     import unittest

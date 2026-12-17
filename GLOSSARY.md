@@ -46,6 +46,10 @@ _Avoid_: epic, tracking issue
 The hidden comment that ends a published issue and names the skill, the batch and its findings (`<!-- ai-slop-design batch B4 · DS-021 -->`), by which a re-run publish finds the issue again instead of opening a second.
 _Avoid_: tag, label (labels are the tracker's)
 
+**Report issue**:
+The one issue a scheduled run keeps (`<!-- ai-slop-audit: report -->`): its body holds the last audited commit and the open findings outside the batches, the state the next run reads from a fresh clone; each run that changes something adds one comment with the new and gone findings.
+_Avoid_: weekly issue, digest
+
 **Fallout**:
 Imports, types and exports that become unused because of a fix, removed with it.
 _Avoid_: cleanup, side effects

@@ -6,12 +6,14 @@
   deps.py publish [B<n> ...] [--route github|local] [--approve] [--record B<n>=<ref> ...] [--json]
   deps.py upgrade --baseline --test CMD [--install CMD] [--json]
   deps.py upgrade B<n> [--worker] [--json] | B<n> B<m> ... | all | #<map> | --record B<n>=done|failed ...
+  deps.py prs [--network allow] [--json]
 
 audit finds every manifest under path (default: the repository root), runs the package manager's own
 outdated and audit commands, fills the gaps from OSV and the public registry, reads each upgrade's
 GitHub releases (gh api) for what it brings and what it breaks, searches the code for the APIs it
 removes or deprecates, adds end-of-life dates from endoflife.date, and writes the ledger in
-.deps-review/ at the repository root. It changes no tracked file.
+.deps-review/ at the repository root. It changes no tracked file. prs judges the open Dependabot and
+Renovate pull requests with the same evidence (prs.py).
 
 An audit is a run over the manifests under path (test fixture folders left out and named), each audited
 in its own folder and written into the ledger as soon as it finishes. A run left unfinished (an
@@ -104,13 +106,25 @@ def ask(modules):
     return "\n".join(lines)
 
 
+PLAIN = re.compile(r"[\w@/.:+~^-]{1,200}")  # a path or name as printed
+
+
+def plain(value):
+    return isinstance(value, str) and bool(PLAIN.fullmatch(value))
+
+
 def next_step(reports, choice):
     """The command that should follow this run, and why."""
     if choice is None:
         return "ask the user for the network choice, then `/deps-review audit` (deps.py audit --network <choice>)"
+    reports = [r for r in reports if isinstance(r, dict)]
+    for r in reports:
+        r["advisories"] = [a for a in r.get("advisories") or [] if isinstance(a, dict)] if isinstance(r.get("advisories"), list) else []
+        r["outdated"] = r.get("outdated") if isinstance(r.get("outdated"), list) else []
     failed = [r for r in reports if r.get("failed")]
     if failed:
-        return "`/deps-review audit` (%s failed: %s)" % (failed[0]["path"], failed[0]["failed"])
+        path, kind = failed[0].get("path"), re.match(r"\w*", str(failed[0]["failed"])).group(0)
+        return "`/deps-review audit` (%s failed%s)" % (path if plain(path) else "a manifest", ": " + kind if kind else "")
     if choice == "offline" and reports:
         return "`/deps-review audit --network allow` (offline lists dependencies only: nothing on outdated versions or advisories)"
     fixable = sum(bool(a["first_fixed"]) for r in reports for a in r["advisories"])
@@ -495,6 +509,9 @@ def main(argv=None):
                    "write nothing there")
     p.add_argument("--record", nargs="+", metavar="B<n>=done|failed", help="record a job's results in the ledger")
     p.add_argument("--json", action="store_true", help="print the result as JSON")
+    p = sub.add_parser("prs", help="judge the open Dependabot and Renovate pull requests; merges and comments on none")
+    p.add_argument("--network", choices=CHOICES, help="record the network choice and use it (prs needs allow)")
+    p.add_argument("--json", action="store_true", help="print the verdicts as JSON")
     args = parser.parse_args(argv)
     try:
         if args.mode == "upgrade":
@@ -506,6 +523,9 @@ def main(argv=None):
         if args.mode == "publish":
             ledger = open_ledger("publish")
             return (6 if ledger is None else 0) if not ledger else tracker.publish(ledger, args, status)
+        if args.mode == "prs":
+            import prs  # imports this module back for discover, ask and impact_lines
+            return prs.review(args)
         return audit(args)
     except ReplayMiss as e:
         print("deps.py: %s" % e, file=sys.stderr)

@@ -30,6 +30,9 @@ import urllib.parse
 import urllib.request
 
 CHOICES = ("allow", "package-manager", "offline")
+# every child gets these, after the caller's own: cmd.exe does not look in the project for an executable,
+# and Corepack neither writes a packageManager field into the project nor loads the project's .corepack.env
+SAFE_ENV = {"NoDefaultCurrentDirectoryInExePath": "1", "COREPACK_ENABLE_AUTO_PIN": "0", "COREPACK_ENV_FILE": "0"}
 USER_AGENT = "deps-review (supah-skills)"
 TIMEOUT = 30
 
@@ -170,8 +173,10 @@ class Transport:
         in fresh pointed at a new empty folder outside the repository, removed when the command ends (a
         home or cache the user's and the project's settings cannot reach). Returns (exit code, stdout
         text), or None when the program is not installed. The program comes from PATH's absolute entries
-        outside the repository, and the child gets NoDefaultCurrentDirectoryInExePath=1, so on Windows
-        cmd.exe does not pick up a node.exe the project plants. Never called when the choice is offline."""
+        outside the repository, and the child gets SAFE_ENV: NoDefaultCurrentDirectoryInExePath=1, so on
+        Windows cmd.exe does not pick up a node.exe the project plants, and COREPACK_ENABLE_AUTO_PIN=0 and
+        COREPACK_ENV_FILE=0.
+        Never called when the choice is offline."""
         assert self.commands_allowed, "a command under the offline choice"
         rel = os.path.relpath(cwd, self.root).replace(os.sep, "/")
         self.commands.append(" ".join(argv) if rel == "." else "%s (in %s)" % (" ".join(argv), rel))
@@ -196,7 +201,7 @@ class Transport:
                     folders = {name: os.path.join(scratch, name.lower()) for name in fresh}
                     for folder in folders.values():
                         os.makedirs(folder)
-                    child = dict(os.environ, NoDefaultCurrentDirectoryInExePath="1", **(env or {}), **folders)
+                    child = {**os.environ, **(env or {}), **folders, **SAFE_ENV}
                     done = subprocess.run([exe, *argv[1:]], cwd=cwd, env=child, capture_output=True, text=True,
                                           encoding="utf-8", errors="replace", timeout=600)
                 response = {"exit": done.returncode, "stdout": done.stdout}

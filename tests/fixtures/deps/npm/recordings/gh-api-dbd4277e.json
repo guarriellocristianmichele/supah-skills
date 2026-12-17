@@ -1,0 +1,27 @@
+{
+  "request": {
+    "command": [
+      "gh",
+      "api",
+      "repos/{owner}/{repo}/pulls/22/files?per_page=100",
+      "--jq",
+      "[.[] | {filename, status, patch}]"
+    ],
+    "cwd": "."
+  },
+  "response": {
+    "exit": 0,
+    "stdout": [
+      {
+        "filename": "package.json",
+        "status": "modified",
+        "patch": "@@ -16,7 +16,7 @@\n     \"vue\": \"2.7.16\"\n   },\n   \"devDependencies\": {\n-    \"chalk\": \"^4.1.2\",\n+    \"chalk\": \"^5.0.0\",\n     \"semver\": \"~7.5.1\"\n   }\n }"
+      },
+      {
+        "filename": "package-lock.json",
+        "status": "modified",
+        "patch": "@@ -18,7 +18,7 @@\n         \"vue\": \"2.7.16\"\n       },\n       \"devDependencies\": {\n-        \"chalk\": \"^4.1.2\",\n+        \"chalk\": \"^5.0.0\",\n         \"semver\": \"~7.5.1\"\n       },\n       \"engines\": {\n@@ -111,15 +111,11 @@\n       }\n     },\n     \"node_modules/chalk\": {\n-      \"version\": \"4.1.2\",\n-      \"resolved\": \"https://registry.npmjs.org/chalk/-/chalk-4.1.2.tgz\",\n-      \"integrity\": \"sha512-oKnbhFyRIXpUuez8iBMmyEa4nbj4IOQyuhc/wy9kY7/WVPcwIO9VA668Pu8RkO7+0G76SLROeyw9CpQ061i4mA==\",\n-      \"dev\": true,\n-      \"license\": \"MIT\",\n-      \"dependencies\": {\n-        \"ansi-styles\": \"^4.1.0\",\n-        \"supports-color\": \"^7.1.0\"\n-      },\n+      \"version\": \"5.6.2\",\n+      \"resolved\": \"https://registry.npmjs.org/chalk/-/chalk-5.6.2.tgz\",\n+      \"integrity\": \"sha512-u93qB6xcchtNaoB4qXU/xCvVvqBP21jQ/wBkQ9h7BZUr/T04xgCud+6a81gwvn4ys3L1MNR451kicmEufa/h6A==\",\n+      \"dev\": true,\n+      \"license\": \"MIT\",\n       \"engines\": {\n         \"node\": \">=10\"\n       },"
+      }
+    ]
+  }
+}

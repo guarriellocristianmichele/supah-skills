@@ -1,0 +1,22 @@
+{
+  "request": {
+    "command": [
+      "gh",
+      "api",
+      "repos/{owner}/{repo}/pulls/24/commits?per_page=100",
+      "--jq",
+      "[.[] | {author: .author.login, committer: .committer.login, verified: .commit.verification.verified}]"
+    ],
+    "cwd": "."
+  },
+  "response": {
+    "exit": 0,
+    "stdout": [
+      {
+        "author": "renovate[bot]",
+        "committer": "renovate[bot]",
+        "verified": true
+      }
+    ]
+  }
+}

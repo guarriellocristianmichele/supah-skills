@@ -318,7 +318,10 @@ def one(ledger, plan, batch, args):
         return refuse("no test baseline yet: record one before the first upgrade", args.json,
                       "find the project's test command (and the install command a fresh checkout needs), then "
                       "`deps.py upgrade --baseline --test \"<command>\" --install \"<command>\"`")
-    commands = [argv(batch["ecosystem"], batch["manager"], u["package"], u["to"]) for u in batch["upgrades"]]
+    module = args.modules.get(batch["ecosystem"])  # its upgrade_command validates too: both must accept
+    commands = [argv(batch["ecosystem"], batch["manager"], u["package"], u["to"])
+                if module and module.upgrade_command(batch["manager"], u["package"], u["to"]) else None
+                for u in batch["upgrades"]]
     bad = [u["package"] for u, c in zip(batch["upgrades"], commands) if c is None]
     if bad:
         return refuse("%s: a name or version outside the %s grammar; no command ran" % (

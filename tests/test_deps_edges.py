@@ -83,6 +83,19 @@ class VersionOrder(unittest.TestCase):
                 versions.prerelease(junk)
         self.assertTrue(versions.older("latest", "0.0.1"))
 
+    def test_the_part_that_moves(self):
+        for installed, latest, kind in (("1.1.0", "1.2.0", "minor"), ("1.1.0", "1.1.9", "patch"), ("1.1.0", "2.0.0", "major"),
+                                        ("0.1.0", "0.2.0", "major"), ("0.1.0", "0.1.5", "patch"), ("0.0.1", "0.0.2", "patch")):
+            with self.subTest(installed=installed, latest=latest):
+                self.assertEqual(versions.update(installed, latest), kind)
+
+    def test_only_trailing_zero_parts_past_the_third_drop(self):
+        self.assertSame("1.2.3.0", "1.2.3")
+        self.assertOrdered("1.2.3", "1.2.3.0.1")
+
+    def test_a_numeric_pre_release_identifier_comes_before_a_word(self):
+        self.assertOrdered("1.0.0-2", "1.0.0-11", "1.0.0-alpha")
+
     def test_a_branch_moving_to_a_release_is_a_major_update(self):
         self.assertEqual(versions.update("dev-main", "2.0.0"), "major")
         self.assertEqual(versions.update("dev-main", "dev-next"), "patch")

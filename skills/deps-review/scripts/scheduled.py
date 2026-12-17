@@ -37,7 +37,7 @@ MARKER = "<!-- deps-review report -->"
 BATCH = re.compile(r"<!-- deps-review batch (B\d+) · [^\n]* -->")
 LIMIT = 65536  # GitHub's issue body limit
 ORIGIN = re.compile(r"(?:github\.com[:/]|/git/)([\w.-]+)/([\w.-]+?)(?:\.git)?/?$")
-REPO = re.compile(r"[\w.-]+/[\w.-]+")
+REPO_PART = re.compile(r"[\w.-]+")
 ADVISORIES = "## Advisories outside the batches"
 OUTDATED = "## Outdated outside the batches"
 ADVISORY_COLUMNS = ("manifest", "package", "installed", "advisory", "severity", "first_fixed", "link")
@@ -257,11 +257,19 @@ class GitHubTracker:
         self.call("PATCH", "repos/%s/issues/%s" % (self.repo, number), {"body": body})
 
 
+def safe_repo(owner, name):
+    """owner/name when both are plain GitHub names, else None: a segment of dots only (`.`, `..`) would walk
+    the REST path `repos/<owner>/<name>/issues` somewhere else."""
+    if all(REPO_PART.fullmatch(p) and p.strip(".") for p in (owner, name)):
+        return "%s/%s" % (owner, name)
+    return None
+
+
 def github_repo(root, given):
     if given:
-        return given if REPO.fullmatch(given) else None
+        return safe_repo(*given.split("/", 1)) if given.count("/") == 1 else None
     match = ORIGIN.search(git(root, "remote", "get-url", "origin") or "")
-    return "%s/%s" % match.groups() if match else None
+    return safe_repo(*match.groups()) if match else None
 
 
 def signed_in(root):

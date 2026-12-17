@@ -281,6 +281,14 @@ class GitHubReport(Report):
             json.dump({"issues": issues}, f)
         return len(issues)
 
+    def test_a_repository_name_of_dots_never_reaches_a_rest_path(self):
+        for repo in ("../x", "a/..", "./x", "a/...", "a/b/c"):
+            result = self.report("--route", "github", "--repo", repo, code=2)
+            self.assertIn("needs a GitHub repository", result.stderr)
+        git(self.project, "remote", "set-url", "origin", "https://github.com/acme/..")
+        self.assertEqual(self.report()["route"], "local")  # origin names no repository: no tracker call
+        self.assertEqual([c for c in self.calls() if any(".." in a for a in c)], [])
+
     def test_two_runs_with_no_change_open_one_issue_and_then_write_nothing(self):
         result = self.report()
         self.assertEqual((result["route"], result["action"], result["issue"]), ("github", "created", "#1"))

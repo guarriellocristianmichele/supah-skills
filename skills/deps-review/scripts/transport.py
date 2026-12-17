@@ -11,7 +11,7 @@ HTTP alike. Three things happen here and nowhere else:
 
 A recording is one JSON file: {"request": ..., "response": ...}.
   command: request {"command": [argv], "cwd": "<dir relative to the root>"}, plus "env": {...} when the
-           ecosystem sets variables for the command,
+           ecosystem sets variables for the command (a fresh folder recorded as "<fresh folder>"),
            response {"exit": 0, "stdout": "<text, or any JSON value>"} or {"missing": true} (not on PATH)
   HTTP:    request {"method": "GET", "url": ...} or {"method": "POST", "url": ..., "body": <JSON>},
            response {"status": 200, "body": <JSON>}
@@ -22,6 +22,7 @@ import json
 import os
 import re
 import subprocess
+import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -110,7 +111,8 @@ class Transport:
         path = urllib.parse.unquote(urllib.parse.urlsplit(url).path)
         carried = list(strings(body)) + [path]
         for name in self.private_names:
-            if any(s == name for s in carried) or path.endswith("/" + name) or ("/" + name + "/") in path:
+            # a path segment, with or without a suffix: Packagist asks for /p2/<vendor>/<name>.json
+            if any(s == name for s in carried) or re.search("/%s(?=$|[/.~@])" % re.escape(name), path):
                 raise PrivacyError("refused to send the private package %s to %s" % (name, url))
         for scope in self.private_scopes:
             if any(s.startswith(scope + "/") for s in carried) or ("/" + scope + "/") in path:
@@ -149,17 +151,18 @@ class Transport:
 
     # -- calls -----------------------------------------------------------------------------------------
 
-    def run(self, argv, cwd, env=None):
-        """Run a package manager command in cwd, with env added to the environment. Returns (exit code,
-        stdout text), or None when the program is not installed. The program comes from PATH's absolute
-        entries outside the repository, and the child gets NoDefaultCurrentDirectoryInExePath=1, so on
-        Windows cmd.exe does not pick up a node.exe the project plants. Never called when the choice is
-        offline."""
+    def run(self, argv, cwd, env=None, fresh=()):
+        """Run a package manager command in cwd, with env added to the environment, and each variable named
+        in fresh pointed at a new empty folder outside the repository, removed when the command ends (a
+        home or cache the user's and the project's settings cannot reach). Returns (exit code, stdout
+        text), or None when the program is not installed. The program comes from PATH's absolute entries
+        outside the repository, and the child gets NoDefaultCurrentDirectoryInExePath=1, so on Windows
+        cmd.exe does not pick up a node.exe the project plants. Never called when the choice is offline."""
         assert self.commands_allowed, "a command under the offline choice"
         rel = os.path.relpath(cwd, self.root).replace(os.sep, "/")
         request = {"command": list(argv), "cwd": rel}
-        if env:
-            request["env"] = dict(env)
+        if env or fresh:
+            request["env"] = dict(env or {}, **{name: "<fresh folder>" for name in fresh})
         self.commands.append(" ".join(argv) if rel == "." else "%s (in %s)" % (" ".join(argv), rel))
         if self.replay:
             response = self._replayed(request)
@@ -169,9 +172,16 @@ class Transport:
             except FileNotFoundError:
                 response = {"missing": True}
             else:
-                child = dict(os.environ, NoDefaultCurrentDirectoryInExePath="1", **(env or {}))
-                done = subprocess.run([exe, *argv[1:]], cwd=cwd, env=child, capture_output=True, text=True,
-                                      encoding="utf-8", errors="replace", timeout=600)
+                with tempfile.TemporaryDirectory(prefix="deps-review-", ignore_cleanup_errors=True) as scratch:
+                    real = os.path.normcase(os.path.realpath(scratch))
+                    root = os.path.normcase(os.path.realpath(self.root))
+                    assert not real.startswith(root.rstrip(os.sep) + os.sep), "a fresh folder inside the repository"
+                    folders = {name: os.path.join(scratch, name.lower()) for name in fresh}
+                    for folder in folders.values():
+                        os.makedirs(folder)
+                    child = dict(os.environ, NoDefaultCurrentDirectoryInExePath="1", **(env or {}), **folders)
+                    done = subprocess.run([exe, *argv[1:]], cwd=cwd, env=child, capture_output=True, text=True,
+                                          encoding="utf-8", errors="replace", timeout=600)
                 response = {"exit": done.returncode, "stdout": done.stdout}
                 if done.stderr.strip() and not done.stdout.strip():
                     response["stderr"] = done.stderr[-2000:]

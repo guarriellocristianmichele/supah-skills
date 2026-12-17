@@ -496,7 +496,7 @@ def review(args):
     transport = Transport(root, choice)
     pulls, skipped, problem = open_pulls(transport)  # before any audit marks a name private
     notes = [problem] if problem else []
-    found = deps.discover(root, modules)
+    found, _ = deps.discover(root, modules)  # fixture folders are left out, as in audit
     reports, cache = {}, {}
 
     def audited(manifest, module):

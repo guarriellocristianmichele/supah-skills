@@ -10,13 +10,18 @@ A module defines:
               (transport.py). The report is a dict:
                 path, ecosystem, manager   filled in by deps.py, manager by the module
                 dependencies   [{name, declared, installed, dev}] the manifest's direct dependencies
-                outdated       [{name, installed, wanted, latest, update, dev, repository, sources}]
+                outdated       [{name, installed, wanted, latest, update, dev, repository, requires, sources}]
                 advisories     [{package, installed, advisory, aliases, title, url, severity, first_fixed, sources}]
                 not_sent       [{name, reason}] packages kept off every request, and why
                 notes          [str] anything partial: a missing tool, a failed command, an unreachable host
               Every outdated entry and advisory names its sources, so a claim without one never appears.
               Fill each outdated entry's `repository` (the registry's link): impact.py reads the changelog
-              from it when it is on GitHub.
+              from it when it is on GitHub. `wanted` is the newest version the declared constraint allows:
+              the package manager's, else versions.resolve_wanted over the registry's versions; None only
+              when neither tells. `requires` ({name: constraint}) is what the latest version asks of other
+              packages, from the registry's metadata (npm peerDependencies, Packagist require, PyPI
+              requires_dist): plan keeps an upgrade with the packages it constrains (batches.py).
+  CONSTRAINTS how versions.py reads this ecosystem's constraints: "npm", "composer" or "pep440"
   upgrade_command(manager, name, version) -> str, the command that moves one package to version
 Optional, for end-of-life dates (impact.py):
   PURL        the package URL type ("npm", "composer", "pypi"): a dependency whose pkg:<PURL>/<name> is

@@ -1,0 +1,109 @@
+"""Tests for what a deps-review audit and plan report beyond the package managers' own answers: the wanted
+version computed from the registry and the manifest's constraint, the runtime's end of life for Composer
+and Python, release notes read bullet by bullet, and upgrades whose target versions constrain each other
+kept in one batch. Run through deps.py's CLI on the recorded fixtures, as tests/test_deps.py does.
+Run: python -m unittest discover -s tests"""
+from test_deps import Fixture, root_manifest
+
+
+def outdated(manifest):
+    return {o["name"]: o for o in manifest["outdated"]}
+
+
+class NpmWanted(Fixture):
+    name = "npm"
+
+    def test_without_npm_outdated_wanted_comes_from_the_registry_and_the_declared_range(self):
+        manifest = root_manifest(self.audit("--network", "allow"))
+        self.assertTrue(any("npm outdated not run" in n for n in manifest["notes"]), manifest["notes"])
+        found = {name: (o["installed"], o["wanted"], o["latest"]) for name, o in outdated(manifest).items()}
+        self.assertEqual(found, {"chalk": ("4.1.2", "4.1.2", "6.0.1"),  # ^4.1.2: 4.1.2 is chalk 4's last release
+                                 "lodash": ("4.17.20", "4.18.1", "4.18.1"),  # ^4.17.20 allows the latest
+                                 "minimist": ("1.2.5", "1.2.5", "1.2.8"),  # pinned
+                                 "semver": ("7.5.1", "7.5.4", "7.8.6"),  # ~7.5.1 stays in 7.5
+                                 "vue": ("2.7.16", "2.7.16", "3.5.47")})
+        self.assertNotIn("wanted unknown", self.deps("audit").stdout)
+
+    def test_the_latest_versions_peers_are_kept_for_plan_optional_ones_left_out(self):
+        found = outdated(root_manifest(self.audit("--network", "allow")))
+        self.assertEqual(found["vue"]["requires"], {})  # vue 3.5.47's only peer, typescript, is optional
+        self.assertEqual(found["lodash"]["requires"], {})
+
+
+class PnpmWanted(Fixture):
+    name = "pnpm"
+
+    def test_pnpm_projects_get_wanted_from_the_registry_too(self):
+        found = {name: o["wanted"] for name, o in outdated(root_manifest(self.audit("--network", "allow"))).items()}
+        self.assertEqual(found, {"chalk": "4.1.2", "minimist": "1.2.5", "semver": "7.5.4"})
+
+
+class ComposerEvidence(Fixture):
+    name = "composer"
+
+    def test_without_composer_wanted_comes_from_packagist_and_the_constraint(self):
+        manifest, = self.audit("--network", "allow")["manifests"]
+        found = {name: (o["installed"], o["wanted"], o["latest"]) for name, o in outdated(manifest).items()}
+        self.assertEqual(found, {"guzzlehttp/guzzle": ("7.17.4", "7.19.1", "8.8.1"),  # ^7.17
+                                 "monolog/monolog": ("2.11.1", "2.11.1", "3.14.0"),  # ^2.3: 2.11.1 is the last 2.x
+                                 "phpstan/phpstan": ("1.4.0", "1.12.34", "2.4.0"),  # ^1.4
+                                 "symfony/polyfill-mbstring": ("v1.30.0", "v1.44.1", "v1.44.1"),
+                                 "symfony/process": ("v5.4.40", "v5.4.54", "v8.2.2")})  # ^5.4
+
+    def test_what_the_latest_version_requires_comes_from_packagist(self):
+        manifest, = self.audit("--network", "allow")["manifests"]
+        found = outdated(manifest)
+        self.assertEqual(found["monolog/monolog"]["requires"], {"psr/log": "^2.0 || ^3.0"})  # php left out
+        self.assertEqual(found["guzzlehttp/guzzle"]["requires"]["guzzlehttp/psr7"], "^3.6.2")
+
+    def test_end_of_life_of_the_php_version_composer_json_requires(self):
+        manifest, = self.audit("--network", "allow")["manifests"]
+        php = {s["product"]: s for s in manifest["support"]}["php"]
+        self.assertEqual((php["kind"], php["version"], php["cycle"], php["eol"], php["ended"], php["declared_in"]),
+                         ("runtime", "^8.1", "8.1", "2025-12-31", True, "composer.json require.php"))
+        self.assertEqual(php["link"], "https://endoflife.date/php")
+
+
+class PythonEvidence(Fixture):
+    name = "python"
+
+    def setUp(self):
+        super().setUp()
+        for name in list(self.env):  # the user's pip and uv settings stay out, as in test_deps.Python
+            if name.upper().startswith(("PIP_", "UV_")):
+                self.env.pop(name)
+        self.env.update(APPDATA=self.tmp, XDG_CONFIG_HOME=self.tmp, ProgramData=self.tmp)
+
+    def manifests(self):
+        return {m["path"]: m for m in self.audit("--network", "allow")["manifests"]}
+
+    def test_wanted_comes_from_pypi_and_the_declared_specifier(self):
+        manifests = self.manifests()
+        found = {(path, name): o["wanted"] for path, m in manifests.items() for name, o in outdated(m).items()}
+        self.assertEqual(found, {("pyproject.toml", "pyjwt"): "2.15.1",  # >=2.0
+                                 ("pyproject.toml", "requests"): "2.34.2",  # >=2.25,<3
+                                 ("legacy/pyproject.toml", "pyjwt"): "2.0.0",  # Poetry's exact version
+                                 ("legacy/pyproject.toml", "urllib3"): "1.26.2",
+                                 ("tools/requirements.txt", "idna"): "2.10",  # ==2.10
+                                 ("tools/requirements.txt", "pyjwt"): "2.0.0",
+                                 ("tools/requirements.txt", "urllib3"): "1.26.2"})
+
+    def test_what_the_latest_version_requires_comes_from_pypi(self):
+        requests = outdated(self.manifests()["pyproject.toml"])["requests"]
+        self.assertEqual(requests["requires"], {"charset-normalizer": "<4,>=2", "idna": "<4,>=2.5",
+                                                "urllib3": "<3,>=1.26", "certifi": ">=2023.5.7"})  # extras left out
+
+    def test_end_of_life_of_the_python_version_the_project_requires(self):
+        manifests = self.manifests()
+        rows = {path: [(s["product"], s["kind"], s["version"], s["cycle"], s["eol"], s["declared_in"])
+                       for s in m["support"]] for path, m in manifests.items()}
+        self.assertEqual(rows["pyproject.toml"],
+                         [("python", "runtime", ">=3.10", "3.10", "2026-10-01", "pyproject.toml requires-python")])
+        self.assertEqual(rows["legacy/pyproject.toml"],
+                         [("python", "runtime", "^3.10", "3.10", "2026-10-01",
+                           "legacy/pyproject.toml tool.poetry.dependencies.python")])
+
+
+if __name__ == "__main__":
+    import unittest
+    unittest.main()

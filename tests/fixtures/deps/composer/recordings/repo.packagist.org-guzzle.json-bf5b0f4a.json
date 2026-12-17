@@ -1,0 +1,1017 @@
+{
+  "request": {
+    "method": "GET",
+    "url": "https://repo.packagist.org/p2/guzzlehttp/guzzle.json"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "minified": "composer/2.0",
+      "packages": {
+        "guzzlehttp/guzzle": [
+          {
+            "name": "guzzlehttp/guzzle",
+            "version": "8.8.1",
+            "version_normalized": "8.8.1.0",
+            "source": {
+              "url": "https://github.com/guzzle/guzzle.git",
+              "type": "git",
+              "reference": "fbc5dc33a2e3acbac915b72caa9a61340c4103e4"
+            },
+            "dist": {
+              "url": "https://api.github.com/repos/guzzle/guzzle/zipball/fbc5dc33a2e3acbac915b72caa9a61340c4103e4",
+              "type": "zip",
+              "shasum": "",
+              "reference": "fbc5dc33a2e3acbac915b72caa9a61340c4103e4"
+            },
+            "require": {
+              "php": "^7.4 || ^8.0",
+              "ext-json": "*",
+              "guzzlehttp/promises": "^3.2",
+              "guzzlehttp/psr7": "^3.6.2",
+              "psr/http-client": "^1.0",
+              "psr/http-factory": "^1.0",
+              "symfony/deprecation-contracts": "^2.5 || ^3.0",
+              "symfony/polyfill-php80": "^1.25",
+              "symfony/polyfill-php82": "^1.27"
+            }
+          },
+          {
+            "version": "8.8.0",
+            "version_normalized": "8.8.0.0"
+          },
+          {
+            "version": "8.7.1",
+            "version_normalized": "8.7.1.0"
+          },
+          {
+            "version": "8.7.0",
+            "version_normalized": "8.7.0.0"
+          },
+          {
+            "version": "8.6.5",
+            "version_normalized": "8.6.5.0"
+          },
+          {
+            "version": "8.6.4",
+            "version_normalized": "8.6.4.0"
+          },
+          {
+            "version": "8.6.3",
+            "version_normalized": "8.6.3.0"
+          },
+          {
+            "version": "8.6.2",
+            "version_normalized": "8.6.2.0"
+          },
+          {
+            "version": "8.6.1",
+            "version_normalized": "8.6.1.0"
+          },
+          {
+            "version": "8.6.0",
+            "version_normalized": "8.6.0.0"
+          },
+          {
+            "version": "8.5.5",
+            "version_normalized": "8.5.5.0"
+          },
+          {
+            "version": "8.5.4",
+            "version_normalized": "8.5.4.0"
+          },
+          {
+            "version": "8.5.3",
+            "version_normalized": "8.5.3.0"
+          },
+          {
+            "version": "8.5.2",
+            "version_normalized": "8.5.2.0"
+          },
+          {
+            "version": "8.5.1",
+            "version_normalized": "8.5.1.0"
+          },
+          {
+            "version": "8.5.0",
+            "version_normalized": "8.5.0.0"
+          },
+          {
+            "version": "8.4.0",
+            "version_normalized": "8.4.0.0"
+          },
+          {
+            "version": "8.3.2",
+            "version_normalized": "8.3.2.0"
+          },
+          {
+            "version": "8.3.1",
+            "version_normalized": "8.3.1.0"
+          },
+          {
+            "version": "8.3.0",
+            "version_normalized": "8.3.0.0"
+          },
+          {
+            "version": "8.2.1",
+            "version_normalized": "8.2.1.0"
+          },
+          {
+            "version": "8.2.0",
+            "version_normalized": "8.2.0.0"
+          },
+          {
+            "version": "8.1.0",
+            "version_normalized": "8.1.0.0"
+          },
+          {
+            "version": "8.0.3",
+            "version_normalized": "8.0.3.0"
+          },
+          {
+            "version": "8.0.2",
+            "version_normalized": "8.0.2.0"
+          },
+          {
+            "version": "8.0.1",
+            "version_normalized": "8.0.1.0"
+          },
+          {
+            "version": "8.0.0",
+            "version_normalized": "8.0.0.0"
+          },
+          {
+            "version": "7.19.1",
+            "version_normalized": "7.19.1.0"
+          },
+          {
+            "version": "7.19.0",
+            "version_normalized": "7.19.0.0"
+          },
+          {
+            "version": "7.18.0",
+            "version_normalized": "7.18.0.0"
+          },
+          {
+            "version": "7.17.5",
+            "version_normalized": "7.17.5.0"
+          },
+          {
+            "version": "7.17.4",
+            "version_normalized": "7.17.4.0"
+          },
+          {
+            "version": "7.17.3",
+            "version_normalized": "7.17.3.0"
+          },
+          {
+            "version": "7.17.2",
+            "version_normalized": "7.17.2.0"
+          },
+          {
+            "version": "7.17.1",
+            "version_normalized": "7.17.1.0"
+          },
+          {
+            "version": "7.17.0",
+            "version_normalized": "7.17.0.0"
+          },
+          {
+            "version": "7.16.5",
+            "version_normalized": "7.16.5.0"
+          },
+          {
+            "version": "7.16.4",
+            "version_normalized": "7.16.4.0"
+          },
+          {
+            "version": "7.16.3",
+            "version_normalized": "7.16.3.0"
+          },
+          {
+            "version": "7.16.2",
+            "version_normalized": "7.16.2.0"
+          },
+          {
+            "version": "7.16.1",
+            "version_normalized": "7.16.1.0"
+          },
+          {
+            "version": "7.16.0",
+            "version_normalized": "7.16.0.0"
+          },
+          {
+            "version": "7.15.6",
+            "version_normalized": "7.15.6.0"
+          },
+          {
+            "version": "7.15.5",
+            "version_normalized": "7.15.5.0"
+          },
+          {
+            "version": "7.15.4",
+            "version_normalized": "7.15.4.0"
+          },
+          {
+            "version": "7.15.3",
+            "version_normalized": "7.15.3.0"
+          },
+          {
+            "version": "7.15.2",
+            "version_normalized": "7.15.2.0"
+          },
+          {
+            "version": "7.15.1",
+            "version_normalized": "7.15.1.0"
+          },
+          {
+            "version": "7.15.0",
+            "version_normalized": "7.15.0.0"
+          },
+          {
+            "version": "7.14.2",
+            "version_normalized": "7.14.2.0"
+          },
+          {
+            "version": "7.14.1",
+            "version_normalized": "7.14.1.0"
+          },
+          {
+            "version": "7.14.0",
+            "version_normalized": "7.14.0.0"
+          },
+          {
+            "version": "7.13.3",
+            "version_normalized": "7.13.3.0"
+          },
+          {
+            "version": "7.13.2",
+            "version_normalized": "7.13.2.0"
+          },
+          {
+            "version": "7.13.1",
+            "version_normalized": "7.13.1.0"
+          },
+          {
+            "version": "7.13.0",
+            "version_normalized": "7.13.0.0"
+          },
+          {
+            "version": "7.12.3",
+            "version_normalized": "7.12.3.0"
+          },
+          {
+            "version": "7.12.2",
+            "version_normalized": "7.12.2.0"
+          },
+          {
+            "version": "7.12.1",
+            "version_normalized": "7.12.1.0"
+          },
+          {
+            "version": "7.12.0",
+            "version_normalized": "7.12.0.0"
+          },
+          {
+            "version": "7.11.2",
+            "version_normalized": "7.11.2.0"
+          },
+          {
+            "version": "7.11.1",
+            "version_normalized": "7.11.1.0"
+          },
+          {
+            "version": "7.11.0",
+            "version_normalized": "7.11.0.0"
+          },
+          {
+            "version": "7.10.6",
+            "version_normalized": "7.10.6.0"
+          },
+          {
+            "version": "7.10.5",
+            "version_normalized": "7.10.5.0"
+          },
+          {
+            "version": "7.10.4",
+            "version_normalized": "7.10.4.0"
+          },
+          {
+            "version": "7.10.3",
+            "version_normalized": "7.10.3.0"
+          },
+          {
+            "version": "7.10.2",
+            "version_normalized": "7.10.2.0"
+          },
+          {
+            "version": "7.10.1",
+            "version_normalized": "7.10.1.0"
+          },
+          {
+            "version": "7.10.0",
+            "version_normalized": "7.10.0.0"
+          },
+          {
+            "version": "7.9.3",
+            "version_normalized": "7.9.3.0"
+          },
+          {
+            "version": "7.9.2",
+            "version_normalized": "7.9.2.0"
+          },
+          {
+            "version": "7.9.1",
+            "version_normalized": "7.9.1.0"
+          },
+          {
+            "version": "7.9.0",
+            "version_normalized": "7.9.0.0"
+          },
+          {
+            "version": "7.8.2",
+            "version_normalized": "7.8.2.0"
+          },
+          {
+            "version": "7.8.1",
+            "version_normalized": "7.8.1.0"
+          },
+          {
+            "version": "7.8.0",
+            "version_normalized": "7.8.0.0"
+          },
+          {
+            "version": "7.7.1",
+            "version_normalized": "7.7.1.0"
+          },
+          {
+            "version": "7.7.0",
+            "version_normalized": "7.7.0.0"
+          },
+          {
+            "version": "7.6.1",
+            "version_normalized": "7.6.1.0"
+          },
+          {
+            "version": "7.6.0",
+            "version_normalized": "7.6.0.0"
+          },
+          {
+            "version": "7.5.3",
+            "version_normalized": "7.5.3.0"
+          },
+          {
+            "version": "7.5.2",
+            "version_normalized": "7.5.2.0"
+          },
+          {
+            "version": "7.5.1",
+            "version_normalized": "7.5.1.0"
+          },
+          {
+            "version": "7.5.0",
+            "version_normalized": "7.5.0.0"
+          },
+          {
+            "version": "7.4.5",
+            "version_normalized": "7.4.5.0"
+          },
+          {
+            "version": "7.4.4",
+            "version_normalized": "7.4.4.0"
+          },
+          {
+            "version": "7.4.3",
+            "version_normalized": "7.4.3.0"
+          },
+          {
+            "version": "7.4.2",
+            "version_normalized": "7.4.2.0"
+          },
+          {
+            "version": "7.4.1",
+            "version_normalized": "7.4.1.0"
+          },
+          {
+            "version": "7.4.0",
+            "version_normalized": "7.4.0.0"
+          },
+          {
+            "version": "7.3.0",
+            "version_normalized": "7.3.0.0"
+          },
+          {
+            "version": "7.2.0",
+            "version_normalized": "7.2.0.0"
+          },
+          {
+            "version": "7.1.1",
+            "version_normalized": "7.1.1.0"
+          },
+          {
+            "version": "7.1.0",
+            "version_normalized": "7.1.0.0"
+          },
+          {
+            "version": "7.0.1",
+            "version_normalized": "7.0.1.0"
+          },
+          {
+            "version": "7.0.0",
+            "version_normalized": "7.0.0.0"
+          },
+          {
+            "version": "7.0.0-rc.1",
+            "version_normalized": "7.0.0.0-RC1"
+          },
+          {
+            "version": "7.0.0-beta.2",
+            "version_normalized": "7.0.0.0-beta2"
+          },
+          {
+            "version": "7.0.0-beta.1",
+            "version_normalized": "7.0.0.0-beta1"
+          },
+          {
+            "version": "6.5.8",
+            "version_normalized": "6.5.8.0"
+          },
+          {
+            "version": "6.5.7",
+            "version_normalized": "6.5.7.0"
+          },
+          {
+            "version": "6.5.6",
+            "version_normalized": "6.5.6.0"
+          },
+          {
+            "version": "6.5.5",
+            "version_normalized": "6.5.5.0"
+          },
+          {
+            "version": "6.5.4",
+            "version_normalized": "6.5.4.0"
+          },
+          {
+            "version": "6.5.3",
+            "version_normalized": "6.5.3.0"
+          },
+          {
+            "version": "6.5.2",
+            "version_normalized": "6.5.2.0"
+          },
+          {
+            "version": "6.5.1",
+            "version_normalized": "6.5.1.0"
+          },
+          {
+            "version": "6.5.0",
+            "version_normalized": "6.5.0.0"
+          },
+          {
+            "version": "6.4.1",
+            "version_normalized": "6.4.1.0"
+          },
+          {
+            "version": "6.4.0",
+            "version_normalized": "6.4.0.0"
+          },
+          {
+            "version": "6.3.3",
+            "version_normalized": "6.3.3.0"
+          },
+          {
+            "version": "6.3.2",
+            "version_normalized": "6.3.2.0"
+          },
+          {
+            "version": "6.3.1",
+            "version_normalized": "6.3.1.0"
+          },
+          {
+            "version": "6.3.0",
+            "version_normalized": "6.3.0.0"
+          },
+          {
+            "version": "6.2.3",
+            "version_normalized": "6.2.3.0"
+          },
+          {
+            "version": "6.2.2",
+            "version_normalized": "6.2.2.0"
+          },
+          {
+            "version": "6.2.1",
+            "version_normalized": "6.2.1.0"
+          },
+          {
+            "version": "6.2.0",
+            "version_normalized": "6.2.0.0"
+          },
+          {
+            "version": "6.1.1",
+            "version_normalized": "6.1.1.0"
+          },
+          {
+            "version": "6.1.0",
+            "version_normalized": "6.1.0.0"
+          },
+          {
+            "version": "6.0.2",
+            "version_normalized": "6.0.2.0"
+          },
+          {
+            "version": "6.0.1",
+            "version_normalized": "6.0.1.0"
+          },
+          {
+            "version": "6.0.0",
+            "version_normalized": "6.0.0.0"
+          },
+          {
+            "version": "5.3.4",
+            "version_normalized": "5.3.4.0"
+          },
+          {
+            "version": "5.3.3",
+            "version_normalized": "5.3.3.0"
+          },
+          {
+            "version": "5.3.2",
+            "version_normalized": "5.3.2.0"
+          },
+          {
+            "version": "5.3.1",
+            "version_normalized": "5.3.1.0"
+          },
+          {
+            "version": "5.3.0",
+            "version_normalized": "5.3.0.0"
+          },
+          {
+            "version": "5.2.0",
+            "version_normalized": "5.2.0.0"
+          },
+          {
+            "version": "5.1.0",
+            "version_normalized": "5.1.0.0"
+          },
+          {
+            "version": "5.0.3",
+            "version_normalized": "5.0.3.0"
+          },
+          {
+            "version": "5.0.2",
+            "version_normalized": "5.0.2.0"
+          },
+          {
+            "version": "5.0.1",
+            "version_normalized": "5.0.1.0"
+          },
+          {
+            "version": "5.0.0",
+            "version_normalized": "5.0.0.0"
+          },
+          {
+            "version": "4.2.4",
+            "version_normalized": "4.2.4.0"
+          },
+          {
+            "version": "4.2.3",
+            "version_normalized": "4.2.3.0"
+          },
+          {
+            "version": "4.2.2",
+            "version_normalized": "4.2.2.0"
+          },
+          {
+            "version": "4.2.1",
+            "version_normalized": "4.2.1.0"
+          },
+          {
+            "version": "4.2.0",
+            "version_normalized": "4.2.0.0"
+          },
+          {
+            "version": "4.1.8",
+            "version_normalized": "4.1.8.0"
+          },
+          {
+            "version": "4.1.7",
+            "version_normalized": "4.1.7.0"
+          },
+          {
+            "version": "4.1.6",
+            "version_normalized": "4.1.6.0"
+          },
+          {
+            "version": "4.1.5",
+            "version_normalized": "4.1.5.0"
+          },
+          {
+            "version": "4.1.4",
+            "version_normalized": "4.1.4.0"
+          },
+          {
+            "version": "4.1.3",
+            "version_normalized": "4.1.3.0"
+          },
+          {
+            "version": "4.1.2",
+            "version_normalized": "4.1.2.0"
+          },
+          {
+            "version": "4.1.1",
+            "version_normalized": "4.1.1.0"
+          },
+          {
+            "version": "4.1.0",
+            "version_normalized": "4.1.0.0"
+          },
+          {
+            "version": "4.0.2",
+            "version_normalized": "4.0.2.0"
+          },
+          {
+            "version": "4.0.1",
+            "version_normalized": "4.0.1.0"
+          },
+          {
+            "version": "4.0.0",
+            "version_normalized": "4.0.0.0"
+          },
+          {
+            "version": "4.0.0-rc.2",
+            "version_normalized": "4.0.0.0-RC2"
+          },
+          {
+            "version": "4.0.0-rc.1",
+            "version_normalized": "4.0.0.0-RC1"
+          },
+          {
+            "version": "v3.8.1",
+            "version_normalized": "3.8.1.0"
+          },
+          {
+            "version": "v3.8.0",
+            "version_normalized": "3.8.0.0"
+          },
+          {
+            "version": "v3.7.4",
+            "version_normalized": "3.7.4.0"
+          },
+          {
+            "version": "v3.7.3",
+            "version_normalized": "3.7.3.0"
+          },
+          {
+            "version": "v3.7.2",
+            "version_normalized": "3.7.2.0"
+          },
+          {
+            "version": "v3.7.1",
+            "version_normalized": "3.7.1.0"
+          },
+          {
+            "version": "v3.7.0",
+            "version_normalized": "3.7.0.0"
+          },
+          {
+            "version": "v3.6.0",
+            "version_normalized": "3.6.0.0"
+          },
+          {
+            "version": "v3.5.0",
+            "version_normalized": "3.5.0.0"
+          },
+          {
+            "version": "v3.4.3",
+            "version_normalized": "3.4.3.0"
+          },
+          {
+            "version": "v3.4.2",
+            "version_normalized": "3.4.2.0"
+          },
+          {
+            "version": "v3.4.1",
+            "version_normalized": "3.4.1.0"
+          },
+          {
+            "version": "v3.4.0",
+            "version_normalized": "3.4.0.0"
+          },
+          {
+            "version": "v3.3.1",
+            "version_normalized": "3.3.1.0"
+          },
+          {
+            "version": "v3.3.0",
+            "version_normalized": "3.3.0.0"
+          },
+          {
+            "version": "v3.2.0",
+            "version_normalized": "3.2.0.0"
+          },
+          {
+            "version": "v3.1.2",
+            "version_normalized": "3.1.2.0"
+          },
+          {
+            "version": "v3.1.1",
+            "version_normalized": "3.1.1.0"
+          },
+          {
+            "version": "v3.1.0",
+            "version_normalized": "3.1.0.0"
+          },
+          {
+            "version": "v3.0.7",
+            "version_normalized": "3.0.7.0"
+          },
+          {
+            "version": "v3.0.6",
+            "version_normalized": "3.0.6.0"
+          },
+          {
+            "version": "v3.0.5",
+            "version_normalized": "3.0.5.0"
+          },
+          {
+            "version": "v3.0.4",
+            "version_normalized": "3.0.4.0"
+          },
+          {
+            "version": "v3.0.3",
+            "version_normalized": "3.0.3.0"
+          },
+          {
+            "version": "v3.0.2",
+            "version_normalized": "3.0.2.0"
+          },
+          {
+            "version": "v3.0.1",
+            "version_normalized": "3.0.1.0"
+          },
+          {
+            "version": "v3.0.0",
+            "version_normalized": "3.0.0.0"
+          },
+          {
+            "version": "v2.8.8",
+            "version_normalized": "2.8.8.0"
+          },
+          {
+            "version": "v2.8.7",
+            "version_normalized": "2.8.7.0"
+          },
+          {
+            "version": "v2.8.6",
+            "version_normalized": "2.8.6.0"
+          },
+          {
+            "version": "v2.8.5",
+            "version_normalized": "2.8.5.0"
+          },
+          {
+            "version": "v2.8.4",
+            "version_normalized": "2.8.4.0"
+          },
+          {
+            "version": "v2.8.3",
+            "version_normalized": "2.8.3.0"
+          },
+          {
+            "version": "v2.8.2",
+            "version_normalized": "2.8.2.0"
+          },
+          {
+            "version": "v2.8.1",
+            "version_normalized": "2.8.1.0"
+          },
+          {
+            "version": "v2.8.0",
+            "version_normalized": "2.8.0.0"
+          },
+          {
+            "version": "v2.7.2",
+            "version_normalized": "2.7.2.0"
+          },
+          {
+            "version": "v2.7.1",
+            "version_normalized": "2.7.1.0"
+          },
+          {
+            "version": "v2.7.0",
+            "version_normalized": "2.7.0.0"
+          },
+          {
+            "version": "v2.6.6",
+            "version_normalized": "2.6.6.0"
+          },
+          {
+            "version": "v2.6.5",
+            "version_normalized": "2.6.5.0"
+          },
+          {
+            "version": "v2.6.4",
+            "version_normalized": "2.6.4.0"
+          },
+          {
+            "version": "v2.6.3",
+            "version_normalized": "2.6.3.0"
+          },
+          {
+            "version": "v2.6.2",
+            "version_normalized": "2.6.2.0"
+          },
+          {
+            "version": "v2.6.1",
+            "version_normalized": "2.6.1.0"
+          },
+          {
+            "version": "v2.6.0",
+            "version_normalized": "2.6.0.0"
+          },
+          {
+            "version": "v2.5.0",
+            "version_normalized": "2.5.0.0"
+          },
+          {
+            "version": "v2.4.1",
+            "version_normalized": "2.4.1.0"
+          },
+          {
+            "version": "v2.4.0",
+            "version_normalized": "2.4.0.0"
+          },
+          {
+            "version": "v2.3.2",
+            "version_normalized": "2.3.2.0"
+          },
+          {
+            "version": "v2.2.4",
+            "version_normalized": "2.2.4.0"
+          },
+          {
+            "version": "v2.2.3",
+            "version_normalized": "2.2.3.0"
+          },
+          {
+            "version": "v2.2.2",
+            "version_normalized": "2.2.2.0"
+          },
+          {
+            "version": "v2.2.1",
+            "version_normalized": "2.2.1.0"
+          },
+          {
+            "version": "v2.2.0",
+            "version_normalized": "2.2.0.0"
+          },
+          {
+            "version": "v2.1.4",
+            "version_normalized": "2.1.4.0"
+          },
+          {
+            "version": "v2.1.3",
+            "version_normalized": "2.1.3.0"
+          },
+          {
+            "version": "v2.1.2",
+            "version_normalized": "2.1.2.0"
+          },
+          {
+            "version": "v2.1.1",
+            "version_normalized": "2.1.1.0"
+          },
+          {
+            "version": "v2.1.0",
+            "version_normalized": "2.1.0.0"
+          },
+          {
+            "version": "v2.0.5",
+            "version_normalized": "2.0.5.0"
+          },
+          {
+            "version": "v2.0.4",
+            "version_normalized": "2.0.4.0"
+          },
+          {
+            "version": "v2.0.3",
+            "version_normalized": "2.0.3.0"
+          },
+          {
+            "version": "v2.0.2",
+            "version_normalized": "2.0.2.0"
+          },
+          {
+            "version": "v2.0.1",
+            "version_normalized": "2.0.1.0"
+          },
+          {
+            "version": "v2.0.0",
+            "version_normalized": "2.0.0.0"
+          },
+          {
+            "version": "v1.0.4",
+            "version_normalized": "1.0.4.0"
+          },
+          {
+            "version": "v1.0.3",
+            "version_normalized": "1.0.3.0"
+          }
+        ]
+      },
+      "security-advisories": [
+        {
+          "advisoryId": "PKSA-m2sm-vwsc-j9wy",
+          "affectedVersions": ">=7.0.0,<7.19.1|>=8.0.0,<8.8.1"
+        },
+        {
+          "advisoryId": "PKSA-w3q2-571g-f8mk",
+          "affectedVersions": "<7.16.3|>=8.0.0,<8.5.2"
+        },
+        {
+          "advisoryId": "PKSA-ts7w-qjfc-3p2g",
+          "affectedVersions": "<7.16.3"
+        },
+        {
+          "advisoryId": "PKSA-3rbx-zm6m-g9fw",
+          "affectedVersions": "<7.16.5|>=8.0.0,<8.5.4"
+        },
+        {
+          "advisoryId": "PKSA-kv5x-nfzp-zykx",
+          "affectedVersions": ">=8.0.0,<8.5.5"
+        },
+        {
+          "advisoryId": "PKSA-qbjw-g7cw-56zd",
+          "affectedVersions": ">=7.3.0,<7.17.1|>=8.0.0,<8.6.1"
+        },
+        {
+          "advisoryId": "PKSA-3vmw-783p-b41f",
+          "affectedVersions": "<7.17.4|>=8.0.0,<8.6.4"
+        },
+        {
+          "advisoryId": "PKSA-cnw1-2ytm-cgr8",
+          "affectedVersions": "<7.15.2|>=8.0.0,<8.0.1"
+        },
+        {
+          "advisoryId": "PKSA-gcrk-3vtt-1r14",
+          "affectedVersions": "<7.15.2|>=8.0.0,<8.0.1"
+        },
+        {
+          "advisoryId": "PKSA-bbs6-q5q9-f3t4",
+          "affectedVersions": "<7.15.1"
+        },
+        {
+          "advisoryId": "PKSA-qxvb-2bpp-dnk6",
+          "affectedVersions": "<7.15.1"
+        },
+        {
+          "advisoryId": "PKSA-fy2t-3c5f-827y",
+          "affectedVersions": "<7.15.1"
+        },
+        {
+          "advisoryId": "PKSA-bcdd-5xc7-gwfb",
+          "affectedVersions": "<7.12.3"
+        },
+        {
+          "advisoryId": "PKSA-pwsk-hy21-4gby",
+          "affectedVersions": "<7.14.2"
+        },
+        {
+          "advisoryId": "PKSA-93qv-9n9h-6k6p",
+          "affectedVersions": "<7.12.1"
+        },
+        {
+          "advisoryId": "PKSA-k22t-f949-t9g6",
+          "affectedVersions": "<7.12.1"
+        },
+        {
+          "advisoryId": "PKSA-yfw5-9gnj-n2c7",
+          "affectedVersions": ">=7,<7.4.5|>=4,<6.5.8"
+        },
+        {
+          "advisoryId": "PKSA-k1b4-kshy-xgbh",
+          "affectedVersions": ">=7,<7.4.5|>=4,<6.5.8"
+        },
+        {
+          "advisoryId": "PKSA-2z36-j4q9-rsfy",
+          "affectedVersions": ">=7,<7.4.4|>=4,<6.5.7"
+        },
+        {
+          "advisoryId": "PKSA-fvw5-9t6n-nwvr",
+          "affectedVersions": ">=7,<7.4.4|>=4,<6.5.7"
+        },
+        {
+          "advisoryId": "PKSA-6d8m-6kgw-18zr",
+          "affectedVersions": ">=7,<7.4.3|>=4,<6.5.6"
+        },
+        {
+          "advisoryId": "PKSA-stmn-hvzq-wph6",
+          "affectedVersions": ">=6,<6.2.1|>=4.0.0-rc2,<4.2.4|>=5,<5.3.1"
+        }
+      ]
+    }
+  }
+}

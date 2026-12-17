@@ -1667,7 +1667,8 @@ def surfaces(root):
     top, base = git_top(root), None
     if top:
         try:
-            base = os.path.relpath(os.getcwd(), top).replace("\\", "/")
+            # realpath on both: git prints the long form of a Windows 8.3 short name (RUNNER~1) the cwd may carry
+            base = os.path.relpath(os.path.realpath(os.getcwd()), os.path.realpath(top)).replace("\\", "/")
         except ValueError:  # another drive
             pass
     return {"root": root, "base": None if base is None or base.startswith("..") else base,

@@ -64,7 +64,7 @@ The skill runs **standalone**, or **integrated** with the mattpocock engineering
 | issue tracker | the operations in `docs/agents/issue-tracker.md`, labels from `docs/agents/triage-labels.md` | `gh` when `origin` is on GitHub and `gh auth status` passes; otherwise the local route, files in `.slop-audit/issues/` (PUBLISH.md, Local issues) |
 | vocabulary and decisions | `GLOSSARY.md` and `docs/adr/` when present | the same files when present |
 | several batches at once | the `orchestrate` skill, as a graph job (FIX.md, Several batches) | the same; without orchestrate, one batch after another on the integration branch |
-| a fix that needs a new interface instead of a deletion | `handoff:improve-codebase-architecture` | `handoff:design`, listed for the human |
+| a fix that needs a new interface instead of a deletion (every `shallow-module` finding) | `handoff:codebase-design` when the `codebase-design` skill is installed, otherwise `handoff:design`, listed for the human | the same |
 | a published batch already closed by `/implement` | synced to `fixed`, never rebuilt | the same |
 | review in `verify` | the `code-review` skill (`mattpocock-skills:code-review` as a plugin) | `verify`'s own checks |
 

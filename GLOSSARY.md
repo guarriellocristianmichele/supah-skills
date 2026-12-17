@@ -48,7 +48,7 @@ _Avoid_: edge, input layer
 
 **Handoff**:
 Work passed to whoever owns its cure instead of being patched where it was found. Three senses, told apart by where the word sits:
-- _Status_ (`handoff:<skill>` on a code audit finding): the cure is a new interface rather than a removal, so the finding goes to design work (`handoff:improve-codebase-architecture`, `handoff:design`); or another skill owns it, as frontend duplication is marked `handoff:ai-slop-design` once the design audit's ledger exists and its inventory holds every file of the group.
+- _Status_ (`handoff:<skill>` on a code audit finding): the cure is a new interface rather than a removal, so the finding goes to design work (`handoff:codebase-design` when that skill is installed, `handoff:design` otherwise; every `shallow-module` finding starts there); or another skill owns it, as frontend duplication is marked `handoff:ai-slop-design` once the design audit's ledger exists and its inventory holds every file of the group.
 - _Keep reason_ (`handoff` after a `chosen` verdict in a design keep file): the whole page sits in a lane and needs a new direction from `craft <surface>`, not a patch.
 - _Batch kind_ (`handoff` in a design plan's batch heading): one lane and every surface in it, worked by a restyle; see **Handoff batch**.
 _Avoid_: rejection, deferral

@@ -64,7 +64,7 @@ A synthetic panel is a hypothesis generator. It can tell you which objection to 
 
 Il modo più diffuso per provare un'idea è chiedere a un modello di inventare 100 acquirenti, presentargliela e contare chi compra. Le risposte tornano gentili, tutte simili e con prezzi troppo alti: un modello che sa che l'idea è tua diventa accomodante, gli acquirenti sintetici variano la metà delle persone vere, non se ne vanno mai se nessuno glielo permette, scelgono la prima opzione e dichiarano prezzi due o tre volte più alti. Questa skill costruisce lo stesso tipo di panel contro ognuno di questi difetti, dice nella prima riga che è simulato e chiude con il primo test reale da fare.
 
-Installazione: `npx skills@latest add guarriellocristianmichele/supah-skills -s buyer-panel`, oppure come plugin di Claude Code con `claude plugin install buyer-panel --marketplace guarriellocristianmichele/supah-skills --scope user`. Si avvia a mano, quindi non occupa contesto nelle altre sessioni.
+Installazione: `npx skills@latest add guarriellocristianmichele/supah-skills -s buyer-panel`, oppure come plugin di Claude Code con `claude plugin install buyer-panel --marketplace guarriellocristianmichele/supah-skills --scope user`. Richiede Python 3.10 o superiore nel `PATH`, solo libreria standard. Si avvia a mano, quindi non occupa contesto nelle altre sessioni.
 
 - `/buyer-panel <idea>` parte dall'idea; senza argomenti scrive il brief dal progetto in cui lavori e te lo fa confermare con risposte pronte.
 - Prima di inventare acquirenti cerca i concorrenti, i loro prezzi e quanto spende il pubblico nella categoria, con le fonti in `research.md`. Apre un browser solo dopo il tuo permesso a schermo.

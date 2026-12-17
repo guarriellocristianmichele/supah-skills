@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
 """Calibrate the code scanner (skills/ai-slop-audit/scripts/codescan.py) on human and AI code. Stdlib only.
 
-  python scripts/calibrate_code.py fetch                  CodeMirage human and 2025-model files into .calibration/code/
+  python scripts/calibrate_code.py fetch [--ai-per-model N] [--langs py,js,php]
+                                                          CodeMirage human and 2025-model files into .calibration/code/;
+                                                          --langs fetches only those languages again
   python scripts/calibrate_code.py frontier [--per-lang N] [--models opus,sonnet,haiku] [--jobs J]
                                                           regenerate human seed files with today's Claude models
   python scripts/calibrate_code.py run                    scan every document
+  python scripts/calibrate_code.py sample RULE --lang L [--n 8] [--seed 0] [--context 4]
+                                                          hits of one rule with the code around them, to judge
   python scripts/calibrate_code.py report                 tiers -> codescan-calibration.json + results note
 
 Method: the prose calibration's (ADR 0007, docs/research/2026-11-false-positive-control.md), with a file as
@@ -257,8 +261,9 @@ def cmd_sample(args):
             picked.append((doc, line))
     picked = (picked + [p for p in pool if p not in picked])[:args.n]
     code = {d["id"]: d["code"] for d in all_docs() if d["id"] in {doc for doc, _ in picked}}
+    import codescan
     for doc, line in picked:
-        lines = code[doc].splitlines()
+        lines = codescan.normalize(code[doc]).split("\n")  # the lines the scanner counted
         print("== %s:%d" % (doc, line))
         for n in range(max(1, line - args.context), min(len(lines), line + args.context) + 1):
             print("%s%4d  %s" % (">" if n == line else " ", n, lines[n - 1][:160]))
@@ -310,6 +315,18 @@ def cmd_sample(args):
 # and php do; its corpus hits fell from 261 to 171. Not re-judged: a fresh --n 12 sample (seed 0) is still
 # mostly callbacks a caller fixes (GTK and Bokeh handlers, unittest's load_tests) and dummy bodies, so it
 # stays far under M. docblock-type-echo/php gains 6 hits on methods named by a keyword (match, new), all real.
+#
+# 2026-12-17, round 2 of #63 (scanner edge cases), same judge, every corpus hit of the pairs never judged:
+# - swallowed-exception/php, all 4: two real (a repository add and a SOAP call whose errors vanish); the fps
+#   are a PHPUnit test that catches to assert on $e afterwards and a CakePHP dispatcher whose comment above
+#   the try says why startup errors are ignored.
+# - annotated-type-check/php, the 1 hit: real, is_string() on a parameter declared string.
+# - bool-return/js, the 1 hit, and bool-return/php, all 5: real, `if (c) return true; else return false;`.
+# Every pair below 8 judged hits now has all its corpus hits judged (placeholder/js, step-comment/js,
+# catch-rethrow/js, swallowed-exception/js, annotated-isinstance/py and bool-return/py were already complete;
+# changelog-comment and emoji-output have none): they stay W until users' verdicts (ADR 0018) add more.
+# The edge-case fixes (a lexer for JavaScript and PHP line patterns, \n-only lines, no BOM) moved one corpus
+# hit: a Python file with a byte order mark now parses, adding one restating-comment/py hit.
 PRECISION = {
     "placeholder/py": (6, 8), "step-comment/py": (4, 8), "restating-comment/py": (8, 8),
     "restating-docstring/py": (5, 8), "catch-rethrow/py": (7, 8), "swallowed-exception/py": (9, 15),
@@ -320,6 +337,8 @@ PRECISION = {
     "async-without-await/py": (2, 10), "async-without-await/js": (6, 10),
     "unused-parameter/py": (1, 12), "unused-parameter/js": (6, 12), "unused-parameter/php": (3, 12),
     "docblock-type-echo/php": (15, 16), "restating-docblock/php": (14, 16), "forwarding-wrapper/php": (30, 39),
+    "swallowed-exception/php": (2, 4), "annotated-type-check/php": (1, 1), "bool-return/js": (1, 1),
+    "bool-return/php": (5, 5),
 }
 # Ships at W whatever its precision, with the reason: the judged hits that back a higher tier do not come from
 # the code users scan (ADR 0022).

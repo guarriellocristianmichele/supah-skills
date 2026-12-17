@@ -2,11 +2,11 @@
  "method": "ADR 0010: tier from judged precision; rates and likelihood ratios are context",
  "sizes": {
   "py": {
-   "human": 874,
+   "human": 875,
    "frontier": 93,
    "codemirage_ai": 1115,
    "readers": {
-    "ast": 2082
+    "ast": 2083
    },
    "by_source": {
     "codemirage-claude-3.5-haiku": 119,
@@ -87,7 +87,7 @@
    "human_upper": 0.0044,
    "frontier_rate": 0.0,
    "codemirage_rate": 0.0,
-   "lr": 9.4
+   "lr": 9.41
   },
   "step-comment/py": {
    "tier": "W",
@@ -95,8 +95,8 @@
     4,
     8
    ],
-   "human_rate": 0.0092,
-   "human_upper": 0.018,
+   "human_rate": 0.0091,
+   "human_upper": 0.0179,
    "frontier_rate": 0.0108,
    "codemirage_rate": 0.0045,
    "lr": 1.66
@@ -107,11 +107,11 @@
     8,
     8
    ],
-   "human_rate": 0.0389,
-   "human_upper": 0.0539,
+   "human_rate": 0.04,
+   "human_upper": 0.0551,
    "frontier_rate": 0.0,
    "codemirage_rate": 0.0852,
-   "lr": 0.14
+   "lr": 0.13
   },
   "restating-docstring/py": {
    "tier": "W",
@@ -135,7 +135,7 @@
    "human_upper": 0.0044,
    "frontier_rate": 0.0,
    "codemirage_rate": 0.0,
-   "lr": 9.4
+   "lr": 9.41
   },
   "catch-rethrow/py": {
    "tier": "M",
@@ -159,7 +159,7 @@
    "human_upper": 0.0253,
    "frontier_rate": 0.0108,
    "codemirage_rate": 0.0126,
-   "lr": 1.04
+   "lr": 1.05
   },
   "annotated-isinstance/py": {
    "tier": "W",
@@ -171,7 +171,7 @@
    "human_upper": 0.0044,
    "frontier_rate": 0.0,
    "codemirage_rate": 0.0018,
-   "lr": 9.4
+   "lr": 9.41
   },
   "forwarding-wrapper/py": {
    "tier": "W",
@@ -215,8 +215,8 @@
     1,
     12
    ],
-   "human_rate": 0.0412,
-   "human_upper": 0.0565,
+   "human_rate": 0.0411,
+   "human_upper": 0.0564,
    "frontier_rate": 0.0323,
    "codemirage_rate": 0.0628,
    "lr": 0.9
@@ -320,8 +320,8 @@
   "bool-return/js": {
    "tier": "W",
    "precision": [
-    0,
-    0
+    1,
+    1
    ],
    "human_rate": 0.001,
    "human_upper": 0.0056,
@@ -452,8 +452,8 @@
   "swallowed-exception/php": {
    "tier": "W",
    "precision": [
-    0,
-    0
+    2,
+    4
    ],
    "human_rate": 0.004,
    "human_upper": 0.0102,
@@ -464,8 +464,8 @@
   "annotated-type-check/php": {
    "tier": "W",
    "precision": [
-    0,
-    0
+    1,
+    1
    ],
    "human_rate": 0.0,
    "human_upper": 0.0038,
@@ -489,8 +489,8 @@
   "bool-return/php": {
    "tier": "W",
    "precision": [
-    0,
-    0
+    5,
+    5
    ],
    "human_rate": 0.001,
    "human_upper": 0.0056,

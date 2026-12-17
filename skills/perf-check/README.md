@@ -60,6 +60,10 @@ With no profiler for the language, the run still completes: the script times one
 
 Whole commands are timed by [`hyperfine`](https://github.com/sharkdp/hyperfine) when it is installed, which subtracts the shell's start-up time; otherwise by the script's own clock. The report and the saved runs name the timer, and `compare` refuses two runs timed differently. A change is always judged by the script's clock, because hyperfine times all the runs of one command before the next and cannot take turns in pairs.
 
+## What it leaves
+
+Each slow path gets a folder `.perf-check/<name>/` at the repository root, kept out of git through `.git/info/exclude`: the benchmark, the baseline runs (`base.json`), the profile, one saved run per change tried, and `log.md` with every verdict. Two git worktrees sit there while it works (`start`, the code as it was, and `before`, the last kept state); the run removes them at the end. The kept changes are commits on the branch `perf/<name>`, each with its numbers in the message; merging it is your call. Run the same command again after an interruption and it reads `log.md` and goes on with the changes not yet tried.
+
 ## Limits
 
 - Profiling covers Python, JavaScript on Node and PHP. Other languages are timed as whole commands, and the report says that no profiler was used.
@@ -72,9 +76,34 @@ Whole commands are timed by [`hyperfine`](https://github.com/sharkdp/hyperfine) 
 
 Rende più veloce il codice lento e lo dimostra. Indichi il percorso lento; la skill scrive un benchmark ripetibile, misura la base su più esecuzioni con la loro dispersione, profila il percorso e prova una modifica alla volta sui punti caldi che il profilo mostra. Una modifica resta solo se il benchmark migliora oltre il rumore e i tuoi test restano verdi; le altre vengono annullate ed elencate.
 
-Installazione: `npx skills@latest add guarriellocristianmichele/supah-skills -s perf-check`, oppure come plugin di Claude Code con `claude plugin install perf-check --marketplace guarriellocristianmichele/supah-skills --scope user`. Richiede Python 3.10 o superiore e git.
+### Installazione
 
-- Lo script `scripts/bench.py` esegue il benchmark più volte e riporta la mediana e la dispersione, cioè l'intervallo che contiene la metà centrale delle esecuzioni. Per giudicare una modifica la skill tiene il codice di prima in un worktree git e cronometra le due versioni in 20 coppie, alternando chi parte per prima, così entrambe vedono lo stesso carico della macchina. La modifica è più veloce quando vince così tante coppie che una modifica inutile ci riuscirebbe al massimo una volta su cento, e la coppia mediana migliora almeno del 5%.
-- Il profilo decide cosa cambiare: ogni modifica nomina la funzione del profilo a cui mira, e il codice che il profilo non indica resta com'è.
-- Una modifica che rompe i test non viene misurata. Il report mostra i numeri prima e dopo di ogni modifica tenuta ed elenca quelle annullate, con il motivo.
-- Il profilo usa gli strumenti installati e il report dice quale: `cProfile` per Python, `node --cpu-prof` per JavaScript, Xdebug o Blackfire per PHP. Senza un profiler per il linguaggio l'esecuzione si completa lo stesso, con il tempo misurato dallo script, e il report scrive `profiler none`. I comandi interi li cronometra `hyperfine` se è installato, altrimenti lo script. Con una dispersione sopra il 10% della mediana lo script lo segnala: chiudi build e browser o aumenta le coppie.
+`npx skills@latest add guarriellocristianmichele/supah-skills -s perf-check`, oppure come plugin di Claude Code con `claude plugin install perf-check --marketplace guarriellocristianmichele/supah-skills --scope user`. Richiede Python 3.10 o superiore su `PATH` (solo libreria standard) e git.
+
+### Uso
+
+`/perf-check l'export del report in src/report.py pytest tests/test_report.py`, oppure a parole: "l'import ci mette un minuto, puoi renderlo più veloce?". L'agente la usa anche quando chiedi se una modifica ha reso qualcosa più veloce.
+
+### Come giudica una modifica
+
+Lo script `scripts/bench.py` esegue il benchmark più volte e riporta la mediana e la dispersione, cioè l'intervallo che contiene la metà centrale delle esecuzioni. Per giudicare una modifica la skill tiene il codice di prima in un worktree git e cronometra le due versioni in 20 coppie, alternando chi parte per prima, così entrambe vedono lo stesso carico della macchina. La modifica è più veloce quando vince così tante coppie che una modifica inutile ci riuscirebbe al massimo una volta su cento, e la coppia mediana migliora almeno del 5%. Tutto il resto è rumore o un peggioramento, e la modifica viene annullata. Una modifica che rompe i test non viene misurata. Si possono confrontare anche due misure salvate in momenti diversi (`bench.py compare`): lì il guadagno deve superare anche entrambe le dispersioni, perché il carico della macchina cambia tra l'una e l'altra.
+
+Il profilo decide cosa cambiare: ogni modifica nomina la funzione del profilo a cui mira, e il codice che il profilo non indica resta com'è, anche se sembra lento.
+
+### Profiler e cronometri
+
+La skill usa gli strumenti che la macchina ha, e il report dice quale ha usato; `bench.py tools` li elenca. Python: `cProfile`, sempre, perché è incluso in Python. JavaScript (`.js`, `.mjs`, `.cjs`): `node --cpu-prof` con Node su `PATH`; campiona, quindi il report non ha il numero di chiamate. PHP: Xdebug con `php` su `PATH` e l'estensione caricata, altrimenti Blackfire se `blackfire` è su `PATH`, con i totali e il link alla pagina del profilo nel tuo account Blackfire. Senza un profiler per il linguaggio l'esecuzione si completa lo stesso: lo script cronometra un'esecuzione e il report scrive `profiler none` e cosa ha cercato.
+
+I comandi interi li cronometra [`hyperfine`](https://github.com/sharkdp/hyperfine) se è installato, che toglie il tempo di avvio della shell, altrimenti l'orologio dello script. Il report e le misure salvate dicono quale, e `compare` rifiuta due misure cronometrate in modo diverso. Una modifica è sempre giudicata con l'orologio dello script, perché hyperfine cronometra tutte le esecuzioni di un comando prima del successivo e non può alternarle a coppie.
+
+### Cosa lascia
+
+Ogni percorso lento ha una cartella `.perf-check/<name>/` nella radice del repository, esclusa da git con `.git/info/exclude`: il benchmark, le misure di base (`base.json`), il profilo, una misura salvata per ogni modifica provata e `log.md` con ogni verdetto. Mentre lavora ci tiene due worktree git (`start`, il codice com'era, e `before`, l'ultimo stato tenuto), che rimuove alla fine. Le modifiche tenute sono commit sul branch `perf/<name>`, ognuno con i suoi numeri nel messaggio; fare il merge spetta a te. Dopo un'interruzione rilancia lo stesso comando: legge `log.md` e prosegue con le modifiche non ancora provate.
+
+### Limiti
+
+- Il profilo copre Python, JavaScript su Node e PHP. Gli altri linguaggi sono cronometrati come comandi interi, e il report dice che non è stato usato un profiler.
+- La misura è stabile quanto la macchina: con una dispersione sopra il 10% della mediana lo script lo segnala. Su una macchina carica un guadagno piccolo non vince abbastanza coppie; chiudi build e browser, o aumenta le coppie.
+- Un worktree contiene solo i file che git traccia: quello che serve al benchmark e che git ignora (`node_modules`, `vendor`, l'output della build) viene collegato o costruito lì prima.
+- I comandi del benchmark e dei test passano dalla shell così come sono scritti, quindi la skill non li approva in anticipo: Claude Code ti chiede di confermare ognuno.
+- Le pagine nel browser non sono ancora misurate; la skill lavora su codice e comandi.

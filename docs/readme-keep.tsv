@@ -2,3 +2,10 @@
 # rule	matched text	reason
 metric	triads_per_1k	term
 marked-word	Delving	quote
+# the Italian part of the ai-slop-prose README shows the accent errors its fix mode corrects
+accent-error	perchè	literal
+accent-error	qual'è	literal
+accent-error	pò	literal
+accent-error	poichè	literal
+accent-error	nè	literal
+accent-error	sè	literal

@@ -159,6 +159,10 @@ _Avoid_: rating, score label, Likert point
 Comparing what real people did (interviews, a smoke test, pre-sales) with what the panel predicted for the same offer, and storing the ratio in the project's `.buyer-panel/grounding.jsonl` so later rounds of every panel show a corrected figure.
 _Avoid_: validation, calibration (calibration means the scanners' corpora here)
 
+**Reason-giver**:
+A buyer whose base answer was PASS for the reason a `fix` round targets; only they see the changed offer in its screening rounds.
+_Avoid_: objector, detractor
+
 ### Dependencies
 
 **Network choice**:
@@ -180,6 +184,32 @@ _Avoid_: changelog summary, risk score
 **Pull request verdict**:
 deps-review's judgement on one open Dependabot or Renovate pull request, from the upgrade impact at the pull request's version: `merge`, `update-code`, `check` or `wait`, with its reasons. A verdict advises; the developer merges.
 _Avoid_: approval, auto-merge
+
+**Advisory**:
+A published vulnerability record for a package version (from the package manager's audit or OSV), with its id, severity, link and first fixed version; deps-review reports each one it finds in an installed version.
+_Avoid_: CVE (one kind of id), vulnerability alert, warning
+
+**Test baseline**:
+The project's test results recorded before the first change (`checks.json` in `.deps-review/`, `checks.md` in `.slop-audit/`, `base.json` for perf-check's timings): the commit, the commands and every failing test by name, so a change is judged against what already failed.
+_Avoid_: snapshot, golden run
+
+**Scheduled run**:
+A run started by a timer instead of a person (a cloud scheduled task, cron or Task Scheduler), from a fresh clone; it asks nobody, writes only its ledger and one report issue, and changes no code.
+_Avoid_: cron job (one way to start it), background run
+
+### Docs and tests
+
+**Claim**:
+Anything a doc says the repository has (a linked file, a heading, a script, a flag, an npm script, a make target, an environment variable the code reads), which doc-truth checks against the repository.
+_Avoid_: statement, assertion (a test's word)
+
+**Mutant**:
+The code with one small change (`<` to `<=`, a return value dropped, a call removed), run against the project's tests by mutation-check.
+_Avoid_: variant, fault
+
+**Survivor**:
+A mutant every test still passes on: either equivalent (no input tells it from the code) or a gap, a behaviour no test checks.
+_Avoid_: escaped bug, miss
 
 ### Orchestration
 

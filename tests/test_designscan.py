@@ -292,6 +292,10 @@ class Regressions(unittest.TestCase):
             return [m for r, m in self.hits("a.css", text) if r == "untokened-colour"]
         self.assertEqual(colour(six), colour(five))
 
+    def test_issue_references_in_comments_and_text_are_not_colours(self):
+        r, _ = scan(os.path.join(FIX, "issue-refs.tsx"))
+        self.assertEqual([h["match"] for h in r["hits"] if h["rule"] == "untokened-colour"], ["#2f6b4f"])
+
     def test_a_snapshot_named_stem_orig_ext_is_read_as_its_language(self):
         with tempfile.TemporaryDirectory() as d:
             r, _ = scan(write(d, "Hero.orig.tsx", '<button className="transition-all">Go</button>\n'))
@@ -485,6 +489,33 @@ class HitsFile(unittest.TestCase):
         self.assertEqual(files, {"a": [], "b": ["b"]})
         self.assertIn("gradient-text", {h["rule"] for u in grouped["units"] for r in u["files"] for h in r["hits"]})
 
+    def test_a_scan_from_another_folder_of_the_work_tree_reads_the_files_surfaces_listed(self):
+        with tempfile.TemporaryDirectory() as d:
+            web = os.path.join(d, "web")
+            os.makedirs(os.path.join(web, "pages"))
+            write(os.path.join(web, "pages"), "Home.tsx", '<h1 class="bg-clip-text text-transparent">Hi</h1>\n')
+            subprocess.run(["git", "init", "-q"], cwd=d, check=True, capture_output=True)
+            run("surfaces", ".", "--out", "../surfaces.json", cwd=web)
+            out = run("--surfaces", "surfaces.json", "--out", "hits.json", cwd=d)
+            grouped = json.loads(doc(d, "hits.json"))
+        self.assertEqual((out.returncode, out.stderr), (0, ""))
+        self.assertEqual([(u["unit"], [r["file"] for r in u["files"]]) for u in grouped["units"]],
+                         [("pages", ["pages/Home.tsx"])])
+        self.assertIn("gradient-text", {h["rule"] for u in grouped["units"] for r in u["files"] for h in r["hits"]})
+
+    def test_a_scan_that_finds_most_files_missing_writes_no_hits(self):
+        with tempfile.TemporaryDirectory() as d:
+            web = os.path.join(d, "web")
+            for sub in ("a", "b", "c"):
+                os.makedirs(os.path.join(web, sub))
+                write(os.path.join(web, sub), "index.html", "<p>Hi</p>\n")
+            run("surfaces", ".", "--out", "../surfaces.json", cwd=web)
+            out = run("--surfaces", "surfaces.json", "--out", "hits.json", cwd=d)
+            written = os.path.exists(os.path.join(d, "hits.json"))
+        self.assertEqual((out.returncode, written), (2, False))
+        self.assertEqual(len(out.stderr.strip().splitlines()), 1, out.stderr)
+        self.assertIn("3 of 3 files", out.stderr)
+
     def test_a_worker_reads_its_unit_without_the_duplication_hits(self):
         with tempfile.TemporaryDirectory() as d:
             for sub, name in (("checkout", "dup-a.tsx"), ("account", "dup-b.tsx"), ("styles", "dup.css")):
@@ -621,6 +652,27 @@ class Reconcile(unittest.TestCase):
         data, _ = self.reconcile(now, self.ledger, "", "--write", commit=True)
         self.assertEqual(data["findings"][0]["dirty_files"], [])
         self.assertIn("Scanned: %s\nFix:" % self.sha, self.ledger)
+
+    def test_a_hits_file_that_read_no_file_reconciles_nothing(self):
+        with tempfile.TemporaryDirectory() as d:
+            write(d, "findings.md", LEDGER)
+            write(d, "hits.json", json.dumps({"commit": None, "units": [{"unit": "pages", "kind": "directory",
+                                                                          "files": []}]}))
+            out = run("reconcile", "findings.md", "hits.json", "--write", cwd=d)
+            ledger = doc(d, "findings.md")
+        self.assertEqual((out.returncode, ledger), (2, LEDGER))
+        self.assertIn("read no file", out.stderr)
+
+    def test_the_summary_counts_the_files_read(self):
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "pages"))
+            write(d, "pages/Home.tsx", HOME_PAGE)
+            write(d, "pages/About.tsx", "<p>About</p>\n")
+            write(d, "findings.md", LEDGER)
+            run("surfaces", "--out", "surfaces.json", cwd=d)
+            run("--surfaces", "surfaces.json", "--out", "hits.json", cwd=d)
+            out = run("reconcile", "findings.md", "hits.json", cwd=d)
+        self.assertIn(", 2 files read,", out.stdout)
 
     def states(self, data):
         return {f["id"]: (f["state"], f["status"]) for f in data["findings"]}

@@ -54,5 +54,5 @@ The shipped tier comes from judged precision (ADR 0011): S needs 90% of at least
 | role-drift | system | M | 0/136 (0.0%) | 0/59 (0.0%) | no label | none judged | M |
 | repeated-class-string | duplication | W | 18/136 (13.2%) | 20/59 (33.9%) | no label | none judged | W |
 | duplicate-css-block | duplication | W | 74/136 (54.4%) | 33/59 (55.9%) | no label | none judged | W |
-| untokened-colour | duplication | W | 79/136 (58.1%) | 21/59 (35.6%) | no label | none judged | W |
+| untokened-colour | duplication | W | 77/136 (56.6%) | 21/59 (35.6%) | no label | none judged | W |
 | role-split | duplication | W | 0/136 (0.0%) | 0/59 (0.0%) | no label | none judged | W |

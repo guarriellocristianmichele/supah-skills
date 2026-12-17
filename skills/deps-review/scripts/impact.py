@@ -427,64 +427,69 @@ def support(report, module, manifest, transport, cache):
 
 # -- the whole manifest ----------------------------------------------------------------------------------
 
+def upgrade(item, target, report, module, manifest, transport, cache):
+    """The impact of moving item (an outdated entry or a dependency with its repository) from its installed
+    version to target: benefits, announced breaking changes, the evidence of those in the manifest's code."""
+    impact = {"target": target, "benefits": [], "breaking": [], "evidence": [], "changelog": None, "notes": []}
+    for adv in report["advisories"]:
+        link = safe_link(adv["url"])
+        if adv["package"] == item["name"] and adv["first_fixed"] and link \
+                and not versions.older(target, adv["first_fixed"]):
+            impact["benefits"].append({"kind": "security", "version": adv["first_fixed"],
+                                       "quote": plain(adv["title"] or adv["advisory"]), "link": link,
+                                       "source": ", ".join(adv["sources"])})
+    if not transport.http_allowed or transport.is_private(item["name"]):
+        return impact
+    repo = github(item.get("repository"))
+    if not repo:
+        impact["notes"].append("changelog not read: %s" % ("%s is not on GitHub, read its changelog there" % item["repository"]
+                                                           if item.get("repository") else "the registry gives no repository link"))
+        return impact
+    base = "https://github.com/%s/%s" % repo
+    if transport.carried_private("https://api.github.com/repos/%s/%s/releases" % repo):
+        impact["notes"].append("changelog not read: the repository path carries a private name")
+        return impact
+    found, problem, complete = releases(transport, repo[0], repo[1], item["name"], item["installed"], cache)
+    if problem:
+        impact["notes"].append("changelog not read: %s; the releases are at %s/releases" % (problem, base))
+        return impact
+    target_pre = prerelease(target)
+    chosen = []
+    for release in found:
+        version = tag_version(release.get("tag_name"), item["name"])
+        if not version or release.get("draft") or ((release.get("prerelease") or prerelease(version)) and not target_pre):
+            continue
+        if versions.older(item["installed"], version) and not versions.older(target, version):
+            chosen.append((versions.key(version), version, release))
+    chosen.sort(key=lambda c: c[0])
+    impact["changelog"] = {"source": "GitHub releases (gh api)", "link": base + "/releases",
+                           "read": [version for _, version, _ in chosen], "complete": bool(chosen) and complete}
+    if not chosen:
+        impact["notes"].append("no GitHub release between %s and %s: read the changelog in %s"
+                               % (item["installed"], target, base))
+    elif not complete:
+        impact["notes"].append("changelog read back to %s only (%d pages of releases); the rest is at %s/releases"
+                               % (chosen[0][1], PAGES, base))
+    for _, version, release in chosen:
+        benefits, costs = read_release(release, version, base)
+        impact["benefits"] += benefits
+        for cost in costs:
+            cost["apis"] = [a for a in cost["apis"] if a.lower() not in (item["name"].lower(), item["name"].lower().split("/")[-1])]
+        impact["breaking"] += costs
+    if any(c["apis"] for c in impact["breaking"]):
+        if ("files", manifest) not in cache:  # read once per manifest and run
+            cache["files", manifest] = list(code_files(os.path.dirname(manifest), module, transport.root))
+        evidence = search(impact["breaking"], cache["files", manifest])
+        if len(evidence) > MAX_EVIDENCE:
+            impact["notes"].append("%d uses of changed APIs found; the first %d are listed" % (len(evidence), MAX_EVIDENCE))
+        impact["evidence"] = evidence[:MAX_EVIDENCE]
+    return impact
+
+
 def annotate(report, module, manifest, transport, cache):
     """Add impact to every outdated entry of report and support to report. cache lives for one run."""
-    files = None
     for item in report["outdated"]:
-        impact = item["impact"] = {"target": item["latest"], "benefits": [], "breaking": [], "evidence": [],
-                                   "changelog": None, "notes": []}
-        for adv in report["advisories"]:
-            link = safe_link(adv["url"])
-            if adv["package"] == item["name"] and adv["first_fixed"] and link \
-                    and not versions.older(item["latest"], adv["first_fixed"]):
-                impact["benefits"].append({"kind": "security", "version": adv["first_fixed"],
-                                           "quote": plain(adv["title"] or adv["advisory"]), "link": link,
-                                           "source": ", ".join(adv["sources"])})
-        if not transport.http_allowed or transport.is_private(item["name"]):
-            continue
-        repo = github(item.get("repository"))
-        if not repo:
-            impact["notes"].append("changelog not read: %s" % ("%s is not on GitHub, read its changelog there" % item["repository"]
-                                                               if item.get("repository") else "the registry gives no repository link"))
-            continue
-        base = "https://github.com/%s/%s" % repo
-        if transport.carried_private("https://api.github.com/repos/%s/%s/releases" % repo):
-            impact["notes"].append("changelog not read: the repository path carries a private name")
-            continue
-        found, problem, complete = releases(transport, repo[0], repo[1], item["name"], item["installed"], cache)
-        if problem:
-            impact["notes"].append("changelog not read: %s; the releases are at %s/releases" % (problem, base))
-            continue
-        target_pre = prerelease(item["latest"])
-        chosen = []
-        for release in found:
-            version = tag_version(release.get("tag_name"), item["name"])
-            if not version or release.get("draft") or ((release.get("prerelease") or prerelease(version)) and not target_pre):
-                continue
-            if versions.older(item["installed"], version) and not versions.older(item["latest"], version):
-                chosen.append((versions.key(version), version, release))
-        chosen.sort(key=lambda c: c[0])
-        impact["changelog"] = {"source": "GitHub releases (gh api)", "link": base + "/releases",
-                               "read": [version for _, version, _ in chosen]}
-        if not chosen:
-            impact["notes"].append("no GitHub release between %s and %s: read the changelog in %s"
-                                   % (item["installed"], item["latest"], base))
-        elif not complete:
-            impact["notes"].append("changelog read back to %s only (%d pages of releases); the rest is at %s/releases"
-                                   % (chosen[0][1], PAGES, base))
-        for _, version, release in chosen:
-            benefits, costs = read_release(release, version, base)
-            impact["benefits"] += benefits
-            for cost in costs:
-                cost["apis"] = [a for a in cost["apis"] if a.lower() not in (item["name"].lower(), item["name"].lower().split("/")[-1])]
-            impact["breaking"] += costs
-        if any(c["apis"] for c in impact["breaking"]):
-            if files is None:
-                files = list(code_files(os.path.dirname(manifest), module, transport.root))
-            evidence = search(impact["breaking"], files)
-            if len(evidence) > MAX_EVIDENCE:
-                impact["notes"].append("%d uses of changed APIs found; the first %d are listed" % (len(evidence), MAX_EVIDENCE))
-            impact["evidence"] = evidence[:MAX_EVIDENCE]
+        item["impact"] = upgrade(item, item["latest"], report, module, manifest, transport, cache)
     report["support"] = []
     if not report["dependencies"]:
         return

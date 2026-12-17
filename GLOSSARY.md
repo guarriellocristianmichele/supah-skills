@@ -27,7 +27,7 @@ An inventory row of the code audit for one kind of infrastructure file (`infra:c
 _Avoid_: config module, ops module
 
 **Batch**:
-A small group of findings fixed and reverted together, and published as one issue: in a code plan, one category in one area; in a design plan, a token/component, surface or handoff batch, worked by `sweep B<n>` (a handoff batch by `craft <surface>`).
+A small group of findings fixed and reverted together, and published as one issue: in a code plan, one category in one area; in a design plan, a token/component, surface or handoff batch, worked by `sweep B<n>` (a handoff batch by `craft <surface>`); in a dependency plan, upgrades applied and tested together: a manifest's security fixes, its patch and minor upgrades, or one major upgrade (with the packages released alongside it).
 _Avoid_: ticket (the tracker's word), PR, chunk
 
 **Report-only**:
@@ -176,6 +176,10 @@ _Avoid_: mock, stub, cassette
 **Upgrade impact**:
 What one upgrade brings and costs, attached to its outdated finding: benefits quoted from the release notes or advisories with their link, the breaking changes the releases announce, and the evidence, each changed API found in the code with file and line.
 _Avoid_: changelog summary, risk score
+
+**Pull request verdict**:
+deps-review's judgement on one open Dependabot or Renovate pull request, from the upgrade impact at the pull request's version: `merge`, `update-code`, `check` or `wait`, with its reasons. A verdict advises; the developer merges.
+_Avoid_: approval, auto-merge
 
 ### Orchestration
 

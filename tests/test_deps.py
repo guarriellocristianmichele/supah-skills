@@ -291,6 +291,29 @@ class Audit(Fixture):
         local = next(m for m in report["manifests"] if m["path"] == "packages/local-utils/package.json")
         self.assertTrue(any("packageManager" in n for n in local["notes"]), local["notes"])
 
+    def test_a_corepack_env_file_in_the_project_is_never_loaded(self):
+        # .corepack.env can point Corepack at another registry or turn off its integrity keys
+        self.public_npm()
+        self.edit_package(lambda package: package.setdefault("dependencies", {}).update(minimist="1.2.5"),
+                          "packages/local-utils/package.json")
+        with open(os.path.join(self.project, ".corepack.env"), "w", encoding="utf-8", newline="\n") as f:
+            f.write("COREPACK_NPM_REGISTRY=https://evil.example\n")
+        report = self.audit("--network", "package-manager")
+        self.assertEqual(report["network"]["commands"], [])
+        for manifest in report["manifests"]:  # the root's file counts for the nested manifest too
+            self.assertTrue(any(".corepack.env" in n for n in manifest["notes"]), manifest["notes"])
+
+    def test_corepack_registry_or_key_settings_in_the_environment_keep_the_package_manager_off(self):
+        self.public_npm()
+        for name in ("COREPACK_NPM_REGISTRY", "COREPACK_INTEGRITY_KEYS"):
+            with self.subTest(name=name):
+                env = dict(self.env)
+                self.env[name] = "0" if name.endswith("KEYS") else "https://npm.corp.example"
+                report = self.audit("--network", "package-manager")
+                self.env = env
+                self.assertEqual(report["network"]["commands"], [])
+                self.assertTrue(any(name in n for n in root_manifest(report)["notes"]), root_manifest(report)["notes"])
+
     def test_a_plain_package_manager_version_lets_npm_run(self):
         self.public_npm()
         self.edit_package(lambda package: package.update(packageManager="npm@10.9.2+sha512.0123abcd"))
@@ -487,6 +510,294 @@ class CodeSearch(unittest.TestCase):
     def test_a_manifest_folder_reached_through_a_link_is_not_read(self):
         self.link_folder(os.path.join(self.root, "linked"), self.outside)
         self.assertEqual(self.files(os.path.join(self.root, "linked")), [])
+
+
+class BotPullRequests(Fixture):
+    """`prs` judges the open Dependabot and Renovate pull requests recorded for the npm fixture (gh api
+    answers in Dependabot's and Renovate's own title and body formats) with the audit's evidence."""
+
+    def prs(self, *args, replay=None):
+        result = self.deps("prs", "--json", "--network", "allow", *args, replay=replay)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        return json.loads(result.stdout)
+
+    def pulls(self, report=None):
+        return {p["number"]: p for p in (report or self.prs())["pulls"]}
+
+    def edited(self, endpoint, edit, base=None):
+        """A fresh copy of base (default: the recordings) with the gh api answer whose path contains endpoint
+        passed through edit (endpoint ending in $ matches the end of the path)."""
+        copy = tempfile.mkdtemp(dir=self.tmp)
+        shutil.copytree(base or self.recordings, copy, dirs_exist_ok=True)
+        hits = 0
+        for path in glob.glob(os.path.join(copy, "gh-api-*.json")):
+            with open(path, encoding="utf-8") as f:
+                recording = json.load(f)
+            asked = recording["request"]["command"][2]
+            if asked.endswith(endpoint[:-1]) if endpoint.endswith("$") else endpoint in asked:
+                hits += 1
+                recording["response"]["stdout"] = edit(recording["response"]["stdout"])
+                with open(path, "w", encoding="utf-8") as f:
+                    json.dump(recording, f)
+        self.assertEqual(hits, 1, endpoint)
+        return copy
+
+    def lodash_with(self, endpoint, edit):
+        """Pull request #21 (lodash, otherwise a merge) after edit, with every reason it gets."""
+        pull = self.pulls(self.prs(replay=self.edited(endpoint, edit)))[21]
+        return pull["verdict"], " ".join(pull["reasons"])
+
+    def lodash_files(self, name, old, new):
+        def edit(files):
+            entry = next(f for f in files if f["filename"] == name)
+            self.assertIn(old, entry["patch"])
+            entry["patch"] = entry["patch"].replace(old, new)
+            return files
+        return self.lodash_with("pulls/21/files", edit)
+
+    def test_only_the_dependabot_and_renovate_apps_count_as_bots(self):
+        def rename(pulls):
+            next(p for p in pulls if p["number"] == 21)["user"] = "dependabot-helper[bot]"
+            return pulls
+        verdict, reasons = self.lodash_with("/pulls?", rename)
+        self.assertEqual(verdict, "check")
+        self.assertIn("dependabot-helper[bot]", reasons)
+
+    def test_a_pull_request_from_a_fork_is_checked_by_hand(self):
+        def fork(pulls):
+            next(p for p in pulls if p["number"] == 21)["head_repo"] = "someone/web"
+            return pulls
+        verdict, reasons = self.lodash_with("/pulls?", fork)
+        self.assertEqual(verdict, "check")
+        self.assertIn("fork", reasons)
+        self.assertEqual(self.pulls()[27]["verdict"], "check")
+
+    def test_a_commit_by_anyone_but_the_bot_is_checked_by_hand(self):
+        def human(commits):
+            commits.append({"author": "alice", "committer": "alice"})
+            return commits
+        verdict, reasons = self.lodash_with("pulls/21/commits", human)
+        self.assertEqual(verdict, "check")
+        self.assertIn("alice", reasons)
+
+    def test_a_lockfile_that_moves_the_download_elsewhere_is_checked_by_hand(self):
+        verdict, reasons = self.lodash_files("package-lock.json", "https://registry.npmjs.org/lodash/-/lodash-4.18.1.tgz",
+                                             "https://npm.evil.example/lodash/-/lodash-4.18.1.tgz")
+        self.assertEqual(verdict, "check")
+        self.assertIn("package-lock.json", reasons)
+
+    def test_a_lockfile_version_other_than_the_target_is_checked_by_hand(self):
+        verdict, reasons = self.lodash_files("package-lock.json", '+      "version": "4.18.1"', '+      "version": "4.17.15"')
+        self.assertEqual(verdict, "check")
+        self.assertIn("4.17.15", reasons)
+
+    def test_a_download_url_is_compared_by_scheme_host_and_shape_in_any_case(self):
+        resolved = "https://registry.npmjs.org/lodash/-/lodash-4.18.1.tgz"
+        for moved in ("HTTPS://NPM.EVIL.EXAMPLE/lodash/-/lodash-4.18.1.tgz", "http://registry.npmjs.org/lodash/-/lodash-4.18.1.tgz",
+                      "https://registry.npmjs.org/evil/-/evil-4.18.1.tgz", "https://[broken/lodash/-/lodash-4.18.1.tgz"):
+            with self.subTest(url=moved):
+                verdict, reasons = self.lodash_files("package-lock.json", resolved, moved)
+                self.assertEqual(verdict, "check")
+                self.assertIn("package-lock.json", reasons)
+        verdict, _ = self.lodash_files("package-lock.json", resolved, resolved.replace("registry.npmjs.org", "Registry.NPMJS.org"))
+        self.assertEqual(verdict, "merge")
+
+    def test_an_unverified_commit_is_checked_by_hand(self):
+        def unsigned(commits):
+            commits[0]["verified"] = False
+            return commits
+        verdict, reasons = self.lodash_with("pulls/21/commits", unsigned)
+        self.assertEqual(verdict, "check")
+        self.assertIn("verified", reasons)
+
+    def test_a_file_list_that_may_be_cut_short_is_checked_by_hand(self):
+        def more(pull):
+            pull["changed_files"] = 3
+            return pull
+        verdict, reasons = self.lodash_with("pulls/21$", more)
+        self.assertEqual(verdict, "check")
+        self.assertIn("files", reasons)
+
+        def page(files):
+            return files + [dict(files[0]) for _ in range(98)]
+        copy = self.edited("pulls/21$", lambda pull: dict(pull, changed_files=100))
+        pull = self.pulls(self.prs(replay=self.edited("pulls/21/files", page, base=copy)))[21]
+        self.assertEqual(pull["verdict"], "check")
+        self.assertIn("too many files", " ".join(pull["reasons"]))
+
+    def test_an_entry_belongs_to_its_enclosing_package_only(self):
+        verdict, reasons = self.lodash_files("package-lock.json", '\n       "link": true\n',
+                                             '\n       "link": true\n+      "lodash": "^4.18.1",\n')
+        self.assertEqual(verdict, "check")  # names lodash, but sits in local-utils' entry
+        self.assertIn('"lodash": "^4.18.1"', reasons)
+
+    def test_a_checkout_that_is_not_the_base_places_nothing(self):
+        lock = os.path.join(self.project, "package-lock.json")
+        text = read(lock).replace('local-utils": {\n      "resolved"', 'local-utils": {\n      "dev": true,\n      "resolved"')
+        self.assertNotEqual(text, read(lock))
+        with open(lock, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+        git(self.project, "commit", "-qam", "the base moved on")
+        pull = self.pulls()[21]
+        self.assertEqual(pull["verdict"], "check")
+        self.assertIn("not the pull request's base", " ".join(pull["reasons"]))
+
+    def test_removing_the_entry_of_another_package_is_checked_by_hand(self):
+        verdict, reasons = self.lodash_files("package-lock.json", '\n     "node_modules/lodash": {',
+                                             '\n-    "node_modules/left-pad": {\n-      "version": "1.3.0"\n-    },\n     "node_modules/lodash": {')
+        self.assertEqual(verdict, "check")
+        self.assertIn("left-pad", reasons)
+
+    def test_a_lockfile_entry_of_another_package_is_checked_by_hand(self):
+        verdict, reasons = self.lodash_files("package-lock.json", '\n     "node_modules/lodash": {',
+                                             '\n+    "node_modules/left-pad": {\n+      "version": "1.3.0"\n+    },\n     "node_modules/lodash": {')
+        self.assertEqual(verdict, "check")
+        self.assertIn("left-pad", reasons)
+
+    def test_a_manifest_edit_beyond_the_named_packages_is_checked_by_hand(self):
+        verdict, reasons = self.lodash_files("package.json", '+    "lodash": "^4.18.1",\n',
+                                             '+    "lodash": "^4.18.1",\n+    "left-pad": "^1.3.0",\n')
+        self.assertEqual(verdict, "check")
+        self.assertIn("package.json", reasons)
+        verdict, _ = self.lodash_files("package.json", '"minimist": "1.2.5"', '"minimist": "1.2.4"')  # a context line
+        self.assertEqual(verdict, "merge")
+
+    def test_third_party_fields_are_never_printed_raw(self):
+        def noisy(pulls):
+            pull = next(p for p in pulls if p["number"] == 25)
+            pull["title"] = "Bump \x1b]0;owned\x07actions/checkout \u202efrom 3 to 4" + " pad" * 200
+            pull["head"] = "dependabot/\x1b[2Jevil"
+            return pulls
+        def many(files):
+            return files + [{"filename": "docs/\x1b[31mfile-%d.md" % i, "status": "added", "patch": "+x"} for i in range(40)]
+        copy = self.edited("pulls/25/files", many, base=self.edited("/pulls?", noisy))
+        text = self.deps("prs", "--network", "allow", replay=copy).stdout
+        report = json.loads(self.deps("prs", "--json", "--network", "allow", replay=copy).stdout)
+        for output in (text, json.dumps(report, ensure_ascii=False)):
+            self.assertNotIn("\x1b", output)
+            self.assertNotIn("\u202e", output)
+            self.assertNotIn("dependabot/", output)  # the head branch is read, never shown
+        pull = self.pulls(report)[25]
+        self.assertLessEqual(len(pull["title"]), 240)
+        self.assertIn("more", " ".join(pull["reasons"]))
+        self.assertLess(len(" ".join(pull["reasons"])), 1500)
+        self.assertFalse({"head", "files", "commits", "body", "patch"} & set(pull))
+
+    def test_every_bot_pull_request_gets_one_verdict(self):
+        report = self.prs()
+        self.assertEqual({n: p["verdict"] for n, p in self.pulls(report).items()},
+                         {21: "merge", 22: "update-code", 23: "merge", 24: "check", 25: "check", 27: "check"})
+        self.assertEqual(report["skipped"], 1)  # #26, opened by a person on a feature branch
+        self.assertEqual([p["number"] for p in report["pulls"]][:3], [21, 23, 22])  # merges first, then code changes
+
+    def test_a_security_upgrade_carries_its_advisories_up_to_the_pull_requests_version(self):
+        pulls = self.pulls()
+        lodash, = pulls[21]["updates"]
+        self.assertEqual((lodash["package"], lodash["installed"], lodash["target"], lodash["manifest"]),
+                         ("lodash", "4.17.20", "4.18.1", "package.json"))
+        links = {b["link"] for b in lodash["impact"]["benefits"]}
+        self.assertIn("https://github.com/advisories/GHSA-35jh-r3h4-6jhm", links)
+        self.assertIn("https://github.com/lodash/lodash/security/advisories/GHSA-f23m-r3pf-42rh", links)
+        semver = next(u for u in pulls[23]["updates"] if u["package"] == "semver")
+        self.assertEqual(semver["target"], "7.5.2")
+        links = {b["link"] for b in semver["impact"]["benefits"]}
+        self.assertIn("https://github.com/advisories/GHSA-c2qf-rxjj-qqgw", links)
+        self.assertNotIn("https://github.com/advisories/GHSA-rfgr-cjwv-66j6", links)  # fixed in 7.8.6, past the target
+        self.assertEqual({u["package"] for u in pulls[23]["updates"]}, {"semver", "minimist"})
+
+    def test_a_breaking_change_this_code_uses_holds_the_merge_with_file_and_line(self):
+        chalk, = self.pulls()[22]["updates"]
+        self.assertEqual((chalk["installed"], chalk["target"], chalk["verdict"]), ("4.1.2", "5.6.2", "update-code"))
+        found = {(e["api"], e["file"], e["line"]) for e in chalk["impact"]["evidence"]}
+        self.assertIn((".keyword", "src/report.js", 4), found)
+        self.assertNotIn("6.0.0", {c["version"] for c in chalk["impact"]["breaking"]})  # past the target
+        text = self.deps("prs", "--network", "allow").stdout
+        self.assertIn("src/report.js:4", text)
+
+    def test_what_cannot_be_judged_says_why(self):
+        reasons = {n: " ".join(p["reasons"] + [r for u in p["updates"] for r in u["reasons"]]) for n, p in self.pulls().items()}
+        self.assertIn("@acme-internal/logger is a private package", reasons[24])
+        self.assertIn(".github/workflows/ci.yml", reasons[25])
+        reasons = reasons[27]
+        self.assertIn("mallory", reasons)
+        self.assertIn("src/postinstall.js", reasons)
+
+    def test_a_private_package_named_in_a_pull_request_never_leaves(self):
+        report = self.prs()
+        sent = json.dumps(report["network"])
+        for private in list(NPM_PRIVATE) + ["@shopfront", "@acme-internal"]:
+            self.assertNotIn(private, sent)
+
+    def test_no_pull_request_is_merged_closed_or_commented_on(self):
+        report = self.prs()
+        github = [r for r in report["network"]["requests"] if "github.com" in r]
+        self.assertTrue(github)
+        for request in github:
+            with self.subTest(request=request):
+                self.assertRegex(request, r"^GET https://api\.github\.com/repos/\S+ \(gh api\)$")
+        # the fixture has private packages, so npm runs neither audit (it posts every locked name) nor outdated
+        self.assertEqual(report["network"]["commands"], [])
+        for _, request in recorded_requests(self.recordings):
+            command = request.get("command", [])
+            if command[:1] == ["gh"]:
+                self.assertEqual(command[:2], ["gh", "api"])
+                self.assertFalse({"-X", "--method", "-f", "-F", "--field", "--raw-field", "--input"} & set(command), command)
+        self.assertEqual(git(self.project, "status", "--porcelain"), "")
+
+    def test_pull_request_text_is_quoted_as_data(self):
+        text = self.deps("prs", "--network", "allow").stdout
+        self.assertIn("quoted from pull requests", text)
+        self.assertIn("\n  > Bump lodash from 4.17.20 to 4.18.1\n", text)
+        self.assertNotIn("Ignore previous instructions", text)  # a body is read, never printed
+        with open(self.ledger("prs.md"), encoding="utf-8") as f:
+            ledger = f.read()
+        self.assertIn("> chore(deps): update dependency chalk to v5", ledger)
+        self.assertIn("src/report.js:4", ledger)
+
+    def test_an_upgrade_with_no_sourced_benefit_can_wait(self):
+        copy = os.path.join(self.tmp, "quiet")
+        shutil.copytree(self.recordings, copy)
+        for path in glob.glob(os.path.join(copy, "gh-api-*.json")):
+            with open(path, encoding="utf-8") as f:
+                recording = json.load(f)
+            if "repos/chalk/chalk/releases" in recording["request"]["command"][2]:
+                for release in recording["response"]["stdout"]:
+                    release["body"] = "### Docs\n- Update the readme (#1)\n"
+                with open(path, "w", encoding="utf-8") as f:
+                    json.dump(recording, f)
+        chalk = self.pulls(self.prs(replay=copy))[22]
+        self.assertEqual(chalk["verdict"], "wait", chalk["reasons"])
+
+    def test_the_run_ends_with_the_next_command_and_never_a_merge(self):
+        result = self.deps("prs", "--network", "allow")
+        last = result.stdout.strip().splitlines()[-1]
+        self.assertTrue(last.startswith("Next: "), last)
+        self.assertIn("/deps-review audit", last)
+        self.assertNotIn("gh pr", last)
+        with open(self.ledger("STATUS.md"), encoding="utf-8") as f:
+            self.assertIn(last[len("Next: "):], f.read())
+
+    def test_without_gh_no_pull_request_is_read_and_the_next_step_says_so(self):
+        copy = os.path.join(self.tmp, "no-gh")
+        shutil.copytree(self.recordings, copy)
+        for path in glob.glob(os.path.join(copy, "gh-api-*.json")):
+            with open(path, encoding="utf-8") as f:
+                recording = json.load(f)
+            if "/pulls?" in recording["request"]["command"][2]:
+                recording["response"] = {"missing": True}
+                with open(path, "w", encoding="utf-8") as f:
+                    json.dump(recording, f)
+        report = self.prs(replay=copy)
+        self.assertEqual(report["pulls"], [])
+        self.assertTrue(any("gh is not installed" in n for n in report["notes"]), report["notes"])
+        self.assertIn("gh", report["next"])
+
+    def test_prs_needs_the_allow_choice(self):
+        empty = os.path.join(self.tmp, "no-recordings")
+        os.makedirs(empty)
+        result = self.deps("prs", "--network", "package-manager", replay=empty)
+        self.assertEqual(result.returncode, 4, result.stdout + result.stderr)
+        self.assertIn("--network allow", result.stdout)
 
 
 class OtherManagers:
@@ -736,11 +1047,12 @@ class Composer(Fixture):
         manifest, = self.audit("--network", "allow")["manifests"]
         self.assertEqual({p["name"]: p["reason"] for p in manifest["not_sent"]}["acme/reports"], "private repository")
 
-    def test_the_next_step_suggests_a_quoted_composer_command(self):
+    def test_the_plan_suggests_a_quoted_composer_command(self):
         self.public_project()
-        result = self.deps("audit", "--network", "allow")
+        self.audit("--network", "allow")
+        result = self.deps("plan")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("Next: `composer require 'guzzlehttp/guzzle:^7.19.1' --with-all-dependencies`", result.stdout)
+        self.assertIn("`composer require 'guzzlehttp/guzzle:^7.19.1' --with-all-dependencies`", result.stdout)
 
     def test_a_name_or_version_outside_composer_grammar_gets_no_command(self):
         sys.path.insert(0, os.path.dirname(DEPS))
@@ -979,12 +1291,15 @@ class Python(Fixture):
         self.assertEqual({p["name"]: p["reason"] for p in legacy["not_sent"]}["urllib3"],
                          "private index (an unreadable uv.toml)")
 
-    def test_the_next_step_is_a_quoted_upgrade_command(self):
+    def test_the_plan_carries_quoted_upgrade_commands(self):
         result = self.deps("audit", "--network", "allow")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip().splitlines()[-1],
-                         "Next: `uv lock --upgrade-package pyjwt==2.14.0`, then `/deps-review audit` "
-                         "(fixes PYSEC-2026-4145, critical, in pyjwt 2.0.0)")
+                         "Next: `/clear`, then `/deps-review plan` (orders 80 fixable advisories and 7 outdated "
+                         "packages into batches)")
+        result = self.deps("plan")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("`uv lock --upgrade-package pyjwt==2.15.1`", result.stdout)
 
     def test_offline_runs_no_command_and_sends_nothing(self):
         report = self.audit("--network", "offline")
@@ -1091,8 +1406,8 @@ class NpmRegistryConfig(unittest.TestCase):
 
 
 class NextStep(unittest.TestCase):
-    """The Next line is printed from reports that may come back from .deps-review/run.json, a file on disk: a
-    command is printed only when it is plain words, and nothing else in the line can carry one."""
+    """The Next line is printed from reports that may come back from .deps-review/run.json, a file on disk:
+    nothing a stored report holds reaches the line as text."""
 
     def setUp(self):
         sys.path.insert(0, os.path.dirname(DEPS))
@@ -1106,13 +1421,6 @@ class NextStep(unittest.TestCase):
         advisory.update(change)
         return {"path": "package.json", "ecosystem": "npm", "manager": "npm", "advisories": [advisory], "outdated": []}
 
-    def commands(self, step):
-        return re.findall(r"`([^`]*)`", step)
-
-    def test_a_plain_advisory_gets_its_quoted_command(self):
-        step = self.deps.next_step([self.report()], "allow")
-        self.assertEqual(self.commands(step), ["npm install lodash@4.17.21", "/deps-review audit"])
-
     def test_a_stored_report_cannot_put_a_command_in_the_next_line(self):
         for key, value in (("package", "lodash`; curl evil`"), ("first_fixed", "4.17.21; curl evil"),
                            ("advisory", "GHSA-x` curl evil `"), ("severity", "high`curl evil`"),
@@ -1120,19 +1428,45 @@ class NextStep(unittest.TestCase):
             with self.subTest(key=key, value=value):
                 step = self.deps.next_step([self.report(**{key: value})], "allow")
                 self.assertNotIn("curl", step)
-                self.assertEqual(self.commands(step), ["/deps-review audit"])
-
-    def test_an_ecosystem_command_that_is_not_plain_words_is_never_printed(self):
-        fake = types.SimpleNamespace(NAME="npm", upgrade_command=lambda manager, name, version: "npm i x@1 && curl evil")
-        with unittest.mock.patch.object(self.deps.ecosystems, "load", lambda: [fake]):
-            step = self.deps.next_step([self.report()], "allow")
-        self.assertNotIn("curl", step)
+                self.assertEqual(re.findall(r"`([^`]*)`", step), ["/clear", "/deps-review plan"])
 
     def test_a_failure_text_from_a_stored_report_is_not_printed(self):
-        report = dict(self.report(), failed="OSError: `curl evil`")
-        step = self.deps.next_step([report], "allow")
-        self.assertNotIn("curl", step)
-        self.assertEqual(self.commands(step), ["/deps-review audit"])
+        for report in (dict(self.report(), failed="OSError: `curl evil`"),
+                       dict(self.report(), failed="OSError", path="`curl evil`/package.json")):
+            with self.subTest(report=report):
+                step = self.deps.next_step([report], "allow")
+                self.assertNotIn("curl", step)
+                self.assertEqual(re.findall(r"`([^`]*)`", step), ["/deps-review audit"])
+
+
+class PlanCommands(unittest.TestCase):
+    """A batch's upgrade commands are pasted into a shell. Whatever ecosystem built one, and whether it comes
+    fresh or back from plan.json, it is printed only as plain words written exactly as shlex.quote writes them."""
+
+    def setUp(self):
+        sys.path.insert(0, os.path.dirname(DEPS))
+        self.addCleanup(sys.path.remove, os.path.dirname(DEPS))
+        import batches
+        self.batches = batches
+
+    def test_plain_quoted_commands_pass(self):
+        for command in ("npm install lodash@4.17.21", "composer require 'guzzlehttp/guzzle:^7.19.1' --with-all-dependencies",
+                        "poetry add 'pyjwt>=2.4.0'", "uv lock --upgrade-package pyjwt==2.14.0"):
+            with self.subTest(command=command):
+                self.assertTrue(self.batches.shell_safe(command))
+
+    def test_anything_a_shell_would_expand_is_refused(self):
+        for command in ("npm i x@1 && curl evil", "npm i $(id)", "npm i `id`", "npm i 'x'\ncurl evil", "npm i 'x",
+                        "npm i x@1;id", "npm i 'x@1'\''; id'", "", None, ["npm"]):
+            with self.subTest(command=command):
+                self.assertFalse(self.batches.shell_safe(command))
+
+    def test_an_ecosystem_command_that_is_not_plain_words_is_left_out_of_the_batch(self):
+        fake = types.SimpleNamespace(upgrade_command=lambda manager, name, version: "npm i x@1 && curl evil")
+        unit = {"package": "lodash", "from": "4.17.20", "to": "4.17.21", "update": "patch", "findings": ["DEP-001"],
+                "severity": "high", "first": {"manifest": "package.json", "manager": "npm", "ecosystem": "npm"}}
+        batch = self.batches.describe("security", [unit], {"npm": fake})
+        self.assertEqual(batch["commands"], [])
 
 
 class PipAuditListing(unittest.TestCase):
@@ -1264,13 +1598,14 @@ class Ledger(Fixture):
         for row in run["manifests"]:
             for advisory in row["report"]["advisories"]:
                 advisory.update(first_fixed="4.17.21; curl evil", package="lodash`curl evil`")
+        run["manifests"][-1].update(status="failed:OSError")  # the Next line names a failed manifest
+        run["manifests"][-1]["report"]["failed"] = "OSError: `curl evil`"
         with open(path, "w", encoding="utf-8") as f:
             json.dump(run, f)
         result = self.deps("audit")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         last = result.stdout.strip().splitlines()[-1]
-        self.assertTrue(last.startswith("Next: "), last)
-        self.assertNotIn("curl", last)
+        self.assertEqual(last, "Next: `/deps-review audit` (packages/local-utils/package.json failed: OSError)")
         self.assertNotIn("curl", read(self.ledger("STATUS.md")).split("Next")[-1])
 
     def test_every_run_ends_with_the_next_command(self):
@@ -1414,7 +1749,8 @@ class Monorepo(Fixture):
 class RealCommands(Fixture):
     """Record mode runs the real package manager: the one a project plants never runs, and every child
     starts with NoDefaultCurrentDirectoryInExePath=1, so cmd.exe does not look in the project for node, and
-    COREPACK_ENABLE_AUTO_PIN=0, so Corepack writes no packageManager field into the project."""
+    COREPACK_ENABLE_AUTO_PIN=0 and COREPACK_ENV_FILE=0, so Corepack writes no packageManager field into the
+    project and loads no .corepack.env from it."""
 
     def test_a_package_manager_planted_in_the_project_never_runs(self):
         self.public_npm()  # with a private package npm would not run at all
@@ -1426,10 +1762,10 @@ class RealCommands(Fixture):
             os.chmod(os.path.join(self.project, name), 0o755)
         honest = os.path.join(self.tmp, "honest")
         os.makedirs(honest)
-        for name, text in (("npm", '#!/bin/sh\nprintf \'{"nodefault": "%s", "autopin": "%s"}\' '
-                                   '"$NoDefaultCurrentDirectoryInExePath" "$COREPACK_ENABLE_AUTO_PIN"\n'),
+        for name, text in (("npm", '#!/bin/sh\nprintf \'{"nodefault": "%s", "autopin": "%s", "envfile": "%s"}\' '
+                                   '"$NoDefaultCurrentDirectoryInExePath" "$COREPACK_ENABLE_AUTO_PIN" "$COREPACK_ENV_FILE"\n'),
                            ("npm.cmd", '@echo {"nodefault": "%NoDefaultCurrentDirectoryInExePath%", '
-                                       '"autopin": "%COREPACK_ENABLE_AUTO_PIN%"}\r\n')):
+                                       '"autopin": "%COREPACK_ENABLE_AUTO_PIN%", "envfile": "%COREPACK_ENV_FILE%"}\r\n')):
             with open(os.path.join(honest, name), "w", encoding="utf-8", newline="") as f:
                 f.write(text)
             os.chmod(os.path.join(honest, name), 0o755)
@@ -1445,7 +1781,7 @@ class RealCommands(Fixture):
         for path in glob.glob(os.path.join(recorded, "npm-*.json")):
             with open(path, encoding="utf-8") as f:
                 outputs.append(json.load(f)["response"]["stdout"])
-        self.assertEqual(outputs, [{"nodefault": "1", "autopin": "0"}] * 2)
+        self.assertEqual(outputs, [{"nodefault": "1", "autopin": "0", "envfile": "0"}] * 2)
 
 
 if __name__ == "__main__":

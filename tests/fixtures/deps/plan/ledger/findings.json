@@ -1,0 +1,475 @@
+{
+  "next": 23,
+  "findings": [
+    {
+      "key": "apps/web/package.json|advisory|minimist|GHSA-xvch-5gv4-984h",
+      "finding": "advisory",
+      "status": "open",
+      "manifest": "apps/web/package.json",
+      "ecosystem": "npm",
+      "manager": "npm",
+      "package": "minimist",
+      "installed": "1.2.5",
+      "first_fixed": "1.2.6",
+      "severity": "critical",
+      "advisory": "GHSA-xvch-5gv4-984h",
+      "aliases": [],
+      "title": "Advisory in minimist",
+      "url": "https://github.com/advisories/GHSA-xvch-5gv4-984h",
+      "sources": [
+        "npm audit"
+      ],
+      "id": "DEP-001"
+    },
+    {
+      "key": "apps/web/package.json|advisory|lodash|GHSA-35jh-r3h4-6jhm",
+      "finding": "advisory",
+      "status": "open",
+      "manifest": "apps/web/package.json",
+      "ecosystem": "npm",
+      "manager": "npm",
+      "package": "lodash",
+      "installed": "4.17.20",
+      "first_fixed": "4.17.21",
+      "severity": "high",
+      "advisory": "GHSA-35jh-r3h4-6jhm",
+      "aliases": [],
+      "title": "Advisory in lodash",
+      "url": "https://github.com/advisories/GHSA-35jh-r3h4-6jhm",
+      "sources": [
+        "npm audit"
+      ],
+      "id": "DEP-002"
+    },
+    {
+      "key": "apps/web/package.json|advisory|vue|GHSA-5j4c-8p2g-v4jx",
+      "finding": "advisory",
+      "status": "open",
+      "manifest": "apps/web/package.json",
+      "ecosystem": "npm",
+      "manager": "npm",
+      "package": "vue",
+      "installed": "2.7.16",
+      "first_fixed": "3.0.0-alpha.0",
+      "severity": "low",
+      "advisory": "GHSA-5j4c-8p2g-v4jx",
+      "aliases": [],
+      "title": "Advisory in vue",
+      "url": "https://github.com/advisories/GHSA-5j4c-8p2g-v4jx",
+      "sources": [
+        "npm audit"
+      ],
+      "id": "DEP-003"
+    },
+    {
+      "key": "apps/web/package.json|advisory|request|GHSA-p8p7-x288-28g6",
+      "finding": "advisory",
+      "status": "open",
+      "manifest": "apps/web/package.json",
+      "ecosystem": "npm",
+      "manager": "npm",
+      "package": "request",
+      "installed": "2.88.2",
+      "first_fixed": null,
+      "severity": "moderate",
+      "advisory": "GHSA-p8p7-x288-28g6",
+      "aliases": [],
+      "title": "Advisory in request",
+      "url": "https://github.com/advisories/GHSA-p8p7-x288-28g6",
+      "sources": [
+        "npm audit"
+      ],
+      "id": "DEP-004"
+    },
+    {
+      "key": "composer.json|advisory|symfony/process|GHSA-qq5c-677p-737q",
+      "finding": "advisory",
+      "status": "open",
+      "manifest": "composer.json",
+      "ecosystem": "composer",
+      "manager": "composer",
+      "package": "symfony/process",
+      "installed": "v5.4.40",
+      "first_fixed": "5.4.46",
+      "severity": "high",
+      "advisory": "GHSA-qq5c-677p-737q",
+      "aliases": [],
+      "title": "Advisory in symfony/process",
+      "url": "https://github.com/advisories/GHSA-qq5c-677p-737q",
+      "sources": [
+        "composer audit"
+      ],
+      "id": "DEP-005"
+    },
+    {
+      "key": "composer.json|advisory|symfony/process|GHSA-r39x-jcww-82v6",
+      "finding": "advisory",
+      "status": "open",
+      "manifest": "composer.json",
+      "ecosystem": "composer",
+      "manager": "composer",
+      "package": "symfony/process",
+      "installed": "v5.4.40",
+      "first_fixed": "6.4.14",
+      "severity": "moderate",
+      "advisory": "GHSA-r39x-jcww-82v6",
+      "aliases": [],
+      "title": "Advisory in symfony/process",
+      "url": "https://github.com/advisories/GHSA-r39x-jcww-82v6",
+      "sources": [
+        "composer audit"
+      ],
+      "id": "DEP-006"
+    },
+    {
+      "key": "apps/web/package.json|outdated|minimist",
+      "finding": "outdated",
+      "status": "open",
+      "manifest": "apps/web/package.json",
+      "ecosystem": "npm",
+      "manager": "npm",
+      "name": "minimist",
+      "dev": false,
+      "installed": "1.2.5",
+      "wanted": null,
+      "latest": "1.2.8",
+      "update": "patch",
+      "repository": null,
+      "sources": [
+        "npm outdated"
+      ],
+      "id": "DEP-007"
+    },
+    {
+      "key": "apps/web/package.json|outdated|vue",
+      "finding": "outdated",
+      "status": "open",
+      "manifest": "apps/web/package.json",
+      "ecosystem": "npm",
+      "manager": "npm",
+      "name": "vue",
+      "dev": false,
+      "installed": "2.7.16",
+      "wanted": null,
+      "latest": "3.5.47",
+      "update": "major",
+      "repository": null,
+      "sources": [
+        "npm outdated"
+      ],
+      "id": "DEP-008"
+    },
+    {
+      "key": "apps/web/package.json|outdated|@babel/core",
+      "finding": "outdated",
+      "status": "open",
+      "manifest": "apps/web/package.json",
+      "ecosystem": "npm",
+      "manager": "npm",
+      "name": "@babel/core",
+      "dev": true,
+      "installed": "7.20.0",
+      "wanted": null,
+      "latest": "7.24.0",
+      "update": "minor",
+      "repository": null,
+      "sources": [
+        "npm outdated"
+      ],
+      "id": "DEP-009"
+    },
+    {
+      "key": "apps/web/package.json|outdated|@babel/preset-env",
+      "finding": "outdated",
+      "status": "open",
+      "manifest": "apps/web/package.json",
+      "ecosystem": "npm",
+      "manager": "npm",
+      "name": "@babel/preset-env",
+      "dev": true,
+      "installed": "7.20.2",
+      "wanted": null,
+      "latest": "7.24.0",
+      "update": "minor",
+      "repository": null,
+      "sources": [
+        "npm outdated"
+      ],
+      "id": "DEP-010"
+    },
+    {
+      "key": "apps/web/package.json|outdated|semver",
+      "finding": "outdated",
+      "status": "open",
+      "manifest": "apps/web/package.json",
+      "ecosystem": "npm",
+      "manager": "npm",
+      "name": "semver",
+      "dev": false,
+      "installed": "7.5.1",
+      "wanted": null,
+      "latest": "7.5.4",
+      "update": "patch",
+      "repository": null,
+      "sources": [
+        "npm outdated"
+      ],
+      "id": "DEP-011"
+    },
+    {
+      "key": "apps/web/package.json|outdated|axios",
+      "finding": "outdated",
+      "status": "open",
+      "manifest": "apps/web/package.json",
+      "ecosystem": "npm",
+      "manager": "npm",
+      "name": "axios",
+      "dev": false,
+      "installed": "0.27.2",
+      "wanted": null,
+      "latest": "1.7.0",
+      "update": "major",
+      "repository": null,
+      "sources": [
+        "npm outdated"
+      ],
+      "id": "DEP-012"
+    },
+    {
+      "key": "apps/web/package.json|outdated|chalk",
+      "finding": "outdated",
+      "status": "open",
+      "manifest": "apps/web/package.json",
+      "ecosystem": "npm",
+      "manager": "npm",
+      "name": "chalk",
+      "dev": true,
+      "installed": "4.1.2",
+      "wanted": null,
+      "latest": "5.3.0",
+      "update": "major",
+      "repository": null,
+      "sources": [
+        "npm outdated"
+      ],
+      "impact": {
+        "target": "5.3.0",
+        "benefits": [
+          {
+            "kind": "fix",
+            "version": "5.0.1",
+            "quote": "Fix `navigator` not defined (#642)",
+            "link": "https://github.com/chalk/chalk/issues/642",
+            "source": "GitHub releases"
+          }
+        ],
+        "breaking": [
+          {
+            "kind": "removed",
+            "version": "5.0.0",
+            "quote": "Remove `.keyword()` (#433)",
+            "link": "https://github.com/chalk/chalk/issues/433",
+            "apis": [
+              ".keyword"
+            ]
+          }
+        ],
+        "evidence": [
+          {
+            "api": ".keyword",
+            "change": "removed",
+            "version": "5.0.0",
+            "file": "apps/web/src/report.js",
+            "line": 4,
+            "text": "chalk.keyword('orange')",
+            "quote": "Remove `.keyword()` (#433)",
+            "link": "https://github.com/chalk/chalk/issues/433"
+          }
+        ],
+        "changelog": {
+          "source": "GitHub releases",
+          "link": "https://github.com/chalk/chalk/releases",
+          "read": [
+            "5.0.0",
+            "5.0.1",
+            "5.3.0"
+          ]
+        },
+        "notes": []
+      },
+      "id": "DEP-013"
+    },
+    {
+      "key": "apps/web/package.json|outdated|react",
+      "finding": "outdated",
+      "status": "open",
+      "manifest": "apps/web/package.json",
+      "ecosystem": "npm",
+      "manager": "npm",
+      "name": "react",
+      "dev": false,
+      "installed": "17.0.2",
+      "wanted": null,
+      "latest": "18.3.1",
+      "update": "major",
+      "repository": null,
+      "sources": [
+        "npm outdated"
+      ],
+      "id": "DEP-014"
+    },
+    {
+      "key": "apps/web/package.json|outdated|react-dom",
+      "finding": "outdated",
+      "status": "open",
+      "manifest": "apps/web/package.json",
+      "ecosystem": "npm",
+      "manager": "npm",
+      "name": "react-dom",
+      "dev": false,
+      "installed": "17.0.2",
+      "wanted": null,
+      "latest": "18.3.1",
+      "update": "major",
+      "repository": null,
+      "sources": [
+        "npm outdated"
+      ],
+      "id": "DEP-015"
+    },
+    {
+      "key": "apps/web/package.json|outdated|typescript",
+      "finding": "outdated",
+      "status": "rejected:pinned by the build image",
+      "manifest": "apps/web/package.json",
+      "ecosystem": "npm",
+      "manager": "npm",
+      "name": "typescript",
+      "dev": false,
+      "installed": "4.9.5",
+      "wanted": null,
+      "latest": "5.4.5",
+      "update": "major",
+      "repository": null,
+      "sources": [
+        "npm outdated"
+      ],
+      "id": "DEP-016"
+    },
+    {
+      "key": "apps/web/package.json|outdated|left-pad",
+      "finding": "outdated",
+      "status": "fixed",
+      "manifest": "apps/web/package.json",
+      "ecosystem": "npm",
+      "manager": "npm",
+      "name": "left-pad",
+      "dev": false,
+      "installed": "1.1.0",
+      "wanted": null,
+      "latest": "1.3.0",
+      "update": "minor",
+      "repository": null,
+      "sources": [
+        "npm outdated"
+      ],
+      "id": "DEP-017"
+    },
+    {
+      "key": "composer.json|outdated|symfony/process",
+      "finding": "outdated",
+      "status": "open",
+      "manifest": "composer.json",
+      "ecosystem": "composer",
+      "manager": "composer",
+      "name": "symfony/process",
+      "dev": false,
+      "installed": "v5.4.40",
+      "wanted": null,
+      "latest": "v8.2.2",
+      "update": "major",
+      "repository": null,
+      "sources": [
+        "composer outdated"
+      ],
+      "id": "DEP-018"
+    },
+    {
+      "key": "composer.json|outdated|symfony/console",
+      "finding": "outdated",
+      "status": "open",
+      "manifest": "composer.json",
+      "ecosystem": "composer",
+      "manager": "composer",
+      "name": "symfony/console",
+      "dev": false,
+      "installed": "v5.4.40",
+      "wanted": null,
+      "latest": "v8.2.2",
+      "update": "major",
+      "repository": null,
+      "sources": [
+        "composer outdated"
+      ],
+      "id": "DEP-019"
+    },
+    {
+      "key": "composer.json|outdated|symfony/polyfill-mbstring",
+      "finding": "outdated",
+      "status": "open",
+      "manifest": "composer.json",
+      "ecosystem": "composer",
+      "manager": "composer",
+      "name": "symfony/polyfill-mbstring",
+      "dev": false,
+      "installed": "v1.30.0",
+      "wanted": null,
+      "latest": "v1.44.1",
+      "update": "minor",
+      "repository": null,
+      "sources": [
+        "composer outdated"
+      ],
+      "id": "DEP-020"
+    },
+    {
+      "key": "composer.json|outdated|monolog/monolog",
+      "finding": "outdated",
+      "status": "open",
+      "manifest": "composer.json",
+      "ecosystem": "composer",
+      "manager": "composer",
+      "name": "monolog/monolog",
+      "dev": false,
+      "installed": "2.11.1",
+      "wanted": null,
+      "latest": "2.11.3",
+      "update": "patch",
+      "repository": null,
+      "sources": [
+        "composer outdated"
+      ],
+      "id": "DEP-021"
+    },
+    {
+      "key": "composer.json|outdated|guzzlehttp/guzzle",
+      "finding": "outdated",
+      "status": "open",
+      "manifest": "composer.json",
+      "ecosystem": "composer",
+      "manager": "composer",
+      "name": "guzzlehttp/guzzle",
+      "dev": false,
+      "installed": "7.8.0",
+      "wanted": null,
+      "latest": "7.9.2",
+      "update": "minor",
+      "repository": null,
+      "sources": [
+        "composer outdated"
+      ],
+      "id": "DEP-022"
+    }
+  ],
+  "support": {}
+}

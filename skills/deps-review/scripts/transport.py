@@ -31,8 +31,8 @@ import urllib.request
 
 CHOICES = ("allow", "package-manager", "offline")
 # every child gets these, after the caller's own: cmd.exe does not look in the project for an executable,
-# and Corepack does not write a packageManager field into the project it runs in
-SAFE_ENV = {"NoDefaultCurrentDirectoryInExePath": "1", "COREPACK_ENABLE_AUTO_PIN": "0"}
+# and Corepack neither writes a packageManager field into the project nor loads the project's .corepack.env
+SAFE_ENV = {"NoDefaultCurrentDirectoryInExePath": "1", "COREPACK_ENABLE_AUTO_PIN": "0", "COREPACK_ENV_FILE": "0"}
 USER_AGENT = "deps-review (supah-skills)"
 TIMEOUT = 30
 
@@ -174,7 +174,8 @@ class Transport:
         home or cache the user's and the project's settings cannot reach). Returns (exit code, stdout
         text), or None when the program is not installed. The program comes from PATH's absolute entries
         outside the repository, and the child gets SAFE_ENV: NoDefaultCurrentDirectoryInExePath=1, so on
-        Windows cmd.exe does not pick up a node.exe the project plants, and COREPACK_ENABLE_AUTO_PIN=0.
+        Windows cmd.exe does not pick up a node.exe the project plants, and COREPACK_ENABLE_AUTO_PIN=0 and
+        COREPACK_ENV_FILE=0.
         Never called when the choice is offline."""
         assert self.commands_allowed, "a command under the offline choice"
         rel = os.path.relpath(cwd, self.root).replace(os.sep, "/")

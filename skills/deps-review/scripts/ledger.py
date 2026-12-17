@@ -11,7 +11,7 @@ from it for people and agents to read.
                   failed:<reason> or pending
   findings.json   {"next": <n>, "findings": [...], "support": {<manifest>: [...]}}: every finding with id
                   DEP-<nnn> (never reused), key, finding (outdated or advisory), status (open, planned,
-                  fixed) and the report's fields; an outdated finding carries `impact` (impact.py), and
+                  fixed, rejected:<reason>) and the report's fields; an outdated finding carries `impact` (impact.py), and
                   support holds each audited manifest's end-of-life dates
   findings.md     the same findings, one block each, then the end-of-life dates
   STATUS.md       at most 15 lines: last mode and HEAD, network choice, coverage, counts, next action
@@ -189,8 +189,8 @@ class Ledger:
         lines += ["| %s | %s | %s | %s |" % row for row in rows]
         self.write("inventory.md", "\n".join(lines) + "\n")
 
-    def write_status(self, mode, choice, coverage, findings, next_step, support=()):
-        open_ = [f for f in findings if f["status"] != "fixed"]
+    def write_status(self, mode, choice, coverage, findings, next_step, support=(), extra=()):
+        open_ = [f for f in findings if f["status"] in ("open", "planned")]
         adv = [f for f in open_ if f["finding"] == "advisory"]
         out = [f for f in open_ if f["finding"] == "outdated"]
         by_level = ", ".join("%d %s" % (sum(f["severity"] == s for f in adv), s) for s in SEVERITY_ORDER
@@ -208,6 +208,7 @@ class Ledger:
             "Fixed: %d" % sum(f["status"] == "fixed" for f in findings),
             "End of life passed: %s" % (", ".join(sorted({"%s %s (%s)" % (s["product"], s["cycle"], s["eol"] or "date not given")
                                                           for s in support if s["ended"]})) or "none"),
+            *extra,
             "Next: %s" % next_step,
         ]
         self.write("STATUS.md", "\n".join(lines) + "\n")

@@ -163,6 +163,7 @@ def read_lines(path):
 
 
 PACKAGE_MANAGER = re.compile(r"(npm|pnpm|yarn)@\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+sha(1|224|256|384|512)\.[0-9a-f]+)?")
+COREPACK_VARS = ("COREPACK_NPM_REGISTRY", "COREPACK_INTEGRITY_KEYS")
 RANGE = re.compile(r"[0-9xX*^~<>=|. -]{1,60}")
 
 
@@ -195,8 +196,15 @@ def runs_project_code(manager, folder, stop):
     closed: a packageManager field that is not a plain version, in the package.json of folder or of a folder
     above it (Corepack would fetch and run the binary it names); any pnpmfile, or the word pnpmfile in
     .npmrc, pnpm-workspace.yaml or package.json (pnpm 10 has no --ignore-pnpmfile for outdated and audit);
-    yarnPath or plugins anywhere in .yarnrc.yml, or yarn-path anywhere in .yarnrc."""
+    yarnPath or plugins anywhere in .yarnrc.yml, or yarn-path anywhere in .yarnrc. Corepack's own settings
+    count too: a .corepack.env in any of those folders, or COREPACK_NPM_REGISTRY or COREPACK_INTEGRITY_KEYS
+    in the environment, can change where it fetches a package manager from and how it checks it."""
+    for name in COREPACK_VARS:
+        if os.environ.get(name):
+            return "%s in the environment" % name
     for here in list(folders(folder, stop))[:-1]:
+        if os.path.lexists(os.path.join(here, ".corepack.env")):
+            return rel(os.path.join(here, ".corepack.env"), stop)
         reason = package_manager_field(os.path.join(here, "package.json"))
         if reason:
             return reason

@@ -1,0 +1,19 @@
+{
+  "request": {
+    "command": [
+      "gh",
+      "api",
+      "repos/{owner}/{repo}/pulls/24/files?per_page=100",
+      "--jq",
+      "[.[].filename]"
+    ],
+    "cwd": "."
+  },
+  "response": {
+    "exit": 0,
+    "stdout": [
+      "package.json",
+      "package-lock.json"
+    ]
+  }
+}

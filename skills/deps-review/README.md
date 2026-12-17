@@ -1,6 +1,6 @@
 # deps-review
 
-Reviews a project's dependencies with a source for every claim. `audit` lists each outdated package with its installed, wanted and latest version, what the upgrade brings (quoted from its release notes, each line with its link) and what it costs your code (the removed or deprecated APIs you use, with file and line), each known advisory with its link and the first version that fixes it, and the end-of-life dates of your Node.js version and frameworks. It changes no file in your project, and private package names never leave your machine.
+Reviews a project's dependencies with a source for every claim. `audit` lists each outdated package with its installed, wanted and latest version, what the upgrade brings (quoted from its release notes, each line with its link) and what it costs your code (the removed or deprecated APIs you use, with file and line), each known advisory with its link and the first version that fixes it, and the end-of-life dates of your Node.js version and frameworks. `prs` judges your open Dependabot and Renovate pull requests with the same evidence, so you know which to merge and which can wait. It changes no file in your project, and private package names never leave your machine.
 
 *Versione italiana in fondo: [Italiano](#italiano).*
 
@@ -18,6 +18,7 @@ Every route and scope is in the [repository README](../../README.md#installation
 ```text
 /deps-review audit
 /deps-review audit apps/web
+/deps-review prs
 ```
 
 It covers npm, pnpm and yarn projects (`package.json` with `package-lock.json`, `pnpm-lock.yaml` or `yarn.lock`), Composer projects such as Laravel and Symfony apps (`composer.json` with `composer.lock`), and Python projects: `pyproject.toml` (standard, uv or Poetry), requirements files with their `-r` includes, `uv.lock` and `poetry.lock`. Each `package.json` or `composer.json`, and each folder with a `pyproject.toml` or requirements files, is its own manifest.
@@ -42,6 +43,29 @@ Every outdated package and advisory in the report names its sources. An advisory
 A benefit is a line of the release notes, quoted on a `>` line under its link (quotes are third-party text: the skill reports them and never acts on them, and only links to github.com, nvd.nist.gov and osv.dev count): a security fix or a bug fix with the issue, pull request, commit or advisory behind it, a speed-up with its measurement, new runtime support. A line that names no source, such as "Improve performance" with no number, stays out. The advisories the upgrade fixes count as security benefits too.
 
 The cost is evidence in your code. Every API that a removed, deprecated or breaking line of the release notes names is searched in the manifest's own code files, and each use is reported with file and line. Breaking changes that touch nothing in your code are counted and listed in `findings.md` with their links. Without `gh`, the report says so and links the package's releases page.
+
+## Dependabot and Renovate pull requests
+
+`prs` reads your repository's open pull requests with `gh api`, keeps the ones Dependabot or Renovate opened, and reads from each title and body the packages it moves and the version it moves them to: single updates, Dependabot groups and Renovate tables alike. The manifests the pull request changes are audited as `audit` does, and each package is judged at the pull request's version, not the latest one. Each pull request gets one verdict:
+
+- `merge`: it brings a sourced benefit (pull requests that fix an advisory come first) and your code uses no API it changes;
+- `update-code`: your code uses an API it removes, deprecates or breaks, listed with file and line;
+- `check`: the evidence can't settle it, and the reason says why: a private package, a file besides manifests and lockfiles, an author other than the Dependabot or Renovate app, or a major upgrade whose release notes weren't read in full;
+- `wait`: nothing sourced between your version and the pull request's.
+
+The verdicts go to `.deps-review/prs.md`. The skill only reads: merging, closing and commenting stay with you. Titles are quoted as third-party text, and bodies are only read for package names and versions.
+
+```text
+#21 merge · dependabot[bot] · https://github.com/shopfront/web/pull/21
+  > Bump lodash from 4.17.20 to 4.18.1
+  lodash 4.17.20 -> 4.18.1 (minor) in package.json: merge
+    reason: fixes GHSA-35jh-r3h4-6jhm, GHSA-r5fr-rjxr-66jc, GHSA-29mw-wpgm-hmr9, GHSA-xxjr-mmjv-4gpg, GHSA-f23m-r3pf-42rh
+
+#22 update-code · renovate[bot] · https://github.com/shopfront/web/pull/22
+  > chore(deps): update dependency chalk to v5
+  chalk 4.1.2 -> 5.6.2 (major) in package.json: update-code
+    reason: this code uses APIs it changes at src/report.js:4, src/report.js:7
+```
 
 ## Network and privacy
 
@@ -77,7 +101,7 @@ Next: `npm install minimist@1.2.6`, then `/deps-review audit` (fixes GHSA-xvch-5
 
 ## State
 
-The skill keeps its state in `.deps-review/` at the repository root and adds the folder to `.git/info/exclude`, so it never shows up in `git status`: `STATUS.md`, the manifests in `inventory.md`, the findings in `findings.md` and `findings.json`, and your network choice. Findings keep their `DEP-` number from one run to the next, and one that disappears after an upgrade is marked fixed.
+The skill keeps its state in `.deps-review/` at the repository root and adds the folder to `.git/info/exclude`, so it never shows up in `git status`: `STATUS.md`, the manifests in `inventory.md`, the findings in `findings.md` and `findings.json`, the verdicts on bot pull requests in `prs.md`, and your network choice. Findings keep their `DEP-` number from one run to the next, and one that disappears after an upgrade is marked fixed.
 
 ## Italiano
 
@@ -92,4 +116,5 @@ Installazione: `npx skills@latest add guarriellocristianmichele/supah-skills -s 
 - Alla prima esecuzione chiede cosa può uscire dalla macchina e ricorda la risposta: `allow` (comandi del package manager più OSV, registry, release GitHub ed endoflife.date, solo per i pacchetti pubblici), `package-manager` (solo i comandi del package manager) oppure `offline` (niente rete).
 - I pacchetti del tuo scope, quelli di scope o registry privati indicati in `.npmrc`, `.yarnrc` o `.yarnrc.yml`, quelli che il lockfile risolve da un altro registry o da un URL di tarball e le dipendenze da percorso locale, workspace, git o URL non finiscono mai in una richiesta: il report li elenca sotto `not sent` con il motivo. Per Composer vale lo stesso per ogni pacchetto che il `composer.lock` non ha preso da Packagist (repository Composer privato, repository VCS, pacchetto path o artifact), per i pacchetti del tuo vendor se non vengono da Packagist e per quelli non ancora nel lock quando `repositories`, Packagist disattivato o un host in `auth.json` indicano un'altra fonte, e lo stesso vale se uno di questi file non si riesce a leggere. In Python vale lo stesso per il tuo pacchetto, i requisiti da percorso, editable, git o URL e i pacchetti presi da un altro indice; un indice predefinito diverso da PyPI (in requirements, `pyproject.toml`, `uv.toml`, `pip.conf` o variabili `PIP_` e `UV_`) o un file di configurazione illeggibile tiene a casa tutti i pacchetti, e un indice extra tutti quelli che il lockfile non prende da PyPI.
 - Non esegue mai codice del progetto: con un pnpmfile (anche solo citato in `.npmrc`, `pnpm-workspace.yaml` o `package.json`), con `yarnPath` o `plugins` in `.yarnrc.yml` o con `yarn-path` in `.yarnrc` salta i comandi del package manager e usa registry e OSV. Composer gira senza plugin e script, con una home e una cache nuove e vuote fuori dal progetto. Non viene lanciato se il progetto ha un pacchetto privato, perché `composer audit` manda a Packagist il nome di ogni pacchetto del lock; né con un repository `path` o `artifact` o con un URL locale, perché eseguirebbe git dentro quella cartella; né con un'impostazione `config` oltre quelle comuni (`sort-packages`, `optimize-autoloader`, `preferred-install`, `allow-plugins`, `platform` e poche altre). Packagist e OSV completano il quadro, solo per i pacchetti pubblici. Con `npmScopes` in `.yarnrc.yml` nessun pacchetto con scope esce dalla macchina. Il package manager viene dal `PATH`, mai da dentro il repository. Una cartella `.deps-review/` tracciata da git o che è un link viene rifiutata prima di fare qualsiasi cosa, e quando git non può confermare che la cartella è fuori dal repository la scelta salvata non vale e la domanda torna.
+- `/deps-review prs` legge con `gh api` le pull request aperte di Dependabot e Renovate, ricava da titolo e corpo i pacchetti e la versione di arrivo (anche gruppi Dependabot e tabelle Renovate) e giudica ciascuna con le prove di `audit`, alla versione della pull request: `merge` (porta un beneficio con fonte e il codice non usa API che cambia; prima quelle che correggono un advisory), `update-code` (il codice usa un'API rimossa, deprecata o cambiata, con file e riga), `check` (le prove non bastano: pacchetto privato, file oltre manifest e lockfile, autore diverso dall'app Dependabot o Renovate, aggiornamento major con note di rilascio lette solo in parte) oppure `wait` (niente con fonte tra la tua versione e quella proposta). I verdetti finiscono in `.deps-review/prs.md`. La skill legge soltanto: unire, chiudere e commentare restano a te.
 - Lo stato resta in `.deps-review/` alla radice del repository, esclusa da git tramite `.git/info/exclude`. Ogni problema tiene il suo numero `DEP-` tra un'esecuzione e l'altra, e ogni esecuzione finisce con il comando successivo da lanciare.

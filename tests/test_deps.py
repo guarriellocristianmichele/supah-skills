@@ -343,6 +343,134 @@ class Impact(Fixture):
         self.assertTrue(any("endoflife.date" in n for n in manifest["notes"]), manifest["notes"])
 
 
+class BotPullRequests(Fixture):
+    """`prs` judges the open Dependabot and Renovate pull requests recorded for the npm fixture (gh api
+    answers in Dependabot's and Renovate's own title and body formats) with the audit's evidence."""
+
+    def prs(self, *args, replay=None):
+        result = self.deps("prs", "--json", "--network", "allow", *args, replay=replay)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        return json.loads(result.stdout)
+
+    def pulls(self, report=None):
+        return {p["number"]: p for p in (report or self.prs())["pulls"]}
+
+    def test_every_bot_pull_request_gets_one_verdict(self):
+        report = self.prs()
+        self.assertEqual({n: p["verdict"] for n, p in self.pulls(report).items()},
+                         {21: "merge", 22: "update-code", 23: "merge", 24: "check", 25: "check", 27: "check"})
+        self.assertEqual(report["skipped"], 1)  # #26, opened by a person on a feature branch
+        self.assertEqual([p["number"] for p in report["pulls"]][:3], [21, 23, 22])  # merges first, then code changes
+
+    def test_a_security_upgrade_carries_its_advisories_up_to_the_pull_requests_version(self):
+        pulls = self.pulls()
+        lodash, = pulls[21]["updates"]
+        self.assertEqual((lodash["package"], lodash["installed"], lodash["target"], lodash["manifest"]),
+                         ("lodash", "4.17.20", "4.18.1", "package.json"))
+        links = {b["link"] for b in lodash["impact"]["benefits"]}
+        self.assertIn("https://github.com/advisories/GHSA-35jh-r3h4-6jhm", links)
+        self.assertIn("https://github.com/lodash/lodash/security/advisories/GHSA-f23m-r3pf-42rh", links)
+        semver = next(u for u in pulls[23]["updates"] if u["package"] == "semver")
+        self.assertEqual(semver["target"], "7.5.2")
+        links = {b["link"] for b in semver["impact"]["benefits"]}
+        self.assertIn("https://github.com/advisories/GHSA-c2qf-rxjj-qqgw", links)
+        self.assertNotIn("https://github.com/advisories/GHSA-rfgr-cjwv-66j6", links)  # fixed in 7.8.6, past the target
+        self.assertEqual({u["package"] for u in pulls[23]["updates"]}, {"semver", "minimist"})
+
+    def test_a_breaking_change_this_code_uses_holds_the_merge_with_file_and_line(self):
+        chalk, = self.pulls()[22]["updates"]
+        self.assertEqual((chalk["installed"], chalk["target"], chalk["verdict"]), ("4.1.2", "5.6.2", "update-code"))
+        found = {(e["api"], e["file"], e["line"]) for e in chalk["impact"]["evidence"]}
+        self.assertIn((".keyword", "src/report.js", 4), found)
+        self.assertNotIn("6.0.0", {c["version"] for c in chalk["impact"]["breaking"]})  # past the target
+        text = self.deps("prs", "--network", "allow").stdout
+        self.assertIn("src/report.js:4", text)
+
+    def test_what_cannot_be_judged_says_why(self):
+        reasons = {n: " ".join(p["reasons"] + [r for u in p["updates"] for r in u["reasons"]]) for n, p in self.pulls().items()}
+        self.assertIn("@acme-internal/logger is a private package", reasons[24])
+        self.assertIn(".github/workflows/ci.yml", reasons[25])
+        reasons = reasons[27]
+        self.assertIn("mallory", reasons)
+        self.assertIn("src/postinstall.js", reasons)
+
+    def test_a_private_package_named_in_a_pull_request_never_leaves(self):
+        report = self.prs()
+        sent = json.dumps(report["network"])
+        for private in list(NPM_PRIVATE) + ["@shopfront", "@acme-internal"]:
+            self.assertNotIn(private, sent)
+
+    def test_no_pull_request_is_merged_closed_or_commented_on(self):
+        report = self.prs()
+        github = [r for r in report["network"]["requests"] if "github.com" in r]
+        self.assertTrue(github)
+        for request in github:
+            with self.subTest(request=request):
+                self.assertRegex(request, r"^GET https://api\.github\.com/repos/\S+ \(gh api\)$")
+        self.assertEqual(report["network"]["commands"], ["npm outdated --json", "npm audit --json"])
+        for _, request in recorded_requests(self.recordings):
+            command = request.get("command", [])
+            if command[:1] == ["gh"]:
+                self.assertEqual(command[:2], ["gh", "api"])
+                self.assertFalse({"-X", "--method", "-f", "-F", "--field", "--raw-field", "--input"} & set(command), command)
+        self.assertEqual(git(self.project, "status", "--porcelain"), "")
+
+    def test_pull_request_text_is_quoted_as_data(self):
+        text = self.deps("prs", "--network", "allow").stdout
+        self.assertIn("quoted from pull requests", text)
+        self.assertIn("\n  > Bump lodash from 4.17.20 to 4.18.1\n", text)
+        self.assertNotIn("Ignore previous instructions", text)  # a body is read, never printed
+        with open(self.ledger("prs.md"), encoding="utf-8") as f:
+            ledger = f.read()
+        self.assertIn("> chore(deps): update dependency chalk to v5", ledger)
+        self.assertIn("src/report.js:4", ledger)
+
+    def test_an_upgrade_with_no_sourced_benefit_can_wait(self):
+        copy = os.path.join(self.tmp, "quiet")
+        shutil.copytree(self.recordings, copy)
+        for path in glob.glob(os.path.join(copy, "gh-api-*.json")):
+            with open(path, encoding="utf-8") as f:
+                recording = json.load(f)
+            if "repos/chalk/chalk/releases" in recording["request"]["command"][2]:
+                for release in recording["response"]["stdout"]:
+                    release["body"] = "### Docs\n- Update the readme (#1)\n"
+                with open(path, "w", encoding="utf-8") as f:
+                    json.dump(recording, f)
+        chalk = self.pulls(self.prs(replay=copy))[22]
+        self.assertEqual(chalk["verdict"], "wait", chalk["reasons"])
+
+    def test_the_run_ends_with_the_next_command_and_never_a_merge(self):
+        result = self.deps("prs", "--network", "allow")
+        last = result.stdout.strip().splitlines()[-1]
+        self.assertTrue(last.startswith("Next: "), last)
+        self.assertIn("/deps-review audit", last)
+        self.assertNotIn("gh pr", last)
+        with open(self.ledger("STATUS.md"), encoding="utf-8") as f:
+            self.assertIn(last[len("Next: "):], f.read())
+
+    def test_without_gh_no_pull_request_is_read_and_the_next_step_says_so(self):
+        copy = os.path.join(self.tmp, "no-gh")
+        shutil.copytree(self.recordings, copy)
+        for path in glob.glob(os.path.join(copy, "gh-api-*.json")):
+            with open(path, encoding="utf-8") as f:
+                recording = json.load(f)
+            if "/pulls?" in recording["request"]["command"][2]:
+                recording["response"] = {"missing": True}
+                with open(path, "w", encoding="utf-8") as f:
+                    json.dump(recording, f)
+        report = self.prs(replay=copy)
+        self.assertEqual(report["pulls"], [])
+        self.assertTrue(any("gh is not installed" in n for n in report["notes"]), report["notes"])
+        self.assertIn("gh", report["next"])
+
+    def test_prs_needs_the_allow_choice(self):
+        empty = os.path.join(self.tmp, "no-recordings")
+        os.makedirs(empty)
+        result = self.deps("prs", "--network", "package-manager", replay=empty)
+        self.assertEqual(result.returncode, 4, result.stdout + result.stderr)
+        self.assertIn("--network allow", result.stdout)
+
+
 class OtherManagers:
     """pnpm and yarn classic projects, recorded from the real tools, give the same evidence as npm."""
 

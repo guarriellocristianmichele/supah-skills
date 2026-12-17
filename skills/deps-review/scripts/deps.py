@@ -2,12 +2,14 @@
 """deps-review: a project's dependencies with sources. Stdlib only.
 
   deps.py audit [path] [--network allow|package-manager|offline] [--json]
+  deps.py prs [--network allow] [--json]
 
 audit finds every manifest under path (default: the repository root), runs the package manager's own
 outdated and audit commands, fills the gaps from OSV and the public registry, reads each upgrade's
 GitHub releases (gh api) for what it brings and what it breaks, searches the code for the APIs it
 removes or deprecates, adds end-of-life dates from endoflife.date, and writes the ledger in
-.deps-review/ at the repository root. It changes no tracked file.
+.deps-review/ at the repository root. It changes no tracked file. prs judges the open Dependabot and
+Renovate pull requests with the same evidence (prs.py).
 
 The first run needs a network choice; without one in the ledger or on the command line it sends nothing
 and exits 4 with the options:
@@ -235,8 +237,14 @@ def main(argv=None):
     p.add_argument("path", nargs="?", help="folder to search for manifests (default: the repository root)")
     p.add_argument("--network", choices=CHOICES, help="record the network choice and use it")
     p.add_argument("--json", action="store_true", help="print the report as JSON")
+    p = sub.add_parser("prs", help="judge the open Dependabot and Renovate pull requests; merges and comments on none")
+    p.add_argument("--network", choices=CHOICES, help="record the network choice and use it (prs needs allow)")
+    p.add_argument("--json", action="store_true", help="print the verdicts as JSON")
     args = parser.parse_args(argv)
     try:
+        if args.mode == "prs":
+            import prs  # imports this module back for discover, ask and impact_lines
+            return prs.review(args)
         return audit(args)
     except ReplayMiss as e:
         print("deps.py: %s" % e, file=sys.stderr)

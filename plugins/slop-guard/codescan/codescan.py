@@ -21,10 +21,10 @@
 
 Python is read with ast and tokenize, so comments, strings and structure are exact; a file
 whose syntax this interpreter cannot parse is reported as skipped. JavaScript and TypeScript
-are read line by line with regular expressions, so their rules are narrower. PHP is read by
-PHP's own tokenizer when a php binary is on PATH (one call per scan), else line by line like
-JavaScript, without the rules that need a function's structure; Blade templates (.blade.php) get the
-comment rules only. Every hit and file names its reader: ast, tokenizer or line-patterns (ADR 0022).
+are read by a small lexer (comments, strings, template and regex literals, JSX text) and regular
+expressions, so their rules are narrower. PHP is read by PHP's own tokenizer when a php binary is on
+PATH (one call per scan), else by the same lexer and patterns, without the rules that need a
+function's structure; Blade templates (.blade.php) get the comment rules only, in {{-- --}} and @php. Every hit and file names its reader: ast, tokenizer or line-patterns (ADR 0022).
 
 Tiers: S = one hit is enough; M = fix unless there is a keep reason; W = review only.
 Keep file: TSV lines `rule<TAB>matched text<TAB>reason`; matching hits count as resolved.
@@ -125,7 +125,7 @@ def comment_hits(text, line, next_code):
 # ---------- Python ----------
 
 def py_comments(source):
-    lines = source.splitlines()
+    lines = source.split("\n")
     out = []
     try:
         tokens = list(tokenize.generate_tokens(io.StringIO(source).readline))
@@ -255,9 +255,12 @@ def py_hits(source):
     with warnings.catch_warnings():  # invalid escapes in the scanned code are not our report
         warnings.simplefilter("ignore")
         tree = ast.parse(source)
-    lines = source.splitlines()
+    lines = source.split("\n")
     hits = py_comments(source)
     owner = {id(f): c for c in ast.walk(tree) if isinstance(c, ast.ClassDef) for f in c.body}
+    overloaded = {f.name for f in ast.walk(tree) if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef))
+                  and any((d.id if isinstance(d, ast.Name) else getattr(d, "attr", "")) == "overload"
+                          for d in f.decorator_list)}  # the implementation's signature covers its overloads
     nested = {id(n) for f in ast.walk(tree) if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef))
               for n in own_scope(f) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}  # callbacks, mostly
     for node in ast.walk(tree):
@@ -274,9 +277,9 @@ def py_hits(source):
                     (returns_const(node.body, False) and returns_const(node.orelse, True)):
                 hits.append(("bool-return", node.lineno, lines[node.lineno - 1].strip()))
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            if forwards(node):
+            if forwards(node) and node.name not in overloaded:
                 hits.append(("forwarding-wrapper", node.lineno, "def %s" % node.name))
-            if free_signature(node, owner.get(id(node))):
+            if free_signature(node, owner.get(id(node))) and node.name not in overloaded:
                 if isinstance(node, ast.AsyncFunctionDef) and never_awaits(node):
                     hits.append(("async-without-await", node.lineno, "async def %s" % node.name))
                 unused = [] if id(node) in nested else unused_params(node)
@@ -309,95 +312,296 @@ def py_hits(source):
 
 JS_CATCH_RETHROW = re.compile(r"catch\s*\(\s*(\w+)\s*\)\s*\{\s*throw\s+\1\s*;?\s*\}")
 JS_EMPTY_CATCH = re.compile(r"catch\s*(\(\s*\w*\s*\))?\s*\{\s*\}")
-JS_FORWARD = re.compile(r"(?:export\s+)?(?:async\s+)?function\s+(\w+)\s*\(([^)]*)\)\s*(?::\s*[^{]+)?\{\s*"
+# a return type stops at the statement's end, so a declaration with no body costs no scan to the file's end
+JS_FORWARD = re.compile(r"(?:export\s+)?(?:async\s+)?function\s+(\w+)\s*\(([^)]*)\)\s*(?::\s*[^{;]+)?\{\s*"
                         r"return\s+(?:await\s+)?([\w.]+)\s*\(([^)]*)\)\s*;?\s*\}")
 
 
-JS_ASYNC = re.compile(r"\basync\s+(?:function\b\s*(?P<gen>\*)?\s*(?P<fn>[\w$]*)\s*\(|(?P<mgen>\*)?\s*"
-                      r"(?P<method>[\w$]+)\s*\(|(?P<arrow>\()|(?P<single>[\w$]+)\s*=>)")
-JS_FUNCTION = re.compile(r"\bfunction\b\s*\*?\s*([\w$]+)\s*\(")
+# a TypeScript generic between a function's name and its parameters, one level of nesting: <K, V extends Map<K>>
+JS_GENERIC = r"(?:<[^()<>]*(?:<[^()<>]*>[^()<>]*)*>\s*)?"
+JS_ASYNC = re.compile(r"\basync(?:\s+(?:function\b\s*(?P<gen>\*)?\s*(?P<fn>[\w$]*)\s*%s\(|(?P<mgen>\*)?\s*"
+                      r"(?P<method>[\w$]+)\s*%s\(|(?P<single>[\w$]+)\s*=>)|\s*(?P<arrow>\())" % (JS_GENERIC, JS_GENERIC))
+JS_FUNCTION = re.compile(r"\bfunction\b\s*\*?\s*([\w$]+)\s*%s\(" % JS_GENERIC)
 JS_SUBCLASS = re.compile(r"\bclass\b[^{;]*\b(?:extends|implements)\b[^{]*\{")
 JS_BOOL_RETURN = re.compile(r"\s*(?P<b1>\{\s*)?return\s+(?P<v1>true|false)\s*;?\s*(?(b1)\})\s*else\s*"
                             r"(?P<b2>\{\s*)?return\s+(?P<v2>true|false)\s*(?:;\s*(?(b2)\})|(?(b2)\}|(?=\n)))")
+# the code before a `/` that makes it a regex literal, and before a `<` that makes it JSX
+JS_REGEX_AFTER = set("(,=:[!&|?{};+-*%<>~^")
+JS_EXPRESSION_WORDS = {"return", "typeof", "instanceof", "in", "of", "new", "delete", "void", "throw", "case", "do",
+                       "else", "yield", "await"}
+JSX_AFTER = set("(,=:?&|!{[;")
+JSX_DEPTH = 40
+PHP_HEREDOC = re.compile(r"<<<[ \t]*(['\"]?)([A-Za-z_]\w*)\1[ \t]*\n")
 
 
-def js_code(source):
-    """The source with comments and the text of strings blanked, newlines kept, so patterns see code
-    only. The expressions in a template literal's ${...} stay code. A quote ends at the line's end, so a
-    regex literal holding one blanks no more than the rest of its line."""
-    out, i, n, depth, templates = list(source), 0, len(source), 0, []
+class _NoJSX(Exception):
+    """Reading JSX went over its budget (text that only looked like JSX): read the file again without it."""
+
+
+def js_scan(source, jsx=False, php=False):
+    """The source with comments and the text of strings, regex literals and JSX blanked, newlines kept, so
+    patterns see code only and offsets equal the source's; and each comment as (start, end, "line" or
+    "block"). The expressions in a template literal's ${...} and a JSX {...} stay code. A JavaScript quote
+    ends at the line's end. php=True reads PHP: # comments, strings across lines, heredoc and nowdoc
+    bodies, and the HTML outside <?php ... ?> blanked as text."""
+    try:
+        return _lex(source, jsx, php)
+    except (_NoJSX, RecursionError):
+        return _lex(source, False, php)
+
+
+def js_code(source, jsx=False, php=False):
+    return js_scan(source, jsx, php)[0]
+
+
+def _lex(source, jsx, php):
+    out, n, comments = list(source), len(source), []
+    journal = [None]  # (index, character) of each blanked character while a JSX element is tried
+    budget = [4 * n + 10000]
+    unclosed = [-1]  # the end of the last line where a regex literal was tried and never closed
 
     def blank(a, b):
+        log = journal[0]
         for k in range(a, min(b, n)):
             if out[k] != "\n":
+                if log is not None:
+                    log.append((k, out[k]))
                 out[k] = " "
 
-    while i < n:
-        c = source[i]
-        if source.startswith("//", i):
-            j = source.find("\n", i)
-            j = n if j < 0 else j
-        elif source.startswith("/*", i):
-            j = source.find("*/", i + 2)
-            j = n if j < 0 else j + 2
-        elif c in "'\"":
-            j = i + 1
-            while j < n and source[j] not in (c, "\n"):
-                j += 2 if source[j] == "\\" else 1
-            blank(i + 1, j)
-            i = j + 1
-            continue
-        elif c == "`" or c == "}" and templates and templates[-1] == depth:
-            if c == "}":
-                templates.pop()
-            j = i + 1
-            while j < n and source[j] != "`" and not source.startswith("${", j):
-                j += 2 if source[j] == "\\" else 1
-            blank(i + 1, j)
-            if source.startswith("${", j):
-                templates.append(depth)
-                i = j + 2
-            else:
-                i = j + 1
-            continue
-        else:
-            depth += {"{": 1, "}": -1}.get(c, 0)
-            i += 1
-            continue
+    def tick():
+        if journal[0] is not None:
+            budget[0] -= 1
+            if budget[0] < 0:
+                raise _NoJSX
+
+    def before(i):
+        """The last code character before i, the character before that, and the word it ends."""
+        k = i - 1
+        while k >= 0 and out[k].isspace():
+            k -= 1
+        if k < 0:
+            return "", "", ""
+        w = k
+        while w >= 0 and (out[w].isalnum() or out[w] in "_$"):
+            w -= 1
+        return out[k], out[k - 1] if k else "", "".join(out[w + 1:k + 1])
+
+    def html(i):
+        """PHP: the index of the next <?php, <?= or <?, with the text before it blanked."""
+        j = source.find("<?", i)
+        j = n if j < 0 else j
         blank(i, j)
-        i = j
-    return "".join(out)
+        return j
 
-
-def js_closing(code, at):
-    """The index of the bracket closing the one at code[at], or None."""
-    pairs = {"(": ")", "{": "}", "[": "]"}
-    stack = []
-    for i in range(at, len(code)):
-        c = code[i]
-        if c in pairs:
-            stack.append(pairs[c])
-        elif c in ")}]":
-            if not stack or stack.pop() != c:
+    def element(i, level):
+        """A JSX element from the < at i: its attribute strings and child text blanked, the index after it;
+        None when it is not JSX after all (a TSX generic) or never closes."""
+        if level > JSX_DEPTH:
+            return None
+        j = i + 1
+        if source[j] == ">":
+            j += 1
+        else:
+            k = j
+            while k < n and (source[k].isalnum() or source[k] in "_$.:-"):
+                k += 1
+            rest = source[k:k + 8].lstrip(" \t")
+            if k == j or rest.startswith((",", "extends ")):
                 return None
-            if not stack:
-                return i
-    return None
+            j = k
+            while True:
+                tick()
+                if j >= n:
+                    return None
+                ch = source[j]
+                if ch == ">":
+                    j += 1
+                    break
+                if source.startswith("/>", j):
+                    return j + 2
+                if ch in "'\"":
+                    e = source.find(ch, j + 1)
+                    if e < 0:
+                        return None
+                    blank(j + 1, e)
+                    j = e + 1
+                elif ch == "{":
+                    j = code(j + 1, True, level)
+                elif ch in "<;":
+                    return None
+                else:
+                    j += 1
+        while j < n:
+            tick()
+            if source.startswith("</", j):
+                e = source.find(">", j)
+                return None if e < 0 else e + 1
+            ch = source[j]
+            if ch == "<":
+                e = element(j, level + 1)
+                if e is None:
+                    return None
+                j = e
+            elif ch == "{":
+                j = code(j + 1, True, level)
+            else:
+                blank(j, j + 1)
+                j += 1
+        return None
+
+    def code(i, until_brace, level):
+        depth, templates = 0, []
+        while i < n:
+            tick()
+            c = source[i]
+            if source.startswith("//", i) or php and c == "#" and not source.startswith("#[", i):
+                j = source.find("\n", i)
+                j = n if j < 0 else j
+                if php:  # a PHP line comment also ends at ?>
+                    close = source.find("?>", i, j)
+                    j = j if close < 0 else close
+                comments.append((i, j, "line"))
+                blank(i, j)
+                i = j
+                continue
+            if source.startswith("/*", i):
+                j = source.find("*/", i + 2)
+                j = n if j < 0 else j + 2
+                comments.append((i, j, "block"))
+                blank(i, j)
+                i = j
+                continue
+            if php and source.startswith("?>", i):
+                i = html(i + 2)
+                continue
+            if php and source.startswith("<<<", i):
+                m = PHP_HEREDOC.match(source, i)
+                if m:
+                    end = re.compile(r"^[ \t]*%s\b" % m.group(2), re.M).search(source, m.end())
+                    j = end.start() if end else n
+                    blank(m.end(), j)
+                    i = j
+                    continue
+            if c in "'\"":
+                j = i + 1
+                while j < n and source[j] != c and (php or source[j] != "\n"):
+                    j += 2 if source[j] == "\\" else 1
+                blank(i + 1, j)
+                i = j + 1
+                continue
+            if not php and (c == "`" or c == "}" and templates and templates[-1] == depth):
+                if c == "}":
+                    templates.pop()
+                j = i + 1
+                while j < n and source[j] != "`" and not source.startswith("${", j):
+                    j += 2 if source[j] == "\\" else 1
+                blank(i + 1, j)
+                if source.startswith("${", j):
+                    templates.append(depth)
+                    i = j + 2
+                else:
+                    i = j + 1
+                continue
+            if not php and c == "/" and i > unclosed[0]:
+                prev, _, word = before(i)
+                if prev in JS_REGEX_AFTER or not prev or word in JS_EXPRESSION_WORDS:
+                    j, in_class = i + 1, False
+                    while j < n and source[j] != "\n" and (in_class or source[j] != "/"):
+                        in_class = (in_class or source[j] == "[") and source[j] != "]"
+                        j += 2 if source[j] == "\\" else 1
+                    if j < n and source[j] == "/":
+                        blank(i + 1, j)
+                        i = j + 1
+                        continue
+                    unclosed[0] = j  # no regex closes on the rest of this line: a division, read once
+            if jsx and c == "<" and i + 1 < n and (source[i + 1].isalpha() or source[i + 1] == ">"):
+                prev, prev2, word = before(i)
+                if prev in JSX_AFTER or not prev or word in ("return", "yield", "default") or prev + prev2 == ">=":
+                    top = journal[0] is None
+                    if top:
+                        journal[0] = []
+                    mark, marked = len(journal[0]), len(comments)
+                    e = element(i, level + 1)
+                    if e is None:
+                        for k, ch in reversed(journal[0][mark:]):
+                            out[k] = ch
+                        del journal[0][mark:]
+                        del comments[marked:]
+                    if top:
+                        journal[0] = None
+                    if e is not None:
+                        i = e
+                        continue
+            if c == "{":
+                depth += 1
+            elif c == "}":
+                if depth == 0 and until_brace:
+                    return i + 1
+                depth -= 1
+            i += 1
+        return n
+
+    code(html(0) if php else 0, False, 0)
+    return "".join(out), comments
 
 
-def js_body(code, i, arrow):
-    """The index of the { that opens a body after a parameter list closed at i, past a type annotation;
-    None for a declaration with no body or an arrow with an expression body."""
+def line_starts(text):
+    """Offsets where each line starts, for line_at."""
+    return [0] + [m.end() for m in re.finditer("\n", text)]
+
+
+def line_at(starts, at):
+    return bisect.bisect_right(starts, at)
+
+
+def span_comment_hits(source, comments, lines, starts, is_comment, own_block=False):
+    """Comment rules on the comments a lexer found: an own-line line comment is judged whole, a trailing
+    one for placeholders only (its match is the line in JavaScript, the comment's text in PHP); a block
+    comment for placeholders on each line, or whole when own_block and it is one line on its own, not a
+    docblock (PHP)."""
+    hits = []
+    for start, end, kind in comments:
+        row = line_at(starts, start)
+        text = source[start:end]
+        own = source[starts[row - 1]:start].strip() == ""
+        eol = source.find("\n", end)
+        alone = own and source[end:len(source) if eol < 0 else eol].strip() == ""
+        if kind == "line":
+            body = php_comment_text(text)
+            if own:
+                hits += comment_hits(body, row, next_code_line(lines, row, is_comment))
+            elif PLACEHOLDER.search(body):
+                hits.append(("placeholder", row, body if own_block else lines[row - 1].strip()))
+        elif own_block and alone and "\n" not in text and not text.startswith("/**"):
+            hits += comment_hits(php_comment_text(text), row, next_code_line(lines, row, is_comment))
+        else:
+            for k, part in enumerate(text.split("\n")):
+                if PLACEHOLDER.search(part):
+                    hits.append(("placeholder", row + k, php_comment_text(part)))
+    return hits
+
+
+def js_body(code, i, arrow, pairs):
+    """The index of the { that opens a body after a parameter list closed at i, past a type annotation
+    (whose own parentheses, object types and => are skipped); None for a declaration with no body or an
+    arrow with an expression body."""
     angle = 0
     while i < len(code):
         if code.startswith("=>", i):
-            if not arrow or angle > 0:
-                return None
+            if not arrow or angle > 0:  # a function type inside the annotation
+                i += 2
+                continue
             j = i + 2
             while j < len(code) and code[j].isspace():
                 j += 1
             return j if code[j:j + 1] == "{" else None
         c = code[i]
+        if c in "([" or c == "{" and not arrow and prior(code, i) in (":", "|", "&", "<", ","):
+            close = pairs.get(i)
+            if close is None:
+                return None
+            i = close + 1
+            continue
         angle += {"<": 1, ">": -1}.get(c, 0)
         if angle <= 0:
             if c == "{":
@@ -408,10 +612,20 @@ def js_body(code, i, arrow):
     return None
 
 
+def prior(code, i):
+    """The last character before i that is not blank, or ""."""
+    k = i - 1
+    while k >= 0 and code[k].isspace():
+        k -= 1
+    return code[k] if k >= 0 else ""
+
+
 def js_split(params):
     """Parameters split at top-level commas, so a generic type's comma stays inside its parameter."""
     parts, depth, start = [], 0, 0
     for i, c in enumerate(params):
+        if c == ">" and params[i - 1:i] == "=":  # the arrow of a function type
+            continue
         depth += {"(": 1, "[": 1, "{": 1, "<": 1, ")": -1, "]": -1, "}": -1, ">": -1}.get(c, 0)
         if c == "," and depth == 0:
             parts.append(params[start:i])
@@ -419,16 +633,12 @@ def js_split(params):
     return parts + [params[start:]]
 
 
-def js_line(code, at):
-    return code.count("\n", 0, at) + 1
-
-
-def js_async_hits(code):
+def js_async_hits(code, pairs, starts):
     """async functions, arrows and methods whose braced body never awaits; generators, empty bodies and
     methods of a class that extends or implements another (an override keeps its async) are left out."""
     subclass = []
     for m in JS_SUBCLASS.finditer(code):
-        end = js_closing(code, m.end() - 1)
+        end = pairs.get(m.end() - 1)
         subclass.append((m.end(), end if end is not None else len(code)))
     hits = []
     for m in JS_ASYNC.finditer(code):
@@ -439,30 +649,31 @@ def js_async_hits(code):
         if m.group("single"):
             start = m.end() - 2
         else:
-            close = js_closing(code, m.end() - 1)
+            close = pairs.get(m.end() - 1)
             if close is None:
                 continue
             start = close + 1
-        body = js_body(code, start, arrow=not (m.group("fn") is not None or m.group("method")))
-        end = js_closing(code, body) if body is not None else None
+        body = js_body(code, start, not (m.group("fn") is not None or m.group("method")), pairs)
+        end = pairs.get(body) if body is not None else None
         if end is None or not code[body + 1:end].strip() or re.search(r"\bawait\b", code[body:end]):
             continue
         name = m.group("fn") or m.group("method")
         if not name:
-            before = re.search(r"([\w$]+)\s*[:=]\s*$", code[:m.start()].rsplit("\n", 1)[-1])
+            line = code[max(code.rfind("\n", 0, m.start()) + 1, m.start() - 200):m.start()]
+            before = re.search(r"([\w$]+)\s*[:=]\s*$", line)
             name = before.group(1) if before else "arrow"
-        hits.append(("async-without-await", js_line(code, m.start()), "async %s" % name))
+        hits.append(("async-without-await", line_at(starts, m.start()), "async %s" % name))
     return hits
 
 
-def js_unused_hits(code):
+def js_unused_hits(code, pairs, starts):
     """Named function declarations only (arrows and anonymous functions are mostly callbacks, methods may
     be overrides); only the parameters after the last one read, since earlier ones hold a position."""
     hits = []
     for m in JS_FUNCTION.finditer(code):
-        close = js_closing(code, m.end() - 1)
-        body = js_body(code, close + 1, arrow=False) if close is not None else None
-        end = js_closing(code, body) if body is not None else None
+        close = pairs.get(m.end() - 1)
+        body = js_body(code, close + 1, False, pairs) if close is not None else None
+        end = pairs.get(body) if body is not None else None
         if end is None or not code[body + 1:end].strip() or re.search(r"\b(arguments|eval)\b", code[body:end]):
             continue
         params, names, later = js_split(code[m.end():close]), [], []
@@ -475,18 +686,18 @@ def js_unused_hits(code):
                 for k, n in enumerate(names)]
         unused = trailing_unused(names, used)
         if unused:
-            hits.append(("unused-parameter", js_line(code, m.start()),
+            hits.append(("unused-parameter", line_at(starts, m.start()),
                          "%s: unused %s" % (m.group(1), ", ".join(unused))))
     return hits
 
 
-def js_bool_return_hits(code, source):
+def js_bool_return_hits(code, source, pairs, starts):
     hits = []
     for m in re.finditer(r"\bif\s*\(", code):
-        close = js_closing(code, m.end() - 1)
+        close = pairs.get(m.end() - 1)
         tail = JS_BOOL_RETURN.match(code, close + 1) if close is not None else None
         if tail and tail.group("v1") != tail.group("v2"):
-            hits.append(("bool-return", js_line(code, m.start()),
+            hits.append(("bool-return", line_at(starts, m.start()),
                          re.sub(r"\s+", " ", source[m.start():tail.end()]).strip()))
     return hits
 
@@ -503,27 +714,35 @@ def js_params(text):
     return names
 
 
-def js_hits(source):
-    lines = source.splitlines()
-    hits = []
-    for i, raw in enumerate(lines, 1):
-        s = raw.strip()
-        if s.startswith("//"):
-            hits += comment_hits(s[2:].strip(), i, next_code_line(lines, i, lambda l: l.startswith("//")))
-        elif "//" in s and PLACEHOLDER.search(s.split("//", 1)[1]):
-            hits.append(("placeholder", i, s))
-        if OUTPUT_CALL.search(s) and EMOJI.search(s):
-            hits.append(("emoji-output", i, s))
-    flat = source
+def without_comments(source, comments):
+    out = list(source)
+    for start, end, _ in comments:
+        for k in range(start, end):
+            if out[k] != "\n":
+                out[k] = " "
+    return "".join(out)
+
+
+def js_hits(source, jsx=True):
+    """jsx=False for TypeScript's .ts files, where <T> is a type, not an element."""
+    code, comments = js_scan(source, jsx=jsx)
+    lines, starts, pairs = source.split("\n"), line_starts(source), bracket_pairs(code)
+    hits = span_comment_hits(source, comments, lines, starts, lambda l: l.startswith("//"))
+    plain = without_comments(source, comments).split("\n")
+    for i, (raw, code_line) in enumerate(zip(lines, code.split("\n")), 1):
+        if OUTPUT_CALL.search(code_line) and EMOJI.search(plain[i - 1]):
+            hits.append(("emoji-output", i, raw.strip()))
     for pattern, rule in ((JS_CATCH_RETHROW, "catch-rethrow"), (JS_EMPTY_CATCH, "swallowed-exception")):
-        for m in pattern.finditer(flat):
-            hits.append((rule, flat.count("\n", 0, m.start()) + 1, re.sub(r"\s+", " ", m.group(0))))
-    for m in JS_FORWARD.finditer(flat):
+        for m in pattern.finditer(code):
+            if rule == "swallowed-exception" and source[code.rfind("{", m.start(), m.end()) + 1:m.end() - 1].strip():
+                continue  # a comment inside says why the error is dropped
+            hits.append((rule, line_at(starts, m.start()), re.sub(r"\s+", " ", source[m.start():m.end()])))
+    for m in JS_FORWARD.finditer(code):
         params, args = js_params(m.group(2)), js_params(m.group(4))
         if params and params == args:
-            hits.append(("forwarding-wrapper", flat.count("\n", 0, m.start()) + 1, "function %s" % m.group(1)))
-    code = js_code(source)
-    return hits + js_async_hits(code) + js_unused_hits(code) + js_bool_return_hits(code, source)
+            hits.append(("forwarding-wrapper", line_at(starts, m.start()), "function %s" % m.group(1)))
+    return hits + js_async_hits(code, pairs, starts) + js_unused_hits(code, pairs, starts) + \
+        js_bool_return_hits(code, source, pairs, starts)
 
 
 # ---------- PHP ----------
@@ -545,11 +764,10 @@ PHP_TOKENIZE = (
 PHP_OUTPUT_NAMES = {"printf", "vprintf", "fprintf", "fwrite", "fputs", "error_log", "print_r", "var_dump", "dump",
                     "dd", "writeln", "write", "info", "line", "comment", "error", "warn", "warning", "success",
                     "note", "notice", "debug", "alert", "critical", "emergency", "log", "caution"}
-PHP_OUTPUT = re.compile(r"^\s*(echo|print|exit|die)\b|\b(%s)\s*\(" % "|".join(sorted(PHP_OUTPUT_NAMES)), re.I)
+PHP_OUTPUT = re.compile(r"(?<![\w$>:\\])(echo|print|exit|die)\b|\b(%s)\s*\(" % "|".join(sorted(PHP_OUTPUT_NAMES)), re.I)
 PHP_BLANK = ("T_WHITESPACE", "T_COMMENT", "T_DOC_COMMENT")
 PHP_STRINGS = {"T_CONSTANT_ENCAPSED_STRING", "T_ENCAPSED_AND_WHITESPACE"}
 PHP_STATEMENT_START = {";", "{", "}", "T_OPEN_TAG", "T_OPEN_TAG_WITH_ECHO", "T_CLOSE_TAG"}
-HEREDOC = re.compile(r"<<<\s*['\"]?(\w+)['\"]?\s*$")
 BLADE_COMMENT = re.compile(r"\{\{--(.*?)--\}\}")
 # the last catch of a try that only rethrows its own exception, and an empty catch (its types judged broad or not)
 # (explicit tokens, no two adjacent parts that can match the same text: slop-guard runs these on every save)
@@ -601,7 +819,7 @@ def php_comment_text(line):
 
 
 def php_token_hits(source, tokens):
-    lines = source.splitlines()
+    lines = source.split("\n")
     hits = []
     significant = [i for i, t in enumerate(tokens) if t[0] not in PHP_BLANK]
     for i, (kind, text, row) in enumerate(tokens):
@@ -746,8 +964,8 @@ def php_functions(tokens, sig, pairs):
                 r += 1
             fn["returns"] = "".join(x[1] for x in sig[j + 1:r])
             j = r
-        if j < len(sig) and sig[j][0] == "{" and t[0] == "T_FUNCTION":
-            fn["body"] = (j, php_closing(sig, j, pairs))
+        if j < len(sig) and sig[j][0] == "{" and t[0] == "T_FUNCTION" and j in pairs:  # unclosed: not guessed
+            fn["body"] = (j, pairs[j])
         out.append(fn)
     # docblock and attributes: walk back from `function` over modifiers, attributes, whitespace and comments
     index = {id(t): n for n, t in enumerate(tokens)}
@@ -977,14 +1195,17 @@ def bracket_pairs(code):
     return pairs
 
 
-def php_line_functions(source, lines):
+def php_line_functions(source, lines, code):
     """forwarding-wrapper and bool-return by pattern, as JavaScript is read, with the tokenizer's filters:
     the text since the previous statement holds the function's docblock and attributes."""
-    code, hits = js_code(source), []
+    hits, starts = [], line_starts(code)
     for m in PHP_FORWARD.finditer(code):
         start = max(code.rfind(c, 0, m.start()) for c in ";{}") + 1
         head = source[start:m.start()]
-        params = [re.fullmatch(r"[^$=]*?\$(\w+)\s*", p) for p in m.group("params").split(",")]
+        params = m.group("params").split(",")
+        if len(params) > 1 and not params[-1].strip():  # a trailing comma after the last parameter
+            params.pop()
+        params = [re.fullmatch(r"[^$=]*?\$(\w+)\s*", p) for p in params]
         args = [a.strip() for a in m.group("args").split(",")]
         if args and not args[-1]:
             args.pop()
@@ -992,65 +1213,48 @@ def php_line_functions(source, lines):
                 m.group("callee").lower().startswith("parent:"):
             continue
         if ["$" + p.group(1) for p in params] == args:
-            hits.append(("forwarding-wrapper", js_line(code, m.start()), "function %s" % m.group("name")))
+            hits.append(("forwarding-wrapper", line_at(starts, m.start()), "function %s" % m.group("name")))
     pairs = bracket_pairs(code)
     for m in PHP_IF.finditer(code):
         close = pairs.get(m.end() - 1)
         tail = PHP_BOOL_RETURN.match(code, close + 1) if close is not None else None
         if tail and tail.group("v1").lower() != tail.group("v2").lower():
-            row = js_line(code, m.start())
+            row = line_at(starts, m.start())
             hits.append(("bool-return", row, lines[row - 1].strip()))
     return hits
 
 
+def php_is_comment(s):
+    return s.startswith(("//", "/*", "*")) or s.startswith("#") and not s.startswith("#[")
+
+
 def php_line_hits(source):
-    """Line patterns: own-line // and # comments, placeholders in any comment, output with an emoji, the
-    two catch rules, forwarding-wrapper and bool-return; heredoc bodies and #[attributes] are skipped."""
-    lines = source.splitlines()
-    hits, block, heredoc = [], False, None
-
-    def is_comment(s):
-        return s.startswith(("//", "/*", "*")) or s.startswith("#") and not s.startswith("#[")
-
-    for i, raw in enumerate(lines, 1):
-        s = raw.strip()
-        if heredoc:
-            if re.match(r"%s\b" % re.escape(heredoc), s):
-                heredoc = None
-            continue
-        if block or s.startswith("/*"):
-            block = "*/" not in s
-            single = s.startswith("/*") and not block and not s.startswith("/**")
-            if single and s.endswith("*/"):
-                hits += comment_hits(php_comment_text(s), i, next_code_line(lines, i, is_comment))
-            elif PLACEHOLDER.search(s):
-                hits.append(("placeholder", i, php_comment_text(s)))
-            continue
-        if s.startswith("//") or s.startswith("#") and not s.startswith("#["):
-            hits += comment_hits(php_comment_text(s), i, next_code_line(lines, i, is_comment))
-            continue
-        m = HEREDOC.search(s)
-        if m:
-            heredoc = m.group(1)
-        trailing = re.split(r"//|#(?!\[)", s, maxsplit=1)
-        if len(trailing) == 2 and PLACEHOLDER.search(trailing[1]):
-            hits.append(("placeholder", i, trailing[1].strip()))
-        if PHP_OUTPUT.search(s) and EMOJI.search(s):
-            hits.append(("emoji-output", i, s))
-    for m in PHP_CATCH_RETHROW.finditer(source):
-        row = source.count("\n", 0, m.start()) + 1
+    """Line patterns on PHP read by a small lexer (strings across lines, heredoc and nowdoc, the HTML
+    outside <?php ... ?>, # and // comments): own-line comments, placeholders in any comment, output with
+    an emoji, the two catch rules, forwarding-wrapper and bool-return."""
+    code, comments = js_scan(source, php=True)
+    lines, starts = source.split("\n"), line_starts(source)
+    hits = span_comment_hits(source, comments, lines, starts, php_is_comment, own_block=True)
+    plain = without_comments(source, comments).split("\n")
+    for i, code_line in enumerate(code.split("\n"), 1):
+        if PHP_OUTPUT.search(code_line) and EMOJI.search(plain[i - 1]):
+            hits.append(("emoji-output", i, lines[i - 1].strip()))
+    for m in PHP_CATCH_RETHROW.finditer(code):
+        row = line_at(starts, m.start())
         hits.append(("catch-rethrow", row, lines[row - 1].strip()))
-    for m in PHP_EMPTY_CATCH.finditer(source):
-        if php_type_set(m.group(1)) & PHP_BROAD:
-            row = source.count("\n", 0, m.start()) + 1
+    for m in PHP_EMPTY_CATCH.finditer(code):
+        if php_type_set(m.group(1)) & PHP_BROAD and \
+                not source[code.rfind("{", m.start(), m.end()) + 1:m.end() - 1].strip():
+            row = line_at(starts, m.start())
             hits.append(("swallowed-exception", row, lines[row - 1].strip()))
-    return hits + php_line_functions(source, lines)
+    return hits + php_line_functions(source, lines, code)
 
 
 def blade_hits(source):
-    """Blade templates: {{-- comments --}} only, judged like a code comment above the next line."""
-    lines = source.splitlines()
-    hits, open_at = [], None
+    """Blade templates: {{-- comments --}}, judged like a code comment above the next line, and the //
+    and # comments of @php ... @endphp blocks."""
+    lines = source.split("\n")
+    hits, open_at, in_php = [], None, False
     for i, raw in enumerate(lines, 1):
         s = raw.strip()
         if open_at is not None:
@@ -1058,6 +1262,15 @@ def blade_hits(source):
                 hits.append(("placeholder", i, s.replace("--}}", "").strip()))
             if "--}}" in s:
                 open_at = None
+            continue
+        if in_php:
+            if s.startswith("@endphp"):
+                in_php = False
+            elif s.startswith("//") or s.startswith("#") and not s.startswith("#["):
+                hits += comment_hits(php_comment_text(s), i, next_code_line(lines, i, php_is_comment))
+            continue
+        if s == "@php":
+            in_php = True
             continue
         for m in BLADE_COMMENT.finditer(s):
             own = s.startswith("{{--") and s.endswith("--}}") and m.end() == len(s)
@@ -1105,8 +1318,15 @@ def is_blade(path):
     return path.lower().endswith(".blade.php")
 
 
+def normalize(source):
+    """One newline, \\n, as the readers count lines, and no byte order mark, which ast rejects."""
+    source = source.replace("\r\n", "\n").replace("\r", "\n")
+    return source[1:] if source.startswith("\ufeff") else source
+
+
 def scan_many(items, keep=None, model=None):
     """Scan (source, path) pairs; every PHP file outside Blade is tokenized by one php call."""
+    items = [(normalize(source), path) for source, path in items]
     php = [i for i, (_, path) in enumerate(items) if language(path) == "php" and not is_blade(path)]
     tokens = (php_tokens([items[i][0] for i in php]) if php else None) or [None] * len(php)
     by_item = {i: t or False for i, t in zip(php, tokens)}  # False: tried, read by line patterns
@@ -1115,7 +1335,7 @@ def scan_many(items, keep=None, model=None):
 
 def scan_text(source, path, keep=None, model=None, tokens=None):
     """One file. A PHP file is tokenized here when tokens is None; False means scan_many tried and failed."""
-    lang = language(path)
+    lang, source = language(path), normalize(source)
     result = {"file": path, "lang": lang, "reader": None, "skipped": None, "hits": []}
     if lang is None:
         result["skipped"] = "not Python, JavaScript, TypeScript or PHP"
@@ -1124,7 +1344,7 @@ def scan_text(source, path, keep=None, model=None, tokens=None):
         if lang == "py":
             result["reader"], raw = "ast", py_hits(source)
         elif lang == "js":
-            result["reader"], raw = LINES, js_hits(source)
+            result["reader"], raw = LINES, js_hits(source, jsx=not path.lower().endswith((".ts", ".mts", ".cts")))
         elif is_blade(path):
             result["reader"], raw = LINES, blade_hits(source)
         else:
@@ -1138,7 +1358,7 @@ def scan_text(source, path, keep=None, model=None, tokens=None):
         return result
     keep = keep or {}
     seen = set()
-    lines = source.splitlines()
+    lines = source.split("\n")
     for rule, line, match in sorted(raw, key=lambda h: (h[1], h[0])):
         if (rule, line) in seen:
             continue

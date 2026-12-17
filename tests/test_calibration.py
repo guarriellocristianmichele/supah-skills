@@ -62,8 +62,7 @@ class ShippedCalibration(unittest.TestCase):
 
     def test_rules_exist_in_scanner(self):
         import scan
-        known = {r[0] for r in scan.RULES} | {r[0] for r in scan.FIXES} | {"marked-word", "fragment-run",
-                                                                           "title-case", "quote-mix"}
+        known = {r[0] for r in scan.RULES} | {r[0] for r in scan.FIXES} | {r[0] for r in scan.COMPUTED}
         for key in self.cal["rules"]:
             self.assertIn(key.split("/")[0], known, key)
 

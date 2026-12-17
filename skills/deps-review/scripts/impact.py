@@ -19,6 +19,7 @@ runs on a capped body and capped lines, written so it cannot backtrack. Stdlib o
 import json
 import os
 import re
+import stat
 import unicodedata
 import urllib.parse
 
@@ -302,15 +303,39 @@ def read_release(release, version, base):
 
 # -- the code --------------------------------------------------------------------------------------------
 
+def linked(path):
+    """Whether path is a symlink or, on Windows, a junction (os.path.isjunction is Python 3.12+)."""
+    if os.path.islink(path):
+        return True
+    if hasattr(os.path, "isjunction"):
+        return os.path.isjunction(path)
+    try:
+        return bool(getattr(os.lstat(path), "st_reparse_tag", 0) == getattr(stat, "IO_REPARSE_TAG_MOUNT_POINT", -1))
+    except OSError:
+        return True
+
+
+def inside(path, top):
+    real = os.path.normcase(os.path.realpath(path))
+    return real == top or real.startswith(top.rstrip(os.sep) + os.sep)
+
+
 def code_files(folder, module, root):
     """(path relative to root, lines) of every code file under folder, leaving out dependency and build
-    folders, dot-folders and folders that hold a manifest of their own."""
+    folders, dot-folders and folders that hold a manifest of their own. Never follows a link: a linked
+    file or folder, or any path that resolves outside root, is skipped, so the search reads nothing
+    the project points at elsewhere on the machine."""
+    top = os.path.normcase(os.path.realpath(root))
+    if linked(folder) or not inside(folder, top):
+        return
     for here, dirs, files in os.walk(folder):
         dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and not d.startswith(".")
+                         and not linked(os.path.join(here, d)) and inside(os.path.join(here, d), top)
                          and not any(os.path.isfile(os.path.join(here, d, m)) for m in module.MANIFESTS))
         for name in sorted(files):
             path = os.path.join(here, name)
-            if os.path.splitext(name)[1].lower() not in CODE or os.path.getsize(path) > MAX_FILE:
+            if os.path.splitext(name)[1].lower() not in CODE or linked(path) or not inside(path, top) \
+                    or os.path.getsize(path) > MAX_FILE:
                 continue
             with open(path, encoding="utf-8", errors="replace") as f:
                 yield os.path.relpath(path, root).replace(os.sep, "/"), f.read().splitlines()

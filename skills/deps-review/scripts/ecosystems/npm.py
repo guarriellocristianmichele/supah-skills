@@ -5,6 +5,7 @@ first fixed versions. Stdlib only."""
 import json
 import os
 import re
+import shlex
 import urllib.parse
 
 import osv
@@ -23,8 +24,17 @@ SECTIONS = (("dependencies", False), ("optionalDependencies", False), ("devDepen
 VCS = ("git+", "git:", "git://", "github:", "gitlab:", "bitbucket:", "gist:")
 
 
+NAME_RE = re.compile(r"(@[a-z0-9-~][a-z0-9-._~]*/)?[a-z0-9][a-z0-9-._~]*")  # npm's grammar, no leading - or ~
+VERSION_RE = re.compile(r"\d+\.\d+\.\d+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?")  # semver
+
+
 def upgrade_command(manager, name, version):
-    return {"pnpm": "pnpm add %s@%s", "yarn": "yarn add %s@%s"}.get(manager, "npm install %s@%s") % (name, version)
+    """The command that moves name to version, or None when name is outside npm's grammar or version is not
+    plain semver: both come from command output and lockfiles the project controls, and the command is
+    shown to be run."""
+    if not (isinstance(name, str) and NAME_RE.fullmatch(name) and isinstance(version, str) and VERSION_RE.fullmatch(version)):
+        return None
+    return {"pnpm": "pnpm add %s", "yarn": "yarn add %s"}.get(manager, "npm install %s") % shlex.quote("%s@%s" % (name, version))
 
 
 def runtimes(manifest, root):
@@ -79,35 +89,70 @@ def is_public(url):
     return url.startswith(PUBLIC) or url.replace("http://", "https://", 1).startswith(PUBLIC)
 
 
+NPMRC = r"\s*(@[\w.-]+:)?registry\s*=\s*(\S+)"
+YARNRC = r'\s*"?(@[\w.-]+:)?registry"?\s+"?([^"\s]+)'
+
+
+class Unreadable(Exception):
+    """A config file that exists but cannot be read: what it says about registries is unknown."""
+
+
 def registry_config(folder, stop):
-    """Scopes sent to a registry other than the public one, and whether the default registry is private:
-    and whether every scoped package must stay home: ({scope}, bool, bool). Read from .npmrc (npm, pnpm),
+    """Scopes sent to a registry other than the public one, whether the default registry is private, and
+    whether every scoped package must stay home: ({scope}, bool, bool). Read from .npmrc (npm, pnpm),
     .yarnrc (yarn 1) and .yarnrc.yml (yarn 2+) in folder, every folder above it up to stop and the user's
-    home, and from npm_config_registry. An npmScopes in .yarnrc.yml is never parsed: its presence alone
-    keeps every scoped package home, so a layout this reader does not know cannot leak a name."""
+    home; from the user and global npmrc files npm_config_userconfig and npm_config_globalconfig name; and
+    from the registry variables (npm_config_registry, npm_config_@scope:registry, YARN_NPM_REGISTRY_SERVER,
+    YARN_REGISTRY, YARN_NPM_SCOPES). Fails closed: an npmScopes in .yarnrc.yml or YARN_NPM_SCOPES is
+    never parsed, its presence alone keeps every scoped package home, and a config file that exists but
+    cannot be read keeps every package home."""
     scopes, private_default, all_scoped = set(), False, False
-    default = os.environ.get("npm_config_registry") or os.environ.get("NPM_CONFIG_REGISTRY")
-    if default and not is_public(default):
-        private_default = True
-    for here in folders(folder, stop):
-        for name, pattern in ((".npmrc", r"\s*(@[\w.-]+:)?registry\s*=\s*(\S+)"),
-                              (".yarnrc", r'\s*"?(@[\w.-]+:)?registry"?\s+"?([^"\s]+)')):
-            for line in read_lines(os.path.join(here, name)):
+    environ = {k.lower(): v for k, v in os.environ.items()}
+    for key, value in sorted(environ.items()):
+        scoped = re.fullmatch(r"npm_config_(@[\w.-]+):registry", key)
+        if (scoped or key in ("npm_config_registry", "yarn_npm_registry_server", "yarn_registry")) and not is_public(value):
+            if scoped:
+                scopes.add(scoped.group(1))
+            else:
+                private_default = True
+    if "yarn_npm_scopes" in environ:
+        all_scoped = True
+    files = [(os.path.join(here, name), pattern) for here in folders(folder, stop)
+             for name, pattern in ((".npmrc", NPMRC), (".yarnrc", YARNRC))]
+    files += [(os.path.expanduser(environ[key]), NPMRC) for key in ("npm_config_userconfig", "npm_config_globalconfig")
+              if environ.get(key)]
+    try:
+        for path, pattern in files:
+            for line in config_lines(path):
                 match = re.match(pattern, line)
                 if match and not is_public(match.group(2)):
                     if match.group(1):
                         scopes.add(match.group(1)[:-1])
                     else:
                         private_default = True
-        yml = read_lines(os.path.join(here, ".yarnrc.yml"))
-        scoped = any("npmScopes" in line for line in yml)
-        all_scoped = all_scoped or scoped  # scopes there are not parsed: every scoped package stays home
-        for line in yml:  # a server outside npmScopes, wherever it sits on the line, sets the default
-            server = re.search(r"""npmRegistryServer["']?\s*:\s*["']?([^"'\s,}]+)""", line)
-            nested = line[:1].isspace() or "{" in line
-            if server and not is_public(server.group(1)) and not (scoped and nested):
-                private_default = True
+        for here in folders(folder, stop):
+            yml = config_lines(os.path.join(here, ".yarnrc.yml"))
+            scoped = any("npmScopes" in line for line in yml)
+            all_scoped = all_scoped or scoped  # scopes there are not parsed: every scoped package stays home
+            for line in yml:  # a server outside npmScopes, wherever it sits on the line, sets the default
+                server = re.search(r"""npmRegistryServer["']?\s*:\s*["']?([^"'\s,}]+)""", line)
+                nested = line[:1].isspace() or "{" in line
+                if server and not is_public(server.group(1)) and not (scoped and nested):
+                    private_default = True
+    except Unreadable:
+        return scopes, True, True
     return scopes, private_default, all_scoped
+
+
+def config_lines(path):
+    """The lines of a config file, none when it does not exist; Unreadable when it exists but cannot be read."""
+    if not os.path.lexists(path):
+        return []
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return f.read().splitlines()
+    except OSError:
+        raise Unreadable(path)
 
 
 def read_lines(path):
@@ -117,12 +162,44 @@ def read_lines(path):
         return f.read().splitlines()
 
 
+PACKAGE_MANAGER = re.compile(r"(npm|pnpm|yarn)@\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+sha(1|224|256|384|512)\.[0-9a-f]+)?")
+RANGE = re.compile(r"[0-9xX*^~<>=|. -]{1,60}")
+
+
+def package_manager_field(path):
+    """Why the package.json at path would make Corepack fetch and run a package manager the project
+    chooses, or None. Only a plain `name@semver` (+ hash) packageManager, and a devEngines.packageManager
+    naming npm, pnpm or yarn with a plain range, pass: a URL, a tag or anything unreadable does not."""
+    if not os.path.exists(path):
+        return None
+    try:
+        package = read_json(path)
+    except (OSError, ValueError):
+        return "packageManager unreadable in %s" % os.path.basename(path)
+    if not isinstance(package, dict):
+        return "packageManager unreadable in %s" % os.path.basename(path)
+    if "packageManager" in package and not (isinstance(package["packageManager"], str)
+                                            and PACKAGE_MANAGER.fullmatch(package["packageManager"])):
+        return "packageManager in package.json"
+    engines = package.get("devEngines")
+    wanted = engines.get("packageManager") if isinstance(engines, dict) else None
+    for item in wanted if isinstance(wanted, list) else [wanted] if wanted is not None else []:
+        if not (isinstance(item, dict) and item.get("name") in ("npm", "pnpm", "yarn")
+                and (item.get("version") is None or isinstance(item["version"], str) and RANGE.fullmatch(item["version"]))):
+            return "devEngines.packageManager in package.json"
+    return None
+
+
 def runs_project_code(manager, folder, stop):
     """The project file that could make the package manager run the project's own code, or None. Fails
-    closed: any pnpmfile, or the word pnpmfile in .npmrc, pnpm-workspace.yaml or package.json (pnpm 10
-    has no --ignore-pnpmfile for outdated and audit); yarnPath or plugins anywhere in .yarnrc.yml, or
-    yarn-path anywhere in .yarnrc."""
+    closed: a packageManager field that is not a plain version, in the package.json of folder or of a folder
+    above it (Corepack would fetch and run the binary it names); any pnpmfile, or the word pnpmfile in
+    .npmrc, pnpm-workspace.yaml or package.json (pnpm 10 has no --ignore-pnpmfile for outdated and audit);
+    yarnPath or plugins anywhere in .yarnrc.yml, or yarn-path anywhere in .yarnrc."""
     for here in list(folders(folder, stop))[:-1]:
+        reason = package_manager_field(os.path.join(here, "package.json"))
+        if reason:
+            return reason
         if manager == "pnpm":
             for name in sorted(os.listdir(here)):
                 if name.lower().startswith(".pnpmfile"):
@@ -137,6 +214,14 @@ def runs_project_code(manager, folder, stop):
                     if key.lower() in text:
                         return "%s in %s" % (key, name)
     return None
+
+
+def stays_off_public(name, spec, npmrc, private_default):
+    """Whether the package manager's outdated keeps a private declared name off the public registry: a
+    path or workspace dependency is read from disk, a scope .npmrc maps goes to that registry, and with a
+    private default registry every name goes there (npm 10.9: `npm outdated --loglevel http`)."""
+    scope = name.split("/")[0] if name.startswith("@") else None
+    return spec_reason(spec) in ("path", "workspace") or scope in npmrc or private_default
 
 
 def spec_reason(spec):
@@ -379,10 +464,14 @@ def audit(manifest, transport):
     for name, (spec, dev) in sorted(declared.items()):
         result["dependencies"].append({"name": name, "declared": spec, "installed": first_version(locked, name), "dev": dev})
 
-    # the package manager first, unless the project would make it run code of its own
+    # the package manager first, unless the project would make it run code of its own or send a private name
     outdated, advisories = {}, []
     from_registry = not transport.commands_allowed  # latest versions from the registry instead
     project_code = runs_project_code(manager, folder, root) if transport.commands_allowed else None
+    # outdated asks a registry about each declared name: one a scope maps elsewhere, or a path, stays off
+    # the public registry; audit posts every locked name, so any private package keeps it from running
+    asked = [n for n, (spec, _) in sorted(declared.items())
+             if n in reasons and not stays_off_public(n, spec, npmrc, private_default)]
     if project_code:
         from_registry = True
         notes.append("%s not run: %s would run the project's own code; latest versions come from the registry "
@@ -396,7 +485,11 @@ def audit(manifest, transport):
             commands = (None, ["yarn", "npm", "audit", "--json"])
             from_registry = True
             notes.append("yarn 2+ has no outdated command: latest versions come from the registry")
-        if commands[0]:
+        if commands[0] and asked:
+            from_registry = True
+            notes.append("%s outdated not run: it would ask the default registry about %s (%s); latest versions "
+                         "come from the registry for public packages" % (manager, asked[0], reasons[asked[0]]))
+        elif commands[0]:
             answer = transport.run(commands[0], folder, env)
             if answer is None:
                 from_registry = True
@@ -411,15 +504,20 @@ def audit(manifest, transport):
                     if name and current and latest and versions.older(current, latest):
                         outdated[name] = {"name": name, "installed": current, "wanted": wanted, "latest": latest,
                                           "sources": ["%s outdated" % manager]}
-        answer = transport.run(commands[1], folder, env)
-        if answer is None:
-            notes.append("%s is not installed: advisories come from OSV alone" % manager)
+        if reasons:
+            first = sorted(reasons)[0]
+            notes.append("%s audit not run: it sends every locked name to the registry's audit endpoint, %s (%s) "
+                         "included; advisories come from OSV for public packages" % (manager, first, reasons[first]))
         else:
-            docs = json_lines(answer[1])
-            advisories = audit_entries(manager, docs, locked)
-            problem = None if advisories else error_of(docs, answer[0])
-            if problem:
-                notes.append("%s failed: %s" % (" ".join(commands[1]), problem))
+            answer = transport.run(commands[1], folder, env)
+            if answer is None:
+                notes.append("%s is not installed: advisories come from OSV alone" % manager)
+            else:
+                docs = json_lines(answer[1])
+                advisories = audit_entries(manager, docs, locked)
+                problem = None if advisories else error_of(docs, answer[0])
+                if problem:
+                    notes.append("%s failed: %s" % (" ".join(commands[1]), problem))
     else:
         notes.append("network choice offline: no package manager command, no request; dependencies listed as declared")
 

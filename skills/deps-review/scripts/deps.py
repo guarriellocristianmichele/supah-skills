@@ -37,6 +37,7 @@ import datetime
 import json
 import os
 import re
+import shlex
 import sys
 from collections import Counter
 
@@ -90,23 +91,67 @@ def ask(modules):
     return "\n".join(lines)
 
 
+SHELL_WORD = re.compile(r"[A-Za-z0-9@%+=:,./^<>~!_-]+")
+PLAIN = re.compile(r"[\w@/.:+~^-]{1,200}")  # a name, version, advisory id, severity or folder as printed
+
+
+def shell_safe(command):
+    """Whether command is plain words a shell passes on unchanged: each word made of the characters names
+    and versions use, written exactly as shlex.quote writes it. The last check before a command reaches
+    the Next line, whatever ecosystem built it."""
+    if not isinstance(command, str) or not command.isprintable():
+        return False
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        return False
+    return bool(words) and all(SHELL_WORD.fullmatch(w) for w in words) and " ".join(map(shlex.quote, words)) == command
+
+
+def plain(value):
+    return isinstance(value, str) and bool(PLAIN.fullmatch(value))
+
+
+def upgrade_step(report, advisory, module):
+    """The Next line's upgrade command for one advisory, or None. Reports can come back from run.json, a
+    file on disk, so every value printed is checked here, at print time, not where it was first read."""
+    module = module.get(report.get("ecosystem"))
+    keys = ("package", "advisory", "severity", "first_fixed")
+    if module is None or not isinstance(advisory, dict) or not all(plain(advisory.get(k)) for k in keys) \
+            or not (advisory.get("installed") is None or plain(advisory["installed"])):
+        return None
+    where = os.path.dirname(report.get("path") or "")
+    if where and not plain(where):
+        return None
+    try:  # None when the name or version is not one the ecosystem would quote safely into a shell
+        command = module.upgrade_command(report.get("manager"), advisory["package"], advisory["first_fixed"])
+    except (TypeError, ValueError, AttributeError):
+        return None
+    if not shell_safe(command):
+        return None
+    return "`%s`%s, then `/deps-review audit` (fixes %s, %s, in %s %s)" % (
+        command, " in " + where if where else "", advisory["advisory"], advisory["severity"], advisory["package"],
+        advisory["installed"])
+
+
 def next_step(reports, choice):
     """The command that should follow this run, and why."""
     if choice is None:
         return "ask the user for the network choice, then `/deps-review audit` (deps.py audit --network <choice>)"
+    reports = [r for r in reports if isinstance(r, dict)]
+    for r in reports:
+        r["advisories"] = [a for a in r.get("advisories") or [] if isinstance(a, dict)] if isinstance(r.get("advisories"), list) else []
+        r["outdated"] = r.get("outdated") if isinstance(r.get("outdated"), list) else []
     failed = [r for r in reports if r.get("failed")]
     if failed:
-        return "`/deps-review audit` (%s failed: %s)" % (failed[0]["path"], failed[0]["failed"])
+        path, kind = failed[0].get("path"), re.match(r"\w*", str(failed[0]["failed"])).group(0)
+        return "`/deps-review audit` (%s failed%s)" % (path if plain(path) else "a manifest", ": " + kind if kind else "")
     module = {m.NAME: m for m in ecosystems.load()}
     for report in reports:
-        for a in (a for a in report["advisories"] if a["first_fixed"]):
-            # None when the name or version is not one the ecosystem would quote safely into a shell
-            command = module[report["ecosystem"]].upgrade_command(report["manager"], a["package"], a["first_fixed"])
-            if not command:
-                continue
-            where = os.path.dirname(report["path"])
-            return "`%s`%s, then `/deps-review audit` (fixes %s, %s, in %s %s)" % (
-                command, " in " + where if where else "", a["advisory"], a["severity"], a["package"], a["installed"])
+        for a in (a for a in report["advisories"] if a.get("first_fixed")):
+            step = upgrade_step(report, a, module)
+            if step:
+                return step
     if choice == "offline" and reports:
         return "`/deps-review audit --network allow` (offline lists dependencies only: nothing on outdated versions or advisories)"
     if any(r["advisories"] for r in reports):

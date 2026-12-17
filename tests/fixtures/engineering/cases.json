@@ -96,6 +96,19 @@
       "instances": [
         {"file": "shop/discount.py", "line": 1, "text": "def apply_discount(total_cents, code):"}
       ]
+    },
+    {
+      "category": "analyzer-debt",
+      "dir": "analyzer-debt",
+      "claim": "The project configures PHPStan at level 5; run there on Invoice.php it reports a string passed where Money takes an int. Level 4 reports nothing.",
+      "analyzer": "PHPStan",
+      "config": "phpstan.neon",
+      "level": 5,
+      "reference": {"file": "phpstan.neon", "line": 2, "text": "level: 5"},
+      "instances": [
+        {"file": "src/Invoice.php", "line": 12, "text": "return new Money($row['total']);",
+         "identifier": "argument.type", "message": "Parameter #1 $cents of class Shop\\Money constructor expects int, string given."}
+      ]
     }
   ]
 }

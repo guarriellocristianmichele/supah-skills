@@ -1,0 +1,142 @@
+{
+  "request": {
+    "method": "POST",
+    "url": "https://api.osv.dev/v1/querybatch",
+    "body": {
+      "queries": [
+        {
+          "package": {
+            "name": "ansi-styles",
+            "ecosystem": "npm"
+          },
+          "version": "4.3.0"
+        },
+        {
+          "package": {
+            "name": "chalk",
+            "ecosystem": "npm"
+          },
+          "version": "4.1.2"
+        },
+        {
+          "package": {
+            "name": "color-convert",
+            "ecosystem": "npm"
+          },
+          "version": "2.0.1"
+        },
+        {
+          "package": {
+            "name": "color-name",
+            "ecosystem": "npm"
+          },
+          "version": "1.1.4"
+        },
+        {
+          "package": {
+            "name": "has-flag",
+            "ecosystem": "npm"
+          },
+          "version": "4.0.0"
+        },
+        {
+          "package": {
+            "name": "lodash",
+            "ecosystem": "npm"
+          },
+          "version": "4.17.20"
+        },
+        {
+          "package": {
+            "name": "lru-cache",
+            "ecosystem": "npm"
+          },
+          "version": "6.0.0"
+        },
+        {
+          "package": {
+            "name": "minimist",
+            "ecosystem": "npm"
+          },
+          "version": "1.2.5"
+        },
+        {
+          "package": {
+            "name": "semver",
+            "ecosystem": "npm"
+          },
+          "version": "7.5.1"
+        },
+        {
+          "package": {
+            "name": "supports-color",
+            "ecosystem": "npm"
+          },
+          "version": "7.2.0"
+        },
+        {
+          "package": {
+            "name": "yallist",
+            "ecosystem": "npm"
+          },
+          "version": "4.0.0"
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "results": [
+        {},
+        {},
+        {},
+        {},
+        {},
+        {
+          "vulns": [
+            {
+              "id": "GHSA-29mw-wpgm-hmr9",
+              "modified": "2025-09-29T21:12:31.102523Z"
+            },
+            {
+              "id": "GHSA-35jh-r3h4-6jhm",
+              "modified": "2026-10-17T02:55:38.085813Z"
+            },
+            {
+              "id": "GHSA-r5fr-rjxr-66jc",
+              "modified": "2026-10-17T02:56:15.633068Z"
+            },
+            {
+              "id": "GHSA-xxjr-mmjv-4gpg",
+              "modified": "2026-11-04T03:15:10.832238Z"
+            }
+          ]
+        },
+        {},
+        {
+          "vulns": [
+            {
+              "id": "GHSA-xvch-5gv4-984h",
+              "modified": "2026-03-13T22:11:59.523514Z"
+            }
+          ]
+        },
+        {
+          "vulns": [
+            {
+              "id": "GHSA-c2qf-rxjj-qqgw",
+              "modified": "2026-09-10T03:50:02.224637Z"
+            },
+            {
+              "id": "GHSA-rfgr-cjwv-66j6",
+              "modified": "2026-12-15T21:30:07.545424Z"
+            }
+          ]
+        },
+        {},
+        {}
+      ]
+    }
+  }
+}

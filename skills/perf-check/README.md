@@ -31,7 +31,7 @@ profiler cProfile (python -m cProfile), 1 run of .perf-check/export/bench.py, by
     own s   total s     calls  function
    0.7311    0.7342         1  src/report.py:41(merge_rows)
 
-20 pairs of `python .perf-check/export/bench.py`, before in .perf-check/export/before, after here, tests green
+20 pairs of `python .perf-check/export/bench.py` timed by bench.py, before in .perf-check/export/before, after here, tests green
 before median 0.8123 s  spread 0.0214 s (2.6% of the median: q1 0.8011 s, q3 0.8225 s)  min 0.7962 s  max 0.8410 s
 after median 0.0917 s  spread 0.0031 s (3.4% of the median: q1 0.0903 s, q3 0.0934 s)  min 0.0889 s  max 0.0968 s
 pairs after/before: median 0.113, q1 0.110, q3 0.116; after won 20 of 20
@@ -45,9 +45,24 @@ The script `scripts/bench.py` runs the benchmark several times and reports the m
 
 The profile decides what to change: each change names the function it targets in the profile, and code the profile does not point to stays as it is, even when it looks slow.
 
+## Profilers and timers
+
+The skill uses the tools your machine has, and the report names the one it used. `bench.py tools` lists them.
+
+| Code | Profiler | When |
+| --- | --- | --- |
+| Python | `cProfile` | always, it ships with Python |
+| JavaScript (`.js`, `.mjs`, `.cjs`) | `node --cpu-prof` | Node on `PATH`; it samples, so the report has no call counts |
+| PHP | Xdebug | `php` on `PATH` with the Xdebug extension loaded |
+| PHP | Blackfire | no Xdebug, and `blackfire` on `PATH`: the report has the totals and the link to the profile page in your Blackfire account |
+
+With no profiler for the language, the run still completes: the script times one run itself and the report says `profiler none` and what it looked for.
+
+Whole commands are timed by [`hyperfine`](https://github.com/sharkdp/hyperfine) when it is installed, which subtracts the shell's start-up time; otherwise by the script's own clock. The report and the saved runs name the timer, and `compare` refuses two runs timed differently. A change is always judged by the script's clock, because hyperfine times all the runs of one command before the next and cannot take turns in pairs.
+
 ## Limits
 
-- Profiling is Python only, with `cProfile`. Other languages can be timed as whole commands, and the report says which profiler was used, or that none was.
+- Profiling covers Python, JavaScript on Node and PHP. Other languages are timed as whole commands, and the report says that no profiler was used.
 - Timing is only as steady as your machine: when the spread is above 10% of the median, the script says so. On a busy machine a small gain cannot win enough pairs to count; close builds and browsers, or raise the number of pairs.
 - A worktree holds only the files git tracks: what the benchmark needs that git ignores (`node_modules`, `vendor`, build output) is linked or built there first.
 - The benchmark and test commands run through the shell exactly as written, so the skill never pre-approves them: Claude Code asks you to confirm each one.
@@ -62,4 +77,4 @@ Installazione: `npx skills@latest add guarriellocristianmichele/supah-skills -s 
 - Lo script `scripts/bench.py` esegue il benchmark più volte e riporta la mediana e la dispersione, cioè l'intervallo che contiene la metà centrale delle esecuzioni. Per giudicare una modifica la skill tiene il codice di prima in un worktree git e cronometra le due versioni in 20 coppie, alternando chi parte per prima, così entrambe vedono lo stesso carico della macchina. La modifica è più veloce quando vince così tante coppie che una modifica inutile ci riuscirebbe al massimo una volta su cento, e la coppia mediana migliora almeno del 5%.
 - Il profilo decide cosa cambiare: ogni modifica nomina la funzione del profilo a cui mira, e il codice che il profilo non indica resta com'è.
 - Una modifica che rompe i test non viene misurata. Il report mostra i numeri prima e dopo di ogni modifica tenuta ed elenca quelle annullate, con il motivo.
-- Il profilo vale per Python, con `cProfile`; gli altri linguaggi si misurano come comandi interi. Con una dispersione sopra il 10% della mediana lo script lo segnala: chiudi build e browser o aumenta le coppie.
+- Il profilo usa gli strumenti installati e il report dice quale: `cProfile` per Python, `node --cpu-prof` per JavaScript, Xdebug o Blackfire per PHP. Senza un profiler per il linguaggio l'esecuzione si completa lo stesso, con il tempo misurato dallo script, e il report scrive `profiler none`. I comandi interi li cronometra `hyperfine` se è installato, altrimenti lo script. Con una dispersione sopra il 10% della mediana lo script lo segnala: chiudi build e browser o aumenta le coppie.

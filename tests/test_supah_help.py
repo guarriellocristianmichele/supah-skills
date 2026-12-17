@@ -7,7 +7,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # Commands whose state stays on disk for the next command to read (ADR 0017): the ledger
 # skills by name, and their modes written bare after the first command of a sequence.
-LEDGER_SKILLS = ("/ai-slop-audit", "/ai-slop-design", "/buyer-panel")
+LEDGER_SKILLS = ("/ai-slop-audit", "/ai-slop-design", "/deps-review", "/buyer-panel")
 BARE_MODES = ("audit", "plan", "publish", "fix", "verify", "sweep", "craft", "price", "pitch", "ground")
 SEQUENCE = re.compile(r"\bthen\b|→|\band\b")
 

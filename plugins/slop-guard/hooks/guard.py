@@ -3,7 +3,7 @@
 
   guard.py session   print rules.md; SessionStart adds stdout to Claude's context
   guard.py post      PostToolUse on Write/Edit/MultiEdit: scan only what was just written
-                     (prose: the new text; Python/JS/TS and frontend files: the saved file, keeping
+                     (prose: the new text; Python/JS/TS/PHP and frontend files: the saved file, keeping
                      hits on the new lines; frontend files are compared with the project's design
                      system); unresolved S/M hits go to stderr in one line with exit 2 (Claude
                      reads it), anything else exits 0 with no output
@@ -19,7 +19,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLUGIN = os.path.dirname(HERE)
 PROSE = (".md", ".mdx", ".markdown", ".txt", ".rst")
-CODE = (".py", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts")
+CODE = (".py", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts", ".php")
 DESIGN = (".html", ".htm", ".css", ".scss", ".less", ".jsx", ".tsx", ".vue", ".svelte", ".astro")
 AGENT_DOCS = {"skill.md", "agents.md", "claude.md", "gemini.md", "memory.md"}
 SHOWN = 6

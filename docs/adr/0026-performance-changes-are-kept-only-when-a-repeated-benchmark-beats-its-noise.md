@@ -12,7 +12,9 @@ The skill turns the slow path into a benchmark, one command that runs it on the 
 - `compare` stays for two runs saved apart in time. Its verdict needs the middle halves apart and a gain above both 5% and each run's spread, because drift between them is unknown.
 - `run --test` and `ab --test` run the project's tests before timing, and a red run exits without measuring or saving, so a change that breaks behaviour can never be kept for its speed.
 - With `--metric stdout` the benchmark prints its own seconds, from `timeit`, so interpreter start-up does not dilute a short path. Wall time is the default for whole commands.
-- Standard library only (ADR 0002): `cProfile` and `timeit` always work for Python. Profilers for other languages (Node, Xdebug or Blackfire, `hyperfine` for whole commands) join `profile` as they are added, called only when installed, and the report names the one used.
+- Standard library only (ADR 0002): `cProfile` and `timeit` always work for Python. Other tools are called only when installed, found on `PATH`, and the report names the one used: `node --cpu-prof` for JavaScript, Xdebug and then Blackfire for PHP, `hyperfine` for whole commands. With none for the language, `profile` times one run itself and says `profiler none`, so a run never stops on a missing tool.
+- Xdebug comes before Blackfire: its profile stays on the machine and gives rows the script reads; Blackfire uploads the profile to the user's account and gives totals and a link.
+- `hyperfine` times `run`, not `ab`: it runs every repetition of one command before the next, which is the block design rejected above. It subtracts the shell's start-up, so runs timed by hyperfine and by the script differ by that much, and `compare` refuses to mix them.
 
 ## Considered options
 

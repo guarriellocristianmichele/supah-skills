@@ -24,9 +24,66 @@ print(samples[i])
 '''
 
 
-def bench(cwd, *args):
+def bench(cwd, *args, env=None):
     return subprocess.run([sys.executable, BENCH, *args], cwd=cwd, capture_output=True, text=True,
-                          encoding="utf-8", timeout=600)
+                          encoding="utf-8", timeout=600, env=env)
+
+
+# Stand-ins for tools a machine may lack, each doing what its docs say the real one does.
+FAKE_HYPERFINE = '''import json, os, subprocess, sys
+args = sys.argv[1:]
+out, runs, shell = args[args.index("--export-json") + 1], int(args[args.index("--runs") + 1]), None
+command = args[-1]
+for a in args:
+    if a.startswith("--shell="):
+        shell = a.split("=", 1)[1]
+if shell is None:
+    sys.exit("fake hyperfine: no --shell, so a command with quotes or pipes would not run as written")
+if subprocess.run(command, shell=True).returncode:
+    sys.exit("Error: Command terminated with non-zero exit code 1 in the first benchmark run.")
+times = [float(t) for t in os.environ["FAKE_TIMES"].split(",")][:runs]
+with open(out, "w") as f:
+    json.dump({"results": [{"command": command, "times": times, "exit_codes": [0] * len(times)}]}, f)
+'''
+
+FAKE_NODE = '''import os, shutil, subprocess, sys
+args = sys.argv[1:]
+for i, a in enumerate(args):
+    if a.startswith("--cpu-prof-dir="):
+        shutil.copy(os.environ["FAKE_PROFILE"], os.path.join(a.split("=", 1)[1], "CPU.1.cpuprofile"))
+'''
+
+FAKE_PHP = '''import os, shutil, sys
+args = sys.argv[1:]
+if "-r" in args:
+    print("yes" if os.environ.get("FAKE_XDEBUG") == "yes" else "no", end="")
+    sys.exit(0)
+settings = dict(a.split("=", 1) for a in args if "=" in a and a.startswith("xdebug."))
+if os.environ.get("FAKE_XDEBUG") == "yes" and settings.get("xdebug.mode") == "profile":
+    shutil.copy(os.environ["FAKE_CACHEGRIND"], os.path.join(settings["xdebug.output_dir"], "cachegrind.out.42"))
+'''
+
+FAKE_BLACKFIRE = '''import json, sys
+if sys.argv[1:3] != ["--json", "run"]:
+    sys.exit("fake blackfire: expected --json run")
+print(json.dumps({"envelope": {"wt": 123000, "cpu": 120000, "io": 3000, "pmu": 2097152, "nw": 0}}))
+print("Profile URL: https://blackfire.io/profiles/0b1c2d3e/graph", file=sys.stderr)
+'''
+
+
+def install(tools_dir, name, source):
+    """Put a stand-in for NAME on a PATH made of TOOLS_DIR alone."""
+    script = os.path.join(tools_dir, name + "_fake.py")
+    with open(script, "w", encoding="utf-8") as f:
+        f.write(source)
+    if os.name == "nt":
+        with open(os.path.join(tools_dir, name + ".cmd"), "w", encoding="utf-8") as f:
+            f.write('@"%s" "%s" %%*\n' % (sys.executable, script))
+    else:
+        launcher = os.path.join(tools_dir, name)
+        with open(launcher, "w", encoding="utf-8") as f:
+            f.write('#!/bin/sh\nexec "%s" "%s" "$@"\n' % (sys.executable, script))
+        os.chmod(launcher, 0o755)
 
 
 class Scratch(unittest.TestCase):
@@ -252,6 +309,135 @@ class Fixture(Scratch):
         text = bench(self.before, "profile", "--", "bench.py").stdout
         self.assertIn("cProfile", text)
         self.assertIn("common.py", text)
+
+
+class Tools(Scratch):
+    """Profilers and timers are used when installed and named in the report; without them the run still completes."""
+
+    def setUp(self):
+        super().setUp()
+        self.tools = os.path.join(self.dir, "tools")
+        self.work = os.path.join(self.dir, "work")
+        os.makedirs(self.tools)
+        os.makedirs(self.work)
+        for name in os.listdir(FIXTURE):
+            if os.path.isfile(os.path.join(FIXTURE, name)):
+                shutil.copy(os.path.join(FIXTURE, name), self.work)
+        self.env = dict(os.environ, PATH=self.tools, FAKE_TIMES="0.5,0.25,0.75,0.5,0.5",
+                        FAKE_PROFILE=os.path.join(FIXTURE, "node.cpuprofile"),
+                        FAKE_CACHEGRIND=os.path.join(FIXTURE, "xdebug.cachegrind"))
+
+    def run_bench(self, *args):
+        out = bench(self.work, *args, env=self.env)
+        self.assertNotIn("Traceback", out.stderr)
+        return out
+
+    def test_hyperfine_times_a_whole_command_when_installed(self):
+        install(self.tools, "hyperfine", FAKE_HYPERFINE)
+        out = self.run_bench("run", "--cmd", '%s -c "pass"' % PY, "--runs", "5", "--save", "h.json")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertIn("hyperfine", out.stdout)
+        with open(os.path.join(self.work, "h.json"), encoding="utf-8") as f:
+            data = json.load(f)
+        self.assertEqual((data["timer"], data["median"], data["q1"], data["q3"]), ("hyperfine", 0.5, 0.5, 0.5))
+
+    def test_a_command_failing_under_hyperfine_is_not_a_measurement(self):
+        install(self.tools, "hyperfine", FAKE_HYPERFINE)
+        out = self.run_bench("run", "--cmd", '%s -c "import sys; sys.exit(1)"' % PY, "--runs", "3")
+        self.assertEqual(out.returncode, 3)
+        self.assertIn("non-zero exit code", out.stderr)
+
+    def test_without_hyperfine_the_script_times_the_command(self):
+        out = self.run_bench("run", "--cmd", '%s -c "pass"' % PY, "--runs", "3", "--save", "s.json")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertIn("bench.py", out.stdout)
+        with open(os.path.join(self.work, "s.json"), encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["timer"], "bench.py")
+
+    def test_runs_timed_by_different_timers_are_not_compared(self):
+        self.run_bench("run", "--cmd", '%s -c "pass"' % PY, "--runs", "3", "--save", "s.json")
+        install(self.tools, "hyperfine", FAKE_HYPERFINE)
+        self.run_bench("run", "--cmd", '%s -c "pass"' % PY, "--runs", "3", "--save", "h.json")
+        out = self.run_bench("compare", "s.json", "h.json")
+        self.assertEqual(out.returncode, 2)
+        self.assertIn("hyperfine", out.stderr)
+
+    def test_node_cpu_prof_profiles_a_javascript_benchmark(self):
+        install(self.tools, "node", FAKE_NODE)
+        out = self.run_bench("profile", "--json", "--", "bench.js")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        data = json.loads(out.stdout)
+        self.assertEqual(data["profiler"], "node --cpu-prof")
+        # Worked from the recorded profile: 44 samples in common(), 13 in the arrow function it calls.
+        top, arrow = data["rows"][0], data["rows"][1]
+        self.assertEqual((top["function"], top["calls"]), ("/project/common.js:2(common)", None))
+        self.assertAlmostEqual(top["own"], 0.068713, places=6)
+        self.assertAlmostEqual(top["total"], 0.088792, places=6)
+        self.assertEqual(arrow["function"], "/project/common.js:3(<anonymous>)")
+        text = self.run_bench("profile", "--", "bench.js").stdout
+        self.assertIn("node --cpu-prof", text)
+        self.assertIn("common.js:2(common)", text)
+
+    def test_a_javascript_benchmark_needs_node(self):
+        out = self.run_bench("profile", "--", "bench.js")
+        self.assertEqual(out.returncode, 2)
+        self.assertIn("node", out.stderr)
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_real_node_points_at_the_slow_function(self):
+        out = bench(self.work, "profile", "--json", "--", "bench.js")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        functions = [r["function"] for r in json.loads(out.stdout)["rows"][:3]]
+        self.assertTrue(any(f.startswith("common.js:2(common)") for f in functions), functions)
+
+    def test_xdebug_profiles_a_php_benchmark_when_loaded(self):
+        install(self.tools, "php", FAKE_PHP)
+        self.env["FAKE_XDEBUG"] = "yes"
+        out = self.run_bench("profile", "--json", "--", "bench.php")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        data = json.loads(out.stdout)
+        self.assertEqual(data["profiler"], "Xdebug")
+        # Worked from the fixture, in units of 10 ns: in_array 2e6 + 3e6 own; common 1e6 own + 5e6 in calls.
+        rows = {r["function"]: r for r in data["rows"]}
+        self.assertEqual(data["rows"][0]["function"], "php::in_array")
+        self.assertEqual(rows["php::in_array"], {"function": "php::in_array", "calls": 2, "own": 0.05, "total": 0.05})
+        self.assertEqual(rows["/project/common.php:3(common)"],
+                         {"function": "/project/common.php:3(common)", "calls": 1, "own": 0.01, "total": 0.06})
+        self.assertEqual(rows["/project/bench.php:1({main})"]["total"], 0.062)
+
+    def test_blackfire_profiles_php_when_xdebug_is_not_loaded(self):
+        install(self.tools, "php", FAKE_PHP)
+        install(self.tools, "blackfire", FAKE_BLACKFIRE)
+        out = self.run_bench("profile", "--json", "--", "bench.php")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        data = json.loads(out.stdout)
+        self.assertEqual((data["profiler"], data["url"]), ("Blackfire", "https://blackfire.io/profiles/0b1c2d3e/graph"))
+        self.assertEqual((data["wall"], data["cpu"], data["memory_mb"]), (0.123, 0.12, 2.0))
+        text = self.run_bench("profile", "--", "bench.php").stdout
+        self.assertIn("Blackfire", text)
+        self.assertIn("https://blackfire.io/profiles/0b1c2d3e/graph", text)
+
+    def test_without_a_php_profiler_the_run_completes_with_the_scripts_timing(self):
+        install(self.tools, "php", FAKE_PHP)
+        out = self.run_bench("profile", "--json", "--", "bench.php")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        data = json.loads(out.stdout)
+        self.assertEqual((data["profiler"], data["looked_for"], data["rows"]), ("none", ["Xdebug", "Blackfire"], []))
+        self.assertGreater(data["seconds"], 0)
+        text = self.run_bench("profile", "--", "bench.php").stdout
+        self.assertIn("profiler none", text)
+        self.assertIn("Xdebug and Blackfire", text)
+
+    def test_tools_lists_what_is_installed(self):
+        install(self.tools, "hyperfine", FAKE_HYPERFINE)
+        install(self.tools, "php", FAKE_PHP)
+        out = self.run_bench("tools", "--json")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        found = {name: bool(path) for name, path in json.loads(out.stdout).items()}
+        self.assertEqual(found, {"cProfile": True, "hyperfine": True, "node --cpu-prof": False, "Xdebug": False,
+                                 "Blackfire": False})
+        self.env["FAKE_XDEBUG"] = "yes"
+        self.assertIn("Xdebug", self.run_bench("tools").stdout)
 
 
 if __name__ == "__main__":

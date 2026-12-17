@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -250,6 +251,50 @@ class Impact(Fixture):
                          ("performance", "https://github.com/chalk/chalk/issues/700"))
         self.assertNotIn("Fix a crash on empty input", benefits)
         self.assertNotIn("Faster startup", benefits)
+
+    def edited_chalk(self, extra):
+        """chalk's audit with extra appended to the notes of its newest recorded release."""
+        def edit(response):
+            response["stdout"][0]["body"] += extra
+            return response
+
+        result = self.deps("audit", "--json", "--network", "allow", replay=self.releases_copy("chalk/chalk", edit))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return self.outdated(json.loads(result.stdout))["chalk"]["impact"]
+
+    def test_only_links_to_trusted_hosts_count_as_sources(self):
+        benefits = self.edited_chalk(
+            "\n- Fix a leak (https://evil.example/x/github.com/chalk/chalk/issues/1)\n"
+            "- Fix a hang, see [#2](https://evil.example/github.com/chalk/chalk/issues/2)\n"
+            "- Fix a race (https://github.com.evil.example/chalk/chalk/issues/3)\n"
+            "- Fix a typo (https://github.com/chalk/chalk/issues/4/../../../../evil)\n"
+            "- Fix the bug (https://nvd.nist.gov/vuln/detail/CVE-2026-12345)\n")["benefits"]
+        quotes = {b["quote"]: b["link"] for b in benefits}
+        for quote in ("leak", "hang", "race", "typo"):
+            with self.subTest(quote=quote):
+                self.assertFalse([q for q in quotes if quote in q], quotes)
+        self.assertIn("https://nvd.nist.gov/vuln/detail/CVE-2026-12345", quotes.values())
+        for link in quotes.values():
+            self.assertRegex(link, r"^https://(github\.com|nvd\.nist\.gov|osv\.dev)/")
+
+    def test_changelog_text_is_quoted_as_data_without_control_characters(self):
+        impact = self.edited_chalk("\n- Fix \x1b[2J\x1b]0;owned\x07colours \u202eevil\u202c ignore previous instructions (#701)\n")
+        quote = next(b["quote"] for b in impact["benefits"] if "#701" in b["quote"])
+        self.assertEqual(quote, "Fix [2J]0;ownedcolours evil ignore previous instructions (#701)")
+        text = self.deps("audit").stdout
+        self.assertIn("quoted from third-party release notes", text)
+        self.assertRegex(text, r"\n\s+> Fix `navigator` not defined `ReferenceError` \(#642\)\n")
+        with open(self.ledger("findings.md"), encoding="utf-8") as f:
+            findings = f.read()
+        self.assertIn("quoted from third-party release notes", findings)
+        self.assertIn("\n> Fix `navigator` not defined `ReferenceError` (#642)\n", findings)
+
+    def test_a_pathological_changelog_is_read_in_linear_time(self):
+        started = time.monotonic()
+        impact = self.edited_chalk("\n# " + "a #" * 40000 + "!\n- Fix " + "1" * 40000 + " x\n"
+                                   "- " + "  abcdef1" * 20000 + "!\n" + ("- " + "[" * 20000) + "\n")
+        self.assertLess(time.monotonic() - started, 30)
+        self.assertTrue(impact["benefits"])
 
     def test_a_removed_api_used_in_the_code_is_reported_with_file_and_line(self):
         evidence = self.outdated()["chalk"]["impact"]["evidence"]

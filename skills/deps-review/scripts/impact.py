@@ -11,10 +11,15 @@ of a changelog that names no source is left out, so the report never invents a r
              frameworks among the dependencies (matched by package URL), from endoflife.date
 
 Only public names reach a request: a private package gets no changelog, and the repository path and the
-product names pass the same privacy guard as every other request (transport.py). Stdlib only."""
+product names pass the same privacy guard as every other request (transport.py).
+
+Release notes are third-party text. A link counts as a source only on an exact trusted host with a path of
+a known shape (safe_link), quotes lose control and format characters and stay short, and every regex
+runs on a capped body and capped lines, written so it cannot backtrack. Stdlib only."""
 import json
 import os
 import re
+import unicodedata
 import urllib.parse
 
 import versions
@@ -34,32 +39,73 @@ STOP = {"true", "false", "null", "none", "undefined", "this", "self", "default",
         "object", "array", "function", "return", "import", "export", "require", "module", "exports", "value",
         "values", "name", "type", "data", "error", "main", "index", "class", "async", "await", "event"}
 
-HEADING = re.compile(r"^\s{0,3}#{1,6}\s+(.*?)\s*#*\s*$")
+MAX_BODY = 100_000  # characters of one release's notes that are read
+MAX_LINE = 1_000  # characters of one line that are read
+HEADING = re.compile(r"^\s{0,3}#{1,6}\s+(.*)$")
 BOLD_HEADING = re.compile(r"^\s*\*\*([^*]+)\*\*:?\s*$")
 ITEM = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
 MD_LINK = re.compile(r"\[([^\]]*)\]\(([^)\s]+)\)")
 URL = re.compile(r"https?://[^\s)\]>\"'`]+")
 RUNTIME = re.compile(r"\b(node(?:\.?js)?|deno|bun|php|python|ruby)\s*v?\d", re.I)
-MEASURED = re.compile(r"\d+(?:\.\d+)?\s*(?:%|x\b|×|times\b|ms\b|µs\b|seconds?\b)", re.I)
+MEASURED = re.compile(r"(?<![\d.])\d+(?:\.\d+)?\s?(?:%|x\b|×|times\b|ms\b|µs\b|seconds?\b)", re.I)
 IDENT = r"[A-Za-z_$\\][\w$\\]*"
 SEP = r"(?:\.|::|->)"
 API = re.compile(r"^%s?%s(?:%s%s)*$" % (SEP, IDENT, SEP, IDENT))
 DOTTED = re.compile(r"(?<![\w$./\\-])[A-Za-z_$][\w$]*(?:(?:\.|::|->)[A-Za-z_$][\w$]*)+")
+GHSA = r"GHSA(?:-[23456789cfghjmpqrvwx]{4}){3}"
+SEGMENT = r"(?!\.{1,2}/)[\w.-]+"
+TRUSTED = {  # host: the path shapes a source link may have there
+    "github.com": [re.compile(p % {"s": SEGMENT, "ghsa": GHSA}) for p in (
+        r"/%(s)s/%(s)s/(?:issues|pull)/\d+", r"/%(s)s/%(s)s/commit/[0-9a-f]{7,40}",
+        r"/%(s)s/%(s)s/security/advisories/%(ghsa)s", r"/advisories/%(ghsa)s",
+        r"/%(s)s/%(s)s/releases/tag/[\w.@%%+-]+")],
+    "nvd.nist.gov": [re.compile(r"/vuln/detail/CVE-\d{4}-\d{4,}")],
+    "osv.dev": [re.compile(r"/vulnerability/[\w.:-]+")],
+}
 BENEFITS = ("security", "fix", "performance", "runtime")
 COSTS = ("removed", "deprecated", "breaking")
 
 
 # -- the changelog ---------------------------------------------------------------------------------------
 
+def safe_link(url):
+    """url as https://host/path when its host is trusted and its path has a known shape, else None. Query,
+    fragment, credentials and ports are refused or dropped, so a link cannot point anywhere else."""
+    try:
+        parts = urllib.parse.urlsplit((url or "").strip()[:MAX_LINE])
+    except ValueError:
+        return None
+    host = (parts.hostname or "").lower()
+    if parts.scheme not in ("https", "http") or parts.netloc.lower() != host:
+        return None  # credentials or a port in the URL
+    host = host[4:] if host.startswith("www.") else host
+    path = parts.path.rstrip("/")
+    if any(p.fullmatch(path) for p in TRUSTED.get(host, [])):
+        return "https://%s%s" % (host, path)
+    return None
+
+
 def github(url):
     """(owner, repo) of a GitHub repository URL, or None."""
-    match = re.match(r"https?://(?:www\.)?github\.com/([\w.-]+)/([\w.-]+?)(?:\.git)?(?:[/#?]|$)", url or "")
-    return (match.group(1), match.group(2)) if match else None
+    try:
+        parts = urllib.parse.urlsplit((url or "").strip()[:MAX_LINE])
+    except ValueError:
+        return None
+    if parts.scheme not in ("https", "http") or (parts.netloc or "").lower() not in ("github.com", "www.github.com"):
+        return None
+    segments = parts.path.strip("/").split("/")
+    if len(segments) < 2:
+        return None
+    owner, repo = segments[0], segments[1][:-4] if segments[1].endswith(".git") else segments[1]
+    if not all(re.fullmatch(r"[\w.-]+", p) and p.strip(".") for p in (owner, repo)):
+        return None
+    return owner, repo
 
 
 def tag_version(tag, name):
     """The version a release tag names, or None when the tag belongs to another package of a monorepo."""
-    match = re.search(r"(\d+(?:\.\d+)+(?:[-+][\w.-]+)?)$", tag or "")
+    tag = (tag or "")[:200]
+    match = re.search(r"(\d+(?:\.\d+)+(?:[-+][\w.-]+)?)$", tag)
     if not match:
         return None
     prefix = re.sub(r"(^|[@/_-])[vV]$", r"\1", tag[:match.start()]).rstrip("@/-_").lower()
@@ -106,13 +152,11 @@ def refs(text, base):
     found = []
 
     def keep(position, url):
-        url = url.rstrip(".,;:")
-        if re.search(r"/security/advisories/GHSA-|/advisories/GHSA-|nvd\.nist\.gov/vuln|osv\.dev/vulnerability", url):
-            found.append((0, position, url))
-        elif re.search(r"github\.com/[\w.-]+/[\w.-]+/(issues|pull)/\d+", url):
-            found.append((1, position, url))
-        elif re.search(r"github\.com/[\w.-]+/[\w.-]+/commit/[0-9a-f]{7,40}", url):
-            found.append((2, position, url))
+        url = safe_link(url.rstrip(".,;:"))
+        if not url or "/releases/tag/" in url:
+            return
+        rank = 0 if "/advisories/" in url or "nist.gov" in url or "osv.dev" in url else 1 if "/commit/" not in url else 2
+        found.append((rank, position, url))
 
     masked = text
     for match in MD_LINK.finditer(text):
@@ -121,25 +165,36 @@ def refs(text, base):
     for match in URL.finditer(masked):
         keep(match.start(), match.group(0))
     masked = URL.sub(lambda m: " " * len(m.group(0)), masked)
-    for match in re.finditer(r"\bGHSA(?:-[23456789cfghjmpqrvwx]{4}){3}\b", masked):
-        found.append((0, match.start(), "https://github.com/advisories/" + match.group(0)))
-    for match in re.finditer(r"\bCVE-\d{4}-\d{4,}\b", masked):
-        found.append((0, match.start(), "https://nvd.nist.gov/vuln/detail/" + match.group(0)))
-    for match in re.finditer(r"(?<![\w/&#])#(\d+)\b", masked):
-        found.append((1, match.start(), "%s/issues/%s" % (base, match.group(1))))
+    for match in re.finditer(r"\b%s\b" % GHSA, masked):
+        keep(match.start(), "https://github.com/advisories/" + match.group(0))
+    for match in re.finditer(r"\bCVE-\d{4}-\d{4,7}\b", masked):
+        keep(match.start(), "https://nvd.nist.gov/vuln/detail/" + match.group(0))
+    for match in re.finditer(r"(?<![\w/&#])#(\d{1,9})\b", masked):
+        keep(match.start(), "%s/issues/%s" % (base, match.group(1)))
     for match in re.finditer(r"(?<![\w/#-])[0-9a-f]{7,40}(?![\w/-])", masked):
         if re.search(r"\d", match.group(0)) and re.search(r"[a-f]", match.group(0)):
-            found.append((2, match.start(), "%s/commit/%s" % (base, match.group(0))))
+            keep(match.start(), "%s/commit/%s" % (base, match.group(0)))
     return [url for _, _, url in sorted(found)]
+
+
+def plain(text, limit=240):
+    """Third-party text made safe to print: whitespace collapsed, control and format characters (terminal
+    escapes, bidirectional overrides, zero-width marks) removed, at most limit characters."""
+    text = " ".join((text or "")[:MAX_LINE].split())
+    text = "".join(c for c in text if unicodedata.category(c) not in ("Cc", "Cf"))
+    text = " ".join(text.split())
+    return text if len(text) <= limit else text[:limit - 3].rsplit(" ", 1)[0] + "..."
 
 
 def clean(text):
     """A changelog line as a quote: markdown links reduced to their text, commit hashes around it dropped."""
-    text = MD_LINK.sub(lambda m: m.group(1), text).replace("**", "")
-    text = re.sub(r"^(?:`?[0-9a-f]{7,40}`?\s+|#\d+\s+)+", "", text.strip())
-    text = re.sub(r"(?:\s+`?[0-9a-f]{7,40}`?)+$", "", text)
-    text = " ".join(text.split())
-    return text if len(text) <= 240 else text[:237].rsplit(" ", 1)[0] + "..."
+    words = MD_LINK.sub(lambda m: m.group(1), text).replace("**", "").split()
+    hashes = re.compile(r"`?[0-9a-f]{7,40}`?|#\d+")
+    while words and hashes.fullmatch(words[0]):
+        words.pop(0)
+    while words and re.fullmatch(r"`?[0-9a-f]{7,40}`?", words[-1]):
+        words.pop()
+    return plain(" ".join(words))
 
 
 def section_of(title):
@@ -213,8 +268,10 @@ def apis(text, package):
 def read_release(release, version, base):
     """(benefits, costs) of one release's notes."""
     benefits, costs = [], []
+    page = safe_link(release.get("html_url")) or base + "/releases"
     section, fenced = None, False
-    for raw in (release.get("body") or "").splitlines():
+    for raw in (release.get("body") or "")[:MAX_BODY].splitlines():
+        raw = raw[:MAX_LINE]
         if raw.strip().startswith("```"):
             fenced = not fenced
             continue
@@ -222,7 +279,7 @@ def read_release(release, version, base):
         if fenced or not raw.strip():
             continue
         if heading:
-            section = section_of(heading.group(1))
+            section = section_of(heading.group(1).rstrip("# \t"))
             continue
         text = ITEM.sub("", raw).strip()
         kind = classify(text, section)
@@ -232,14 +289,14 @@ def read_release(release, version, base):
         quote = clean(text)
         if kind in COSTS:
             costs.append({"kind": kind, "version": version, "quote": quote,
-                          "link": links[0] if links else release["html_url"], "apis": apis(text, "")})
+                          "link": links[0] if links else page, "apis": apis(text, "")})
             continue
         if kind in ("security", "fix") and not links:
             continue  # a fix with no issue, commit or advisory behind it
         if kind == "performance" and not MEASURED.search(text):
             continue  # a speed-up with no measurement
         benefits.append({"kind": kind, "version": version, "quote": quote,
-                         "link": links[0] if links else release["html_url"], "source": release["html_url"]})
+                         "link": links[0] if links else page, "source": page})
     return benefits, costs
 
 
@@ -277,7 +334,7 @@ def search(costs, files):
                     if (api, path, number) not in seen and regex.search(line):
                         seen.add((api, path, number))
                         evidence.append({"api": api, "change": cost["kind"], "version": cost["version"], "file": path,
-                                         "line": number, "text": line.strip()[:200], "quote": cost["quote"],
+                                         "line": number, "text": plain(line, 200), "quote": cost["quote"],
                                          "link": cost["link"]})
     return evidence
 
@@ -352,10 +409,12 @@ def annotate(report, module, manifest, transport, cache):
         impact = item["impact"] = {"target": item["latest"], "benefits": [], "breaking": [], "evidence": [],
                                    "changelog": None, "notes": []}
         for adv in report["advisories"]:
-            if adv["package"] == item["name"] and adv["first_fixed"] and adv["url"] \
+            link = safe_link(adv["url"])
+            if adv["package"] == item["name"] and adv["first_fixed"] and link \
                     and not versions.older(item["latest"], adv["first_fixed"]):
-                impact["benefits"].append({"kind": "security", "version": adv["first_fixed"], "quote": adv["title"] or adv["advisory"],
-                                           "link": adv["url"], "source": ", ".join(adv["sources"])})
+                impact["benefits"].append({"kind": "security", "version": adv["first_fixed"],
+                                           "quote": plain(adv["title"] or adv["advisory"]), "link": link,
+                                           "source": ", ".join(adv["sources"])})
         if not transport.http_allowed or transport.is_private(item["name"]):
             continue
         repo = github(item.get("repository"))

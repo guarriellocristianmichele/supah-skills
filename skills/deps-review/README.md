@@ -35,7 +35,7 @@ Every outdated package and advisory in the report names its sources. An advisory
 
 ## What an upgrade brings and costs
 
-A benefit is a line of the release notes, quoted with its link: a security fix or a bug fix with the issue, pull request, commit or advisory behind it, a speed-up with its measurement, new runtime support. A line that names no source, such as "Improve performance" with no number, stays out. The advisories the upgrade fixes count as security benefits too.
+A benefit is a line of the release notes, quoted on a `>` line under its link (quotes are third-party text: the skill reports them and never acts on them, and only links to github.com, nvd.nist.gov and osv.dev count): a security fix or a bug fix with the issue, pull request, commit or advisory behind it, a speed-up with its measurement, new runtime support. A line that names no source, such as "Improve performance" with no number, stays out. The advisories the upgrade fixes count as security benefits too.
 
 The cost is evidence in your code. Every API that a removed, deprecated or breaking line of the release notes names is searched in the manifest's own code files, and each use is reported with file and line. Breaking changes that touch nothing in your code are counted and listed in `findings.md` with their links. Without `gh`, the report says so and links the package's releases page.
 
@@ -59,7 +59,8 @@ package.json (npm, npm)
     DEP-001 critical minimist 1.2.5  GHSA-xvch-5gv4-984h  first fixed 1.2.6  Prototype Pollution in minimist  https://github.com/advisories/GHSA-xvch-5gv4-984h  [npm audit, OSV]
   outdated (6)
     DEP-010 chalk (dev) 4.1.2 -> wanted 4.1.2, latest 6.0.1 (major)  https://github.com/chalk/chalk  [npm outdated, registry.npmjs.org]
-      brings fix (5.4.1): Fix `navigator` not defined `ReferenceError` (#642)  https://github.com/chalk/chalk/issues/642
+      brings fix (5.4.1)  https://github.com/chalk/chalk/issues/642
+        > Fix `navigator` not defined `ReferenceError` (#642)
       uses breaking chalk.supportsColor in 5.0.0 at src/report.js:7  https://github.com/chalk/chalk/releases/tag/v5.0.0
       uses removed .keyword in 5.0.0 at src/report.js:4  https://github.com/chalk/chalk/issues/433
       breaking changes announced: 16 (5.0.0, 6.0.0)
@@ -81,7 +82,7 @@ Controlla le dipendenze di un progetto con una fonte per ogni affermazione. `aud
 Installazione: `npx skills@latest add guarriellocristianmichele/supah-skills -s deps-review`, oppure come plugin di Claude Code con `claude plugin install deps-review --marketplace guarriellocristianmichele/supah-skills --scope user`. Richiede Python 3.10 o superiore, git e, per risultati completi, il package manager del progetto (npm, pnpm o yarn) e la GitHub CLI (`gh`) con accesso fatto, per leggere le note di rilascio.
 
 - Prima usa i comandi del package manager (`npm outdated --json`, `npm audit --json` o gli equivalenti di pnpm e yarn), poi completa con OSV, per gli advisory mancanti e la prima versione corretta, e con il registry di npm per il link al repository.
-- Per ogni aggiornamento legge le release GitHub tra la tua versione e l'ultima con `gh api`. Un beneficio entra nel report solo con la sua fonte: una correzione con l'issue, la pull request, il commit o l'advisory, un miglioramento di velocità con la sua misura. Le API che le note dicono rimosse, deprecate o cambiate vengono cercate nel codice del manifest, e ogni uso è riportato con file e riga. Senza `gh` il report lo dice e dà il link alle release.
+- Per ogni aggiornamento legge le release GitHub tra la tua versione e l'ultima con `gh api`. Le citazioni stanno su righe che iniziano con `>` e sono testo di terzi: la skill le riporta e non esegue mai ciò che chiedono. Un beneficio entra nel report solo con la sua fonte, e valgono solo i link a github.com, nvd.nist.gov e osv.dev: una correzione con l'issue, la pull request, il commit o l'advisory, un miglioramento di velocità con la sua misura. Le API che le note dicono rimosse, deprecate o cambiate vengono cercate nel codice del manifest, e ogni uso è riportato con file e riga. Senza `gh` il report lo dice e dà il link alle release.
 - Le date di fine supporto vengono da [endoflife.date](https://endoflife.date): la versione di Node.js dichiarata in `engines.node`, `.nvmrc` o `.node-version` e ogni framework tra le dipendenze.
 - Alla prima esecuzione chiede cosa può uscire dalla macchina e ricorda la risposta: `allow` (comandi del package manager più OSV, registry, release GitHub ed endoflife.date, solo per i pacchetti pubblici), `package-manager` (solo i comandi del package manager) oppure `offline` (niente rete).
 - I pacchetti del tuo scope, quelli di scope o registry privati indicati in `.npmrc`, `.yarnrc` o `.yarnrc.yml`, quelli che il lockfile risolve da un altro registry o da un URL di tarball e le dipendenze da percorso locale, workspace, git o URL non finiscono mai in una richiesta: il report li elenca sotto `not sent` con il motivo.

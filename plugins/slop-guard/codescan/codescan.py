@@ -101,6 +101,11 @@ def tier_of(rule, lang):
     return tier
 
 
+def next_code_line(lines, i, is_comment):
+    """The first line from lines[i] on that is neither blank nor a comment, stripped; "" when none is left."""
+    return next((l.strip() for l in lines[i:] if l.strip() and not is_comment(l.strip())), "")
+
+
 def comment_hits(text, line, next_code):
     """Rules that judge one comment's text; next_code is the source line it sits above."""
     found = []
@@ -132,12 +137,7 @@ def py_comments(source):
         row = tok.start[0]
         own_line = lines[row - 1][:tok.start[1]].strip() == ""
         text = tok.string.lstrip("#").strip()
-        nxt = ""
-        if own_line:
-            for later in lines[row:]:
-                if later.strip() and not later.strip().startswith("#"):
-                    nxt = later.strip()
-                    break
+        nxt = next_code_line(lines, row, lambda l: l.startswith("#")) if own_line else ""
         if own_line or PLACEHOLDER.search(text):
             out += comment_hits(text, row, nxt)
     return out
@@ -223,18 +223,32 @@ def never_awaits(fn):
                    or isinstance(n, ast.comprehension) and n.is_async for n in own_scope(fn))
 
 
+def trailing_unused(names, used):
+    """unused-parameter in every language: the parameters after the last one read, in order, since a
+    caller fills the earlier ones by position. A None name (self, _x, a variadic) holds its place too."""
+    unused = []
+    for name, read in zip(reversed(names), reversed(used)):
+        if name is None or read:
+            break
+        unused.insert(0, name)
+    return unused
+
+
 def unused_params(fn):
-    """Named parameters the body never reads; *args, **kwargs, self, cls and _names are left out, and so
-    are test functions (pytest passes fixtures by name) and bodies that read locals() or vars()."""
+    """The trailing parameters the body never reads; self, cls, _names and *args hold their place,
+    **kwargs is left out, and so are test functions (pytest passes fixtures by name) and bodies that
+    read locals() or vars()."""
     if fn.name.startswith("test"):
         return []
     a = fn.args
-    params = [p.arg for p in a.posonlyargs + a.args + a.kwonlyargs if p.arg not in ("self", "cls")
-              and not p.arg.startswith("_")]
+    names = [None if p.arg in ("self", "cls") or p.arg.startswith("_") else p.arg
+             for p in a.posonlyargs + a.args + ([a.vararg] if a.vararg else []) + a.kwonlyargs]
+    if a.vararg:
+        names[len(a.posonlyargs) + len(a.args)] = None
     read = {n.id for s in fn.body for n in ast.walk(s) if isinstance(n, ast.Name)}
     if read & {"locals", "vars"}:
         return []
-    return [p for p in params if p not in read]
+    return trailing_unused(names, [n in read for n in names])
 
 
 def py_hits(source):
@@ -355,7 +369,7 @@ def js_code(source):
     return "".join(out)
 
 
-def closing(code, at):
+def js_closing(code, at):
     """The index of the bracket closing the one at code[at], or None."""
     pairs = {"(": ")", "{": "}", "[": "]"}
     stack = []
@@ -414,7 +428,7 @@ def js_async_hits(code):
     methods of a class that extends or implements another (an override keeps its async) are left out."""
     subclass = []
     for m in JS_SUBCLASS.finditer(code):
-        end = closing(code, m.end() - 1)
+        end = js_closing(code, m.end() - 1)
         subclass.append((m.end(), end if end is not None else len(code)))
     hits = []
     for m in JS_ASYNC.finditer(code):
@@ -425,12 +439,12 @@ def js_async_hits(code):
         if m.group("single"):
             start = m.end() - 2
         else:
-            close = closing(code, m.end() - 1)
+            close = js_closing(code, m.end() - 1)
             if close is None:
                 continue
             start = close + 1
         body = js_body(code, start, arrow=not (m.group("fn") is not None or m.group("method")))
-        end = closing(code, body) if body is not None else None
+        end = js_closing(code, body) if body is not None else None
         if end is None or not code[body + 1:end].strip() or re.search(r"\bawait\b", code[body:end]):
             continue
         name = m.group("fn") or m.group("method")
@@ -446,9 +460,9 @@ def js_unused_hits(code):
     be overrides); only the parameters after the last one read, since earlier ones hold a position."""
     hits = []
     for m in JS_FUNCTION.finditer(code):
-        close = closing(code, m.end() - 1)
+        close = js_closing(code, m.end() - 1)
         body = js_body(code, close + 1, arrow=False) if close is not None else None
-        end = closing(code, body) if body is not None else None
+        end = js_closing(code, body) if body is not None else None
         if end is None or not code[body + 1:end].strip() or re.search(r"\b(arguments|eval)\b", code[body:end]):
             continue
         params, names, later = js_split(code[m.end():close]), [], []
@@ -459,11 +473,7 @@ def js_unused_hits(code):
         used = [n is None or n.startswith("_") or re.search(r"(?<![\w$])%s(?![\w$])" % re.escape(n),
                                                              later[k] + code[body:end])
                 for k, n in enumerate(names)]
-        unused = []
-        for k in range(len(names) - 1, -1, -1):
-            if used[k]:
-                break
-            unused.insert(0, names[k])
+        unused = trailing_unused(names, used)
         if unused:
             hits.append(("unused-parameter", js_line(code, m.start()),
                          "%s: unused %s" % (m.group(1), ", ".join(unused))))
@@ -473,7 +483,7 @@ def js_unused_hits(code):
 def js_bool_return_hits(code, source):
     hits = []
     for m in re.finditer(r"\bif\s*\(", code):
-        close = closing(code, m.end() - 1)
+        close = js_closing(code, m.end() - 1)
         tail = JS_BOOL_RETURN.match(code, close + 1) if close is not None else None
         if tail and tail.group("v1") != tail.group("v2"):
             hits.append(("bool-return", js_line(code, m.start()),
@@ -499,8 +509,7 @@ def js_hits(source):
     for i, raw in enumerate(lines, 1):
         s = raw.strip()
         if s.startswith("//"):
-            nxt = next((l.strip() for l in lines[i:] if l.strip() and not l.strip().startswith("//")), "")
-            hits += comment_hits(s[2:].strip(), i, nxt)
+            hits += comment_hits(s[2:].strip(), i, next_code_line(lines, i, lambda l: l.startswith("//")))
         elif "//" in s and PLACEHOLDER.search(s.split("//", 1)[1]):
             hits.append(("placeholder", i, s))
         if OUTPUT_CALL.search(s) and EMOJI.search(s):
@@ -547,6 +556,12 @@ BLADE_COMMENT = re.compile(r"\{\{--(.*?)--\}\}")
 PHP_CATCH_TYPES = r"\bcatch\s*\(\s*([\w\\]+(?:\s*\|\s*[\w\\]+)*)\s*"
 PHP_CATCH_RETHROW = re.compile(PHP_CATCH_TYPES + r"\$(\w+)\s*\)\s*\{\s*throw\s+\$\2\s*;\s*\}(?!\s*catch\b)", re.I)
 PHP_EMPTY_CATCH = re.compile(PHP_CATCH_TYPES + r"(?:\$\w+\s*)?\)\s*\{\s*\}", re.I)
+# line patterns for the two function rules JavaScript also reads by pattern, run on the source with comments
+# and strings blanked: function f($a) { return g($a); }, and if (...) return true; else return false;
+PHP_FORWARD = re.compile(r"\bfunction\s+(?:&\s*)?(?P<name>\w+)\s*\((?P<params>[^()]*)\)\s*(?::\s*\??[\w\\|]+\s*)?"
+                         r"\{\s*return\s+(?P<callee>[\w$\\:>?-]+)\s*\((?P<args>[^()]*)\)\s*;\s*\}", re.I)
+PHP_IF = re.compile(r"\b(?:elseif|if)\s*\(", re.I)
+PHP_BOOL_RETURN = re.compile(JS_BOOL_RETURN.pattern, re.I)
 
 
 def php_tokens(sources):
@@ -585,79 +600,6 @@ def php_comment_text(line):
     return re.sub(r"^\s*(/\*+|\*+/?|//|#)", "", line).replace("*/", "").strip()
 
 
-PHP_PROMOTED = {"T_PUBLIC", "T_PROTECTED", "T_PRIVATE", "T_READONLY", "T_PUBLIC_SET", "T_PROTECTED_SET",
-                "T_PRIVATE_SET"}
-PHP_READS_ALL = {"compact", "func_get_args", "func_get_arg", "get_defined_vars", "extract"}
-
-
-def php_unused_hits(tokens):
-    """Named functions and methods whose trailing parameters the body never reads. Left out: closures and
-    arrow functions (callbacks), methods of a class that extends or implements another and of traits
-    (overrides, interfaces), magic methods, bodies that are empty or only throw, promoted constructor
-    parameters, variadics, and bodies that read variables by name ($$x, compact, func_get_args)."""
-    sig = [t for t in tokens if t[0] not in PHP_BLANK]
-    kinds = [t[0] for t in sig]
-
-    def close(at):
-        depth = 0
-        for k in range(at, len(sig)):
-            depth += {"(": 1, "{": 1, "T_CURLY_OPEN": 1, "T_DOLLAR_OPEN_CURLY_BRACES": 1, ")": -1, "}": -1}.get(kinds[k], 0)
-            if depth == 0:
-                return k
-        return None
-
-    fixed = []  # (start, end) of class bodies whose methods another type may fix
-    for k, kind in enumerate(kinds):
-        if kind in ("T_CLASS", "T_TRAIT", "T_ENUM") and (k == 0 or kinds[k - 1] not in ("T_DOUBLE_COLON",
-                                                                                     "T_PAAMAYIM_NEKUDOTAYIM")):
-            open_at = next((j for j in range(k, len(sig)) if kinds[j] in ("{", ";")), None)
-            if open_at is None or kinds[open_at] != "{":
-                continue
-            if kind == "T_TRAIT" or {"T_EXTENDS", "T_IMPLEMENTS"} & set(kinds[k:open_at]):
-                fixed.append((open_at, close(open_at) or len(sig)))
-    hits = []
-    for k, kind in enumerate(kinds):
-        if kind != "T_FUNCTION":
-            continue
-        j = k + 1
-        while j < len(sig) and kinds[j] in ("&", "T_AMPERSAND_NOT_FOLLOWED_BY_VAR_OR_VARARG",
-                                            "T_AMPERSAND_FOLLOWED_BY_VAR_OR_VARARG"):
-            j += 1
-        if j + 1 >= len(sig) or kinds[j] == "(" or kinds[j + 1] != "(":
-            continue  # a closure, or not a declaration
-        name = sig[j][1]
-        if name.startswith("__") or any(a < k < b for a, b in fixed):
-            continue
-        end = close(j + 1)
-        body = next((b for b in range(end or len(sig), len(sig)) if kinds[b] in ("{", ";")), None) if end else None
-        if body is None or kinds[body] != "{":
-            continue  # abstract or interface method
-        body_end = close(body) or len(sig)
-        inner = sig[body + 1:body_end]
-        if not inner or inner[0][0] == "T_THROW" and sum(t[0] == ";" for t in inner) == 1:
-            continue
-        if any(t[0] == "$" or t[0] in ("T_STRING", "T_NAME_FULLY_QUALIFIED")
-               and t[1].lower().lstrip("\\") in PHP_READS_ALL for t in inner):
-            continue
-        params, depth, start = [], 0, j + 2
-        for p in range(j + 1, end + 1):
-            depth += {"(": 1, ")": -1, "[": 1, "]": -1}.get(kinds[p], 0)
-            if kinds[p] == "T_VARIABLE" and depth == 1:
-                before = set(kinds[start:p])
-                params.append(None if before & (PHP_PROMOTED | {"T_ELLIPSIS"}) else sig[p][1])
-            if kinds[p] == "," and depth == 1:
-                start = p + 1
-        read = {t[1] for t in inner if t[0] == "T_VARIABLE"}
-        unused = []
-        for p in reversed(params):
-            if p is None or p in read:
-                break
-            unused.insert(0, p)
-        if unused:
-            hits.append(("unused-parameter", sig[k][2], "%s: unused %s" % (name, ", ".join(unused))))
-    return hits
-
-
 def php_token_hits(source, tokens):
     lines = source.splitlines()
     hits = []
@@ -686,11 +628,12 @@ def php_token_hits(source, tokens):
                    for t in statement):
                 start = next((t[2] for t in statement if t[0] not in PHP_BLANK), row)
                 hits.append(("emoji-output", start, lines[start - 1].strip()))
-    return hits + php_structure_hits(tokens, lines) + php_unused_hits(tokens)
+    return hits + php_structure_hits(tokens, lines)
 
 
 # Structural PHP rules read the tokens: catch blocks, functions with their parameters, return types and
-# docblocks, if/else pairs. Only the two catch rules also have a line pattern (PHP_CATCH_RETHROW, PHP_EMPTY_CATCH).
+# docblocks, if/else pairs. The two catch rules, forwarding-wrapper and bool-return also have a line pattern
+# (php_line_hits); the docblock and type-check rules and unused-parameter do not.
 
 PHP_MODIFIERS = {"T_PUBLIC", "T_PROTECTED", "T_PRIVATE", "T_STATIC", "T_FINAL", "T_ABSTRACT", "T_READONLY"}
 PHP_BROAD = {"throwable", "exception", "error"}
@@ -729,18 +672,27 @@ def split_doc_type(text):
     return text, ""
 
 
-def closing(sig, i):
-    """Index of the bracket that closes sig[i]."""
-    pairs, depth = {"(": ")", "{": "}", "[": "]", "T_CURLY_OPEN": "}", "T_DOLLAR_OPEN_CURLY_BRACES": "}"}, 0
-    for j in range(i, len(sig)):
-        kind = sig[j][0]
-        if kind in pairs or kind == "T_ATTRIBUTE":
-            depth += 1
-        elif kind in (")", "}", "]"):
-            depth -= 1
-            if depth == 0:
-                return j
-    return len(sig) - 1
+PHP_OPENERS = {"(", "{", "[", "T_CURLY_OPEN", "T_DOLLAR_OPEN_CURLY_BRACES", "T_ATTRIBUTE"}
+
+
+def php_brackets(sig):
+    """Each opening bracket's index in sig -> the index of the bracket that closes it, in one pass."""
+    pairs, stack = {}, []
+    for j, t in enumerate(sig):
+        if t[0] in PHP_OPENERS:
+            stack.append(j)
+        elif t[0] in (")", "}", "]") and stack:
+            pairs[stack.pop()] = j
+    return pairs
+
+
+def php_closing(sig, i, pairs=None):
+    """Index of the bracket that closes sig[i], or the last index when none does. A caller that looks up
+    many brackets of one file passes php_brackets(sig), so an unclosed one costs no scan to the end."""
+    if pairs is None:
+        pairs = php_brackets(sig[i:])
+        return pairs[0] + i if 0 in pairs else len(sig) - 1
+    return pairs.get(i, len(sig) - 1)
 
 
 def php_params(sig, start, end):
@@ -767,7 +719,7 @@ def php_params(sig, start, end):
     return params
 
 
-def php_functions(tokens, sig):
+def php_functions(tokens, sig, pairs):
     """Every function, method, closure and arrow function, with its docblock, attributes, parameters,
     return type and body (indices into sig of its braces, None when abstract or an arrow function)."""
     out = []
@@ -778,16 +730,16 @@ def php_functions(tokens, sig):
         if j < len(sig) and sig[j][0] in ("&", "T_AMPERSAND_FOLLOWED_BY_VAR_OR_VARARG",
                                           "T_AMPERSAND_NOT_FOLLOWED_BY_VAR_OR_VARARG"):
             j += 1
-        name = sig[j][1] if j < len(sig) and sig[j][0] == "T_STRING" else None
+        name = sig[j][1] if j < len(sig) and sig[j][0] != "(" else None  # a keyword such as print may name a method
         j += name is not None
         if j >= len(sig) or sig[j][0] != "(":
             continue
-        close = closing(sig, j)
+        close = php_closing(sig, j, pairs)
         fn = {"name": name, "line": t[2], "at": k, "params": php_params(sig, j, close), "returns": "",
               "body": None, "doc": None, "attributed": False}
         j = close + 1
         if j < len(sig) and sig[j][0] == "T_USE":
-            j = closing(sig, j + 1) + 1
+            j = php_closing(sig, j + 1, pairs) + 1
         if j < len(sig) and sig[j][0] == ":":
             r = j + 1
             while r < len(sig) and sig[r][0] not in ("{", ";", "T_DOUBLE_ARROW"):
@@ -795,7 +747,7 @@ def php_functions(tokens, sig):
             fn["returns"] = "".join(x[1] for x in sig[j + 1:r])
             j = r
         if j < len(sig) and sig[j][0] == "{" and t[0] == "T_FUNCTION":
-            fn["body"] = (j, closing(sig, j))
+            fn["body"] = (j, php_closing(sig, j, pairs))
         out.append(fn)
     # docblock and attributes: walk back from `function` over modifiers, attributes, whitespace and comments
     index = {id(t): n for n, t in enumerate(tokens)}
@@ -818,22 +770,26 @@ def php_functions(tokens, sig):
     return out
 
 
+def php_imposed(name, doc, attributed):
+    """True when something else imposes the signature: a magic method, an ArrayAccess, Iterator, Countable
+    or JsonSerializable method, an attribute, or a docblock with an annotation, {@inheritdoc} or @deprecated."""
+    return not name or name.startswith("__") or name.lower() in PHP_INTERFACE_METHODS or attributed or \
+        bool(doc and PHP_IMPOSED_DOC.search(doc))
+
+
 def php_forwards(fn, sig):
-    """function f($a, $b) { return g($a, $b); } with nothing added: no default, variadic, attribute or
-    annotation, parent:: call or `new`; a magic method, an ArrayAccess, Iterator, Countable or
-    JsonSerializable method, an {@inheritdoc} implementation and a @deprecated alias keep a signature
-    something else imposes."""
-    if not fn["name"] or fn["name"].startswith("__") or fn["name"].lower() in PHP_INTERFACE_METHODS or \
-            fn["attributed"] or not fn["params"] or not fn["body"]:
+    """function f($a, $b) { return g($a, $b); } with nothing added: no default, variadic, parent:: call or
+    `new`, and no signature something else imposes (php_imposed)."""
+    if php_imposed(fn["name"], fn["doc"] and fn["doc"][1], fn["attributed"]) or not fn["params"] or not fn["body"]:
         return False
-    if fn["doc"] and PHP_IMPOSED_DOC.search(fn["doc"][1]) or any(p[2] is not None or p[3] for p in fn["params"]):
+    if any(p[2] is not None or p[3] for p in fn["params"]):
         return False
     start, end = fn["body"]
     body = sig[start + 1:end]
     if len(body) < 5 or body[0][0] != "T_RETURN" or body[-1][0] != ";" or body[-2][0] != ")":
         return False
     paren = next((k for k, t in enumerate(body) if t[0] == "("), None)
-    if paren is None or paren < 2 or closing(body, paren) != len(body) - 2:
+    if paren is None or paren < 2 or php_closing(body, paren) != len(body) - 2:
         return False
     callee = body[1:paren]
     if any(t[0] not in PHP_CALLEE for t in callee) or callee[0][1].lower() == "parent":
@@ -920,6 +876,44 @@ def php_type_check_hits(fn, sig, functions, lines):
     return hits
 
 
+PHP_READS_ALL = {"compact", "func_get_args", "func_get_arg", "get_defined_vars", "extract"}
+
+
+def php_unused_hits(sig, functions, pairs):
+    """Named functions and methods whose trailing parameters the body never reads. Left out: closures and
+    arrow functions (callbacks), methods of a class that extends or implements another and of traits
+    (overrides, interfaces), magic methods (so promoted constructor parameters), bodies that are empty or
+    only throw, and bodies that read variables by name ($$x, compact, func_get_args). A variadic holds its place."""
+    kinds = [t[0] for t in sig]
+    fixed = []  # (start, end) of class bodies whose methods another type may fix
+    for k, kind in enumerate(kinds):
+        if kind in ("T_CLASS", "T_TRAIT", "T_ENUM") and (k == 0 or kinds[k - 1] not in ("T_DOUBLE_COLON",
+                                                                                     "T_PAAMAYIM_NEKUDOTAYIM")):
+            open_at = next((j for j in range(k, len(sig)) if kinds[j] in ("{", ";")), None)
+            if open_at is None or kinds[open_at] != "{":
+                continue
+            if kind == "T_TRAIT" or {"T_EXTENDS", "T_IMPLEMENTS"} & set(kinds[k:open_at]):
+                fixed.append((open_at, php_closing(sig, open_at, pairs)))
+    hits = []
+    for fn in functions:
+        name, at = fn["name"], fn["at"]
+        if not name or not fn["body"] or name.startswith("__") or any(a < at < b for a, b in fixed):
+            continue
+        start, end = fn["body"]
+        inner = sig[start + 1:end]
+        if not inner or inner[0][0] == "T_THROW" and sum(t[0] == ";" for t in inner) == 1:
+            continue
+        if any(t[0] == "$" or t[0] in ("T_STRING", "T_NAME_FULLY_QUALIFIED")
+               and t[1].lower().lstrip("\\") in PHP_READS_ALL for t in inner):
+            continue
+        read = {t[1][1:] for t in inner if t[0] == "T_VARIABLE"}
+        names = [None if p[3] else p[0] for p in fn["params"]]
+        unused = trailing_unused(names, [n in read for n in names])
+        if unused:
+            hits.append(("unused-parameter", fn["line"], "%s: unused %s" % (name, ", ".join("$" + n for n in unused))))
+    return hits
+
+
 def php_returns_bool(sig, k):
     """The index after `{ return true; }` or `return false;` at sig[k] and the constant, else (None, None)."""
     braced = k < len(sig) and sig[k][0] == "{"
@@ -936,11 +930,12 @@ def php_returns_bool(sig, k):
 
 def php_structure_hits(tokens, lines):
     sig = [t for t in tokens if t[0] not in PHP_BLANK]
+    pairs = php_brackets(sig)
     index = {id(t): n for n, t in enumerate(tokens)}
     hits = []
     for k, (kind, text, row) in enumerate(sig):
         if kind == "T_CATCH" and k + 1 < len(sig) and sig[k + 1][0] == "(":
-            close = closing(sig, k + 1)
+            close = php_closing(sig, k + 1, pairs)
             inside = sig[k + 2:close]
             var = inside[-1][1] if inside and inside[-1][0] == "T_VARIABLE" else None
             types = php_type_set("".join(t[1] for t in inside if t[0] != "T_VARIABLE"))
@@ -952,24 +947,65 @@ def php_structure_hits(tokens, lines):
                     tokens[n][0] == "T_WHITESPACE" for n in range(index[id(body[0])] + 1, index[id(body[1])])):
                 hits.append(("swallowed-exception", row, lines[row - 1].strip()))
         elif kind in ("T_IF", "T_ELSEIF") and k + 1 < len(sig) and sig[k + 1][0] == "(":
-            after, first = php_returns_bool(sig, closing(sig, k + 1) + 1)
+            after, first = php_returns_bool(sig, php_closing(sig, k + 1, pairs) + 1)
             if after is not None and after < len(sig) and sig[after][0] == "T_ELSE":
                 _, second = php_returns_bool(sig, after + 1)
                 if second is not None and second != first:
                     hits.append(("bool-return", row, lines[row - 1].strip()))
-    functions = php_functions(tokens, sig)
+    functions = php_functions(tokens, sig, pairs)
     for fn in functions:
         if php_forwards(fn, sig):
             hits.append(("forwarding-wrapper", fn["line"], "function %s" % fn["name"]))
         if fn["doc"]:
             hits += php_docblock_hits(fn)
         hits += php_type_check_hits(fn, sig, functions, lines)
+    return hits + php_unused_hits(sig, functions, pairs)
+
+
+def bracket_pairs(code):
+    """Each opening bracket's index -> its closing bracket's, in one pass; a bracket closed by the wrong
+    kind gets none, and neither does any bracket still open around it."""
+    pairs, stack, want = {}, [], {"(": ")", "{": "}", "[": "]"}
+    for i, c in enumerate(code):
+        if c in want:
+            stack.append(i)
+        elif c in ")}]":
+            if stack and want[code[stack[-1]]] == c:
+                pairs[stack.pop()] = i
+            else:
+                stack.clear()
+    return pairs
+
+
+def php_line_functions(source, lines):
+    """forwarding-wrapper and bool-return by pattern, as JavaScript is read, with the tokenizer's filters:
+    the text since the previous statement holds the function's docblock and attributes."""
+    code, hits = js_code(source), []
+    for m in PHP_FORWARD.finditer(code):
+        start = max(code.rfind(c, 0, m.start()) for c in ";{}") + 1
+        head = source[start:m.start()]
+        params = [re.fullmatch(r"[^$=]*?\$(\w+)\s*", p) for p in m.group("params").split(",")]
+        args = [a.strip() for a in m.group("args").split(",")]
+        if args and not args[-1]:
+            args.pop()
+        if php_imposed(m.group("name"), head, "#[" in head) or not all(params) or "..." in m.group("params") or \
+                m.group("callee").lower().startswith("parent:"):
+            continue
+        if ["$" + p.group(1) for p in params] == args:
+            hits.append(("forwarding-wrapper", js_line(code, m.start()), "function %s" % m.group("name")))
+    pairs = bracket_pairs(code)
+    for m in PHP_IF.finditer(code):
+        close = pairs.get(m.end() - 1)
+        tail = PHP_BOOL_RETURN.match(code, close + 1) if close is not None else None
+        if tail and tail.group("v1").lower() != tail.group("v2").lower():
+            row = js_line(code, m.start())
+            hits.append(("bool-return", row, lines[row - 1].strip()))
     return hits
 
 
 def php_line_hits(source):
-    """Line patterns: own-line // and # comments, placeholders in any comment, output with an emoji;
-    heredoc bodies and #[attributes] are skipped."""
+    """Line patterns: own-line // and # comments, placeholders in any comment, output with an emoji, the
+    two catch rules, forwarding-wrapper and bool-return; heredoc bodies and #[attributes] are skipped."""
     lines = source.splitlines()
     hits, block, heredoc = [], False, None
 
@@ -986,14 +1022,12 @@ def php_line_hits(source):
             block = "*/" not in s
             single = s.startswith("/*") and not block and not s.startswith("/**")
             if single and s.endswith("*/"):
-                nxt = next((l.strip() for l in lines[i:] if l.strip() and not is_comment(l.strip())), "")
-                hits += comment_hits(php_comment_text(s), i, nxt)
+                hits += comment_hits(php_comment_text(s), i, next_code_line(lines, i, is_comment))
             elif PLACEHOLDER.search(s):
                 hits.append(("placeholder", i, php_comment_text(s)))
             continue
         if s.startswith("//") or s.startswith("#") and not s.startswith("#["):
-            nxt = next((l.strip() for l in lines[i:] if l.strip() and not is_comment(l.strip())), "")
-            hits += comment_hits(php_comment_text(s), i, nxt)
+            hits += comment_hits(php_comment_text(s), i, next_code_line(lines, i, is_comment))
             continue
         m = HEREDOC.search(s)
         if m:
@@ -1010,7 +1044,7 @@ def php_line_hits(source):
         if php_type_set(m.group(1)) & PHP_BROAD:
             row = source.count("\n", 0, m.start()) + 1
             hits.append(("swallowed-exception", row, lines[row - 1].strip()))
-    return hits
+    return hits + php_line_functions(source, lines)
 
 
 def blade_hits(source):
@@ -1027,10 +1061,9 @@ def blade_hits(source):
             continue
         for m in BLADE_COMMENT.finditer(s):
             own = s.startswith("{{--") and s.endswith("--}}") and m.end() == len(s)
-            nxt = next((l.strip() for l in lines[i:] if l.strip() and not l.strip().startswith("{{--")), "")
             text = m.group(1).strip()
             if own:
-                hits += comment_hits(text, i, nxt)
+                hits += comment_hits(text, i, next_code_line(lines, i, lambda l: l.startswith("{{--")))
             elif PLACEHOLDER.search(text):
                 hits.append(("placeholder", i, text))
         tail = BLADE_COMMENT.sub("", s)

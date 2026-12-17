@@ -149,24 +149,33 @@ class PHP(unittest.TestCase):
 
 
 # rule -> lines its slop fixture (tests/fixtures/code/php/<rule>.slop.php) is flagged on by each reader;
-# rules that need structure are off for line patterns
+# the docblock and type-check rules need the tokens and are off for line patterns
 PHP_STRUCTURE = {
     "catch-rethrow": {"tokenizer": [13, 22], "line-patterns": [13, 22]},
     "swallowed-exception": {"tokenizer": [11, 15], "line-patterns": [11, 15]},
-    "forwarding-wrapper": {"tokenizer": [10, 15, 21], "line-patterns": []},
-    "bool-return": {"tokenizer": [5, 16], "line-patterns": []},
+    "forwarding-wrapper": {"tokenizer": [10, 15, 21], "line-patterns": [10, 15, 21]},
+    "bool-return": {"tokenizer": [5, 16], "line-patterns": [5, 16]},
     "restating-docblock": {"tokenizer": [10, 20], "line-patterns": []},
     "docblock-type-echo": {"tokenizer": [12, 13, 14], "line-patterns": []},
     "annotated-type-check": {"tokenizer": [9, 19], "line-patterns": []},
 }
+# the comment and residue rules, read the same by both readers
+PHP_COMMENTS = {
+    "placeholder": [5, 11, 12],
+    "changelog-comment": [5, 11],
+    "step-comment": [5, 7],
+    "restating-comment": [5, 7],
+    "emoji-output": [5, 6],
+}
+PHP_TABLE = dict(PHP_STRUCTURE, **{rule: {"tokenizer": rows, "line-patterns": rows} for rule, rows in PHP_COMMENTS.items()})
 
 
 class PHPStructure(unittest.TestCase):
-    """One slop and one clean fixture per structural PHP rule, each read by both readers."""
+    """One slop and one clean fixture per PHP rule, each read by both readers."""
     readers = PHP.readers
 
     def test_slop_fixture_is_flagged_on_its_lines(self):
-        for rule, by_reader in PHP_STRUCTURE.items():
+        for rule, by_reader in PHP_TABLE.items():
             for reader, env in self.readers():
                 with self.subTest(rule=rule, reader=reader):
                     r, _ = scan(os.path.join(FIX, "php", rule + ".slop.php"), env=env)
@@ -175,7 +184,7 @@ class PHPStructure(unittest.TestCase):
                     self.assertEqual({h["rule"] for h in r["hits"]} - {rule}, set())
 
     def test_clean_fixture_has_no_hit(self):
-        for rule in PHP_STRUCTURE:
+        for rule in PHP_TABLE:
             for reader, env in self.readers():
                 with self.subTest(rule=rule, reader=reader):
                     r, code = scan(os.path.join(FIX, "php", rule + ".clean.php"), env=env)
@@ -184,7 +193,8 @@ class PHPStructure(unittest.TestCase):
     def test_pathological_input_scans_in_linear_time(self):
         # slop-guard scans every save: no PHP pattern may backtrack on a long unclosed catch or @param line
         source = "<?php\ntry { f(); } catch (" + "a " * 20000 + "\n/**\n * @param " + " " * 20000 + "x\n */\n" \
-                 "function g(int $a) {}\n"
+                 "function g(int $a) {}\n" + "if (" * 5000 + "\nfunction h(" + "$a " * 20000 + "\n" \
+                 "function k($a): int { return g(" + "$a, " * 20000 + "\n"
         with tempfile.TemporaryDirectory() as d:
             path, tiny = os.path.join(d, "slow.php"), os.path.join(d, "tiny.php")
             for name, text in ((path, source), (tiny, "<?php\nfunction g(int $a) {}\n")):
@@ -231,6 +241,11 @@ class AsyncWithoutAwait(unittest.TestCase):
         self.assertEqual(found("async-without-await.slop.ts", "async-without-await")[0], [3, 7, 14, 19])
         self.assertEqual(found("async-without-await.clean.ts", "async-without-await")[0], [])
 
+    def test_an_unclosed_body_is_not_guessed(self):
+        for ext in ("js", "ts"):
+            with self.subTest(ext=ext):
+                self.assertEqual(found("unclosed.%s" % ext, "async-without-await")[0], [])
+
     def test_fixtures_hit_no_other_rule(self):
         for name in ("async-without-await.slop.py", "async-without-await.clean.py",
                      "async-without-await.slop.ts", "async-without-await.clean.ts"):
@@ -239,8 +254,8 @@ class AsyncWithoutAwait(unittest.TestCase):
 
 
 class UnusedParameter(unittest.TestCase):
-    """Overrides, interface methods, callbacks and stubs are left out; JavaScript and PHP report only the
-    unused parameters after the last used one, since a callback's earlier parameters are positional."""
+    """Overrides, interface methods, callbacks and stubs are left out; every language reports only the
+    unused parameters after the last used one, since a caller fills the earlier ones by position."""
 
     def test_python(self):
         self.assertEqual(found("unused-parameter.slop.py", "unused-parameter")[0], [1, 5, 10, 14])
@@ -250,6 +265,11 @@ class UnusedParameter(unittest.TestCase):
         self.assertEqual(found("unused-parameter.slop.js", "unused-parameter")[0], [1, 5])
         self.assertEqual(found("unused-parameter.clean.js", "unused-parameter")[0], [])
 
+    def test_an_unclosed_body_is_not_guessed(self):
+        for ext in ("js", "ts"):
+            with self.subTest(ext=ext):
+                self.assertEqual(found("unclosed.%s" % ext, "unused-parameter")[0], [])
+
     def test_the_match_names_the_unused_parameters(self):
         r, _ = scan(os.path.join(FIX, "unused-parameter.slop.py"))
         self.assertEqual(r["hits"][0]["match"], "render: unused strict")
@@ -258,7 +278,7 @@ class UnusedParameter(unittest.TestCase):
         self.assertEqual(found("unused-parameter.slop.php", "unused-parameter", NO_PHP), ([], "line-patterns"))
         if not PHP_EXE:
             self.skipTest("php not on PATH")
-        self.assertEqual(found("unused-parameter.slop.php", "unused-parameter"), ([3, 10], "tokenizer"))
+        self.assertEqual(found("unused-parameter.slop.php", "unused-parameter"), ([3, 10, 15], "tokenizer"))
         self.assertEqual(found("unused-parameter.clean.php", "unused-parameter"), ([], "tokenizer"))
 
     def test_fixtures_hit_no_other_rule(self):

@@ -1154,9 +1154,9 @@ class DuplicationOwnership(unittest.TestCase):
     def test_call_graph_has_a_one_way_edge_from_the_code_audit_to_the_design_ledger(self):
         adr = doc("docs", "adr", "0012-skills-reach-each-other-by-files-and-orchestrate.md")
         graph = adr.split("## Call graph", 1)[1].split("\n## ", 1)[0]
-        edges = {line.split(" → ", 1)[0][2:]: line for line in graph.splitlines() if " → " in line}
-        self.assertIn("ai-slop-design's ledger", edges["ai-slop-audit"])
-        self.assertNotIn("ai-slop-audit", edges["ai-slop-design"])
+        rows = [[c.strip() for c in line.strip("|").split("|")] for line in graph.splitlines() if line.startswith("| ")]
+        self.assertIn("ai-slop-design's ledger", [r[1] for r in rows if r[0] == "ai-slop-audit"])
+        self.assertFalse([r for r in rows if r[0] == "ai-slop-design" and r[1].startswith("ai-slop-audit")])
 
     def test_design_companions_keep_component_work_in_the_design_audit(self):
         skill = doc("skills", "ai-slop-design", "SKILL.md")
@@ -1191,7 +1191,7 @@ class ProseScannerEdge(unittest.TestCase):
     def test_call_graph_names_the_script_path_and_read_only_json(self):
         adr = doc("docs", "adr", "0012-skills-reach-each-other-by-files-and-orchestrate.md")
         graph = adr.split("## Call graph", 1)[1].split("\n## ", 1)[0]
-        edge = [line for line in graph.splitlines() if line.startswith("- ai-slop-design → ")][0]
+        edge = [line for line in graph.splitlines() if line.startswith("| ai-slop-design | ai-slop-prose |")][0]
         self.assertIn("`scripts/scan.py --json`", edge)
         self.assertIn("read-only JSON", edge)
 

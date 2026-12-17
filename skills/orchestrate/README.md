@@ -162,6 +162,8 @@ Free RAM is read from `GlobalMemoryStatusEx` on Windows, `MemAvailable` in `/pro
 
 Skill di Claude Code per lavori che si dividono in tante unità indipendenti (moduli, file, documenti). Decide da sola se lavorare inline o con subagent in parallelo, in base alla RAM davvero libera. Quando la memoria scarseggia ferma alcuni agenti senza perdere il lavoro fatto e li riprende più tardi, anche in una sessione successiva.
 
+Installazione: `npx skills@latest add guarriellocristianmichele/supah-skills -s orchestrate`, oppure come plugin di Claude Code con `claude plugin install orchestrate --marketplace guarriellocristianmichele/supah-skills --scope user`. Richiede Python 3.10 o superiore nel `PATH` (solo libreria standard) e un repository git per la cartella di stato.
+
 ### Come funziona
 
 1. Ripresa: recupera il lavoro interrotto; gli agenti rimasti `running` da una sessione precedente contano come fermati, e un'unità conta come fatta solo se il suo checkpoint rispetta il criterio di completamento. Brief, criterio, profilo e scritture permesse stanno in `job.md`, quindi dopo `/clear` non li richiede.
@@ -178,9 +180,15 @@ Alcuni lavori cambiano il codice in un ordine preciso: i lotti di un piano di `/
 
 Il watchdog crea `stop/<worker>`: il worker termina dopo aver salvato l'ultima unità completata. Se dopo 3 minuti è ancora attivo, l'orchestratore lo chiude con TaskStop e rimette in coda solo l'unità in corso. Ogni worker fermato lascia un blocco in `STOPPED_AGENTS_WORK.md` con lavoro fatto, unità rimanenti e checkpoint; alla ripresa un nuovo worker riparte dalle unità rimanenti ancora senza checkpoint, e un blocco senza più nulla da fare diventa `Status: closed`.
 
+### Stato su disco
+
+La cartella è `<cartella di stato di chi chiama>/orchestrator/<job>/`, oppure `.orchestrator/<job>/` nella radice del repository. Viene aggiunta a `.git/info/exclude`, così resta fuori da git senza toccare `.gitignore`. Contiene `job.md` (brief, criterio di completamento, profilo e scritture permesse, riletti a ogni ripresa), `state.json` (sessione, profilo, RAM per agente, riserva, i worker e il loro stato), `units.md` (lo stato di ogni unità: `pending`, `assigned:<worker>`, `done`, `failed:<reason>`), `briefs/<worker>.md` (il prompt esatto di ogni worker), `work/<worker>.md` (l'output del worker, con `<!-- unit:<id> done -->` alla fine di ogni unità), `stop/<worker>` (il flag di stop del watchdog) e `STOPPED_AGENTS_WORK.md`. Il marcatore `<!-- unit:<id> done -->` è il checkpoint: quando `units.md` e i file di lavoro non coincidono vince il marcatore, se il risultato che chiude rispetta il criterio di completamento.
+
 ### Codici di uscita di `mem.py watch`
 
 `0` nessun worker attivo; `1` `state.json` mancante, scritto a metà o non valido (l'orchestratore lo riscrive e riavvia il watchdog); `3` memoria sotto la riserva, flag di stop scritti; `4` worker segnalati ancora attivi dopo il periodo di grazia.
+
+Valori predefiniti: la riserva è il maggiore tra 2 GB e il 15% della RAM totale; la RAM per agente è 400 MB (`light`) o 1500 MB (`build`), sostituita dal valore misurato dopo la prima esecuzione; al massimo 6 worker (`--max`); un controllo ogni 10 secondi (`--interval`); 180 secondi di grazia (`--grace`). La RAM libera si legge da `GlobalMemoryStatusEx` su Windows, da `MemAvailable` in `/proc/meminfo` su Linux e da `vm_stat` su macOS.
 
 ### Limiti
 

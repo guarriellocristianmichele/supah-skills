@@ -1,6 +1,44 @@
 {
   "cases": [
     {
+      "category": "dead-config",
+      "kind": "env variable",
+      "dir": "infrastructure",
+      "name": "LEGACY_CACHE_URL",
+      "claim": ".env.example declares LEGACY_CACHE_URL; no code, compose file, Dockerfile or workflow reads it.",
+      "instances": [
+        {"file": ".env.example", "line": 4, "text": "LEGACY_CACHE_URL="}
+      ]
+    },
+    {
+      "category": "dead-config",
+      "kind": "docker stage",
+      "dir": "infrastructure",
+      "name": "apidocs",
+      "claim": "The apidocs stage is not the last stage, and no COPY --from, FROM, --target or compose target names it.",
+      "instances": [
+        {"file": "Dockerfile", "line": 12, "text": "FROM node:20-slim AS apidocs"}
+      ]
+    },
+    {
+      "category": "duplicate-config",
+      "dir": "infrastructure",
+      "claim": "The test job is copied from ci.yml into release.yml; a reusable workflow (on: workflow_call) would hold it once.",
+      "span": 9,
+      "instances": [
+        {"file": ".github/workflows/ci.yml", "line": 9, "text": "test:"},
+        {"file": ".github/workflows/release.yml", "line": 8, "text": "test:"}
+      ]
+    },
+    {
+      "category": "unpinned-input",
+      "dir": "infrastructure",
+      "claim": "release.yml runs example-org/deploy-action from its main branch, so each run takes whatever main holds.",
+      "instances": [
+        {"file": ".github/workflows/release.yml", "line": 23, "text": "uses: example-org/deploy-action@main", "ref": "main"}
+      ]
+    },
+    {
       "category": "naming-drift",
       "dir": "naming-drift-glossary",
       "claim": "The glossary's Customer appears as client in billing and buyer in shipping.",

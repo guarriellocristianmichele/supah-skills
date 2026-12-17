@@ -187,13 +187,13 @@ class Project(unittest.TestCase):
         git(self.project, "commit", "-qm", "fixture")
         self.subprocess, self.json = subprocess, json
 
-    def audit(self, *args, code=0, network="offline", replay=None):
+    def audit(self, *args, code=0, network="offline", replay=None, variables=None):
         """deps.py audit --json under network; replay is {name: (request, response)} written as the recordings
         every command and request is answered from (transport.py's format)."""
         env = {k: v for k, v in os.environ.items()
                if not k.lower().startswith(("npm_config_", "yarn_", "corepack_", "pip_", "uv_", "deps_review_"))}
         env.update(PYTHONIOENCODING="utf-8", HOME=self.tmp, USERPROFILE=self.tmp, APPDATA=self.tmp,
-                   COMPOSER_HOME=os.path.join(self.tmp, "composer-home"))
+                   COMPOSER_HOME=os.path.join(self.tmp, "composer-home"), **(variables or {}))
         if replay is not None:
             folder = os.path.join(self.tmp, "recordings")
             os.makedirs(folder, exist_ok=True)
@@ -547,3 +547,63 @@ class ComposerSources(Project):
                     "url": "https://api.github.com/repos/me/lib/zipball/0123abc"}}]}}
 
         self.assertEqual(composer.packagist_latest(Packagist(), "me/lib"), ("2.0.0", "https://github.com/me/lib"))
+
+
+class PythonIndexes(Project):
+    """Index settings that make every package private: inputs the mutation check found no test using."""
+    PYPROJECT = '[project]\nname = "app"\nversion = "1.0"\ndependencies = ["requests>=2.0", "rich>=13"]\n'
+
+    def not_sent(self, extra="", env=None):
+        self.make({"pyproject.toml": self.PYPROJECT + extra})
+        report = self.manifest(self.audit(variables=env), "pyproject.toml")
+        return sorted(n["name"] for n in report["not_sent"])
+
+    def test_no_index_in_the_environment_or_uv_settings_keeps_every_package_home(self):
+        self.assertEqual(self.not_sent(env={"PIP_NO_INDEX": "1"}), ["requests", "rich"])
+        self.assertEqual(self.not_sent("\n[tool.uv]\nno-index = true\n"), ["requests", "rich"])
+
+    def test_a_uv_index_other_than_pypi_is_private_and_pypi_itself_is_not(self):
+        self.assertEqual(self.not_sent('\n[[tool.uv.index]]\nname = "corp"\nurl = "https://pypi.corp.example/simple"\n'),
+                         ["requests", "rich"])
+        self.assertEqual(self.not_sent('\n[[tool.uv.index]]\nname = "pypi"\nurl = "https://pypi.org/simple"\n'), [])
+
+    def test_a_release_whose_every_file_was_yanked_is_not_published(self):
+        from ecosystems import python
+        self.assertEqual(python.published({"releases": {"1.0": [{"yanked": False}], "2.0": [{"yanked": True}],
+                                                        "2.1": [{"yanked": True}, {"yanked": False}], "3.0": []}}),
+                         ["1.0", "2.1", "3.0"])
+
+
+class ReleaseNotes(unittest.TestCase):
+    """How one release's notes are read (impact.py): inputs the mutation check found no test using."""
+    BASE = "https://github.com/o/r"
+
+    def read(self, body):
+        import impact
+        return impact.read_release({"body": body}, "2.0.0", self.BASE)
+
+    def test_lines_under_a_documentation_or_chores_heading_are_no_benefit(self):
+        benefits, costs = self.read("## Documentation\n- Fix typo in the README (#12)\n\n"
+                                    "## Bug fixes\n- Fix a crash on empty input (#13)\n")
+        self.assertEqual([(b["kind"], b["quote"], b["link"]) for b in benefits],
+                         [("fix", "Fix a crash on empty input (#13)", self.BASE + "/issues/13")])
+        self.assertEqual(costs, [])
+
+    def test_a_short_line_ending_in_a_colon_heads_the_bullets_after_it(self):
+        benefits, costs = self.read("Noteworthy BC Breaks:\n\n- Changed `Foo.bar()` to take two arguments\n")
+        self.assertEqual(benefits, [])
+        self.assertEqual([(c["kind"], c["quote"], c["apis"]) for c in costs],
+                         [("breaking", "Changed `Foo.bar()` to take two arguments", ["Foo.bar"])])
+
+    def test_a_file_name_is_no_api(self):
+        import impact
+        self.assertEqual(impact.apis("Removed support for `config.json` and `app.yaml`", "pkg"), [])
+        self.assertEqual(impact.apis("Removed `Client.send()`", "pkg"), ["Client.send"])
+
+    def test_a_repository_off_github_gets_a_note_instead_of_a_changelog(self):
+        import impact
+        from transport import Transport
+        item = {"name": "lib", "installed": "1.0.0", "repository": "https://gitlab.com/o/lib"}
+        result = impact.upgrade(item, "2.0.0", {"advisories": []}, None, "package.json", Transport(".", "allow"), {})
+        self.assertEqual((result["changelog"], result["notes"]),
+                         (None, ["changelog not read: https://gitlab.com/o/lib is not on GitHub, read its changelog there"]))

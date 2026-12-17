@@ -286,7 +286,9 @@ class Yarn(OtherManagers, Fixture):
 
 class Composer(Fixture):
     """A Composer project recorded from the real composer, with packages from the project's own vendor, a
-    private Composer repository and a VCS repository."""
+    private Composer repository and a VCS repository. composer audit sends every locked name to Packagist,
+    and composer outdated asks Packagist for any name an earlier repository does not answer, so composer
+    runs only on the project with its private packages taken out (public_project)."""
     name = "composer"
     COMMANDS = ["composer outdated --direct --locked --format=json --no-plugins --no-scripts --no-interaction",
                 "composer audit --locked --format=json --no-plugins --no-scripts --no-interaction"]
@@ -306,7 +308,18 @@ class Composer(Fixture):
         git(self.project, "add", ".")
         git(self.project, "commit", "-qm", "edit " + file)
 
+    def public_project(self):
+        def manifest(d):
+            d.pop("repositories")
+            for name in self.PRIVATE:
+                d["require"].pop(name)
+
+        self.edit(manifest)
+        self.edit(lambda d: d.update(packages=[p for p in d["packages"] if p["name"] not in self.PRIVATE]),
+                  "composer.lock")
+
     def test_composer_projects_get_outdated_packages_and_advisories(self):
+        self.public_project()
         report = self.audit("--network", "allow")
         self.assertEqual(report["network"]["commands"], self.COMMANDS)
         manifest, = report["manifests"]
@@ -326,6 +339,7 @@ class Composer(Fixture):
         self.assertTrue(outdated["phpstan/phpstan"]["dev"])
 
     def test_advisories_carry_their_link_first_fixed_version_and_sources(self):
+        self.public_project()
         manifest, = self.audit("--network", "allow")["manifests"]
         advisories = {a["advisory"]: a for a in manifest["advisories"]}
         process = advisories["GHSA-qq5c-677p-737q"]
@@ -339,6 +353,19 @@ class Composer(Fixture):
         self.assertEqual(guzzle["url"], "https://github.com/guzzle/guzzle/security/advisories/GHSA-jxpx-53gf-mvvw")
         self.assertEqual(len(manifest["advisories"]), 3)
 
+    def test_private_packages_keep_composer_from_running(self):
+        report = self.audit("--network", "allow")
+        self.assertEqual(report["network"]["commands"], [])
+        manifest, = report["manifests"]
+        self.assertTrue(any("composer not run" in n and "3 private packages" in n for n in manifest["notes"]),
+                        manifest["notes"])
+        outdated = {o["name"]: o for o in manifest["outdated"]}
+        self.assertEqual((outdated["monolog/monolog"]["latest"], outdated["monolog/monolog"]["sources"]),
+                         ("3.14.0", ["repo.packagist.org"]))
+        advisories = {a["advisory"]: a for a in manifest["advisories"]}
+        self.assertEqual(advisories["GHSA-qq5c-677p-737q"]["sources"], ["OSV"])
+        self.assertEqual(advisories["GHSA-qq5c-677p-737q"]["first_fixed"], "5.4.46")
+
     def test_private_packages_never_reach_a_recorded_request(self):
         manifest, = self.audit("--network", "allow")["manifests"]
         self.assertEqual({p["name"]: p["reason"] for p in manifest["not_sent"]}, self.PRIVATE)
@@ -350,11 +377,11 @@ class Composer(Fixture):
                 with self.subTest(recording=name, private=private):
                     self.assertNotIn(private, text)
 
-    def check_skipped(self, repository, reason):
-        """A repository composer would read from the project's own folders: no composer command runs,
-        Packagist and OSV fill in, and the package stays home."""
-        self.edit(lambda d: (d["repositories"].append(repository), d["require"].update({"local/utils": "*"})))
-        self.edit(lambda d: d.update(name="local/utils"), "packages/local-utils/composer.json")
+    def check_skipped(self, change, reason):
+        """A project setting that would make composer read the project's own folders or settings: no
+        composer command runs, Packagist and OSV fill in."""
+        self.public_project()
+        self.edit(change)
         report = self.audit("--network", "allow")
         self.assertEqual(report["network"]["commands"], [])
         manifest = next(m for m in report["manifests"] if m["path"] == "composer.json")
@@ -363,13 +390,29 @@ class Composer(Fixture):
         self.assertEqual((outdated["monolog/monolog"]["latest"], outdated["monolog/monolog"]["wanted"],
                           outdated["monolog/monolog"]["sources"]), ("3.14.0", None, ["repo.packagist.org"]))
         self.assertIn("GHSA-qq5c-677p-737q", {a["advisory"] for a in manifest["advisories"]})
-        self.assertEqual({p["name"]: p["reason"] for p in manifest["not_sent"]}["local/utils"], "private repository")
+        return manifest
 
     def test_a_path_repository_is_never_read_by_composer(self):
-        self.check_skipped({"type": "path", "url": "packages/local-utils"}, "path repository")
+        manifest = self.check_skipped(lambda d: (d.update(repositories=[{"type": "path", "url": "packages/local-utils"}]),
+                                                 d["require"].update({"local/utils": "*"})), "path repository")
+        self.assertEqual({p["name"]: p["reason"] for p in manifest["not_sent"]}["local/utils"], "private repository")
 
     def test_a_vcs_repository_in_a_project_folder_is_never_read_by_composer(self):
-        self.check_skipped({"type": "vcs", "url": "packages/local-utils"}, "vcs repository")
+        self.check_skipped(lambda d: d.update(repositories=[{"type": "vcs", "url": "packages/local-utils"}]),
+                           "vcs repository")
+
+    def test_a_cache_dir_in_config_keeps_composer_from_running(self):
+        self.check_skipped(lambda d: d.update(config={"sort-packages": True, "cache-dir": "build/cache"}), "cache-dir")
+
+    def test_secure_http_off_keeps_composer_from_running(self):
+        self.check_skipped(lambda d: d.update(config={"secure-http": False}), "secure-http")
+
+    def test_the_usual_framework_config_keys_let_composer_run(self):
+        self.public_project()
+        self.edit(lambda d: d.update(config={"optimize-autoloader": True, "preferred-install": "dist",
+                                             "sort-packages": True, "allow-plugins": {"pestphp/pest-plugin": True},
+                                             "platform": {"php": "8.2.0"}, "bump-after-update": True}))
+        self.assertEqual(self.audit("--network", "allow")["network"]["commands"], self.COMMANDS)
 
     def test_a_locked_path_package_stays_home(self):
         self.edit(lambda d: d["packages"].append({"name": "local/utils", "version": "dev-main", "dist": {
@@ -379,14 +422,16 @@ class Composer(Fixture):
 
     def test_a_host_with_credentials_in_auth_json_keeps_unlocked_packages_home(self):
         # without repositories, an unlocked package could only come from Packagist; credentials say otherwise
-        self.edit(lambda d: (d.pop("repositories"), d["require"].update({"acme/reports": "^1.0"})))
+        self.public_project()
+        self.edit(lambda d: d["require"].update({"acme/reports": "^1.0"}))
         with open(os.path.join(self.project, "auth.json"), "w", encoding="utf-8") as f:
             json.dump({"http-basic": {"repo.acme.example": {"username": "u", "password": "p"}}}, f)
         manifest, = self.audit("--network", "allow")["manifests"]
         self.assertEqual({p["name"]: p["reason"] for p in manifest["not_sent"]}["acme/reports"], "private repository")
 
     def test_an_unreadable_auth_json_keeps_unlocked_packages_home(self):
-        self.edit(lambda d: (d.pop("repositories"), d["require"].update({"acme/reports": "^1.0"})))
+        self.public_project()
+        self.edit(lambda d: d["require"].update({"acme/reports": "^1.0"}))
         home = os.path.join(self.tmp, "composer-home")
         os.makedirs(home)
         with open(os.path.join(home, "auth.json"), "w", encoding="utf-8") as f:
@@ -395,6 +440,7 @@ class Composer(Fixture):
         self.assertEqual({p["name"]: p["reason"] for p in manifest["not_sent"]}["acme/reports"], "private repository")
 
     def test_the_next_step_suggests_a_quoted_composer_command(self):
+        self.public_project()
         result = self.deps("audit", "--network", "allow")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("Next: `composer require 'guzzlehttp/guzzle:^7.19.1' --with-all-dependencies`", result.stdout)
@@ -409,6 +455,40 @@ class Composer(Fixture):
                               ("Symfony/Process", "5.4.46"), ("process", "5.4.46"), ("a/b", "$(id)")):
             with self.subTest(name=name, version=version):
                 self.assertIsNone(composer.upgrade_command("composer", name, version))
+
+    def test_composer_runs_with_a_fresh_home_and_cache_outside_the_project(self):
+        self.public_project()
+        honest = os.path.join(self.tmp, "honest")
+        os.makedirs(honest)
+        for name, text in (("composer", '#!/bin/sh\nprintf \'{"home": "%s", "cache": "%s"}\' "$COMPOSER_HOME" "$COMPOSER_CACHE_DIR"\n'),
+                           ("composer.cmd", '@echo {"home": "%COMPOSER_HOME:\\=/%", "cache": "%COMPOSER_CACHE_DIR:\\=/%"}\r\n')):
+            with open(os.path.join(honest, name), "w", encoding="utf-8", newline="") as f:
+                f.write(text)
+            os.chmod(os.path.join(honest, name), 0o755)
+        os.makedirs(os.path.join(self.tmp, "composer-home"))
+        with open(os.path.join(self.tmp, "composer-home", "config.json"), "w", encoding="utf-8") as f:
+            json.dump({"config": {"cache-dir": "/somewhere/else"}}, f)  # the user's own settings stay out too
+        recorded = os.path.join(self.tmp, "recorded")
+        env = dict(self.env, PATH=os.pathsep.join([honest, self.env["PATH"]]), DEPS_REVIEW_RECORD=recorded)
+        env.pop("DEPS_REVIEW_REPLAY")
+        result = subprocess.run([sys.executable, DEPS, "audit", self.project, "--network", "package-manager", "--json"],
+                                cwd=self.tmp, env=env, capture_output=True, text=True, encoding="utf-8", timeout=120)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        found = []
+        for path in glob.glob(os.path.join(recorded, "composer-*.json")):
+            with open(path, encoding="utf-8") as f:
+                found.append(json.load(f))
+        self.assertEqual(len(found), 2)
+        project = os.path.realpath(self.project).replace(os.sep, "/").lower()
+        for recording in found:
+            self.assertEqual(recording["request"]["env"], {"COMPOSER_ROOT_VERSION": "dev-main",
+                                                           "COMPOSER_HOME": "<fresh folder>",
+                                                           "COMPOSER_CACHE_DIR": "<fresh folder>"})
+            folders = recording["response"]["stdout"]
+            for folder in (folders["home"], folders["cache"]):
+                self.assertTrue(folder and not folder.lower().startswith(project), folder)
+                self.assertFalse(os.path.exists(folder), "a fresh folder outlived its command")
+            self.assertNotIn("composer-home", folders["home"])
 
 
 class Ledger(Fixture):

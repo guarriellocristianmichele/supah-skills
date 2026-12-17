@@ -28,9 +28,17 @@ VERSION_RE = re.compile(r"^\d+(\.\d+){0,3}(-?(alpha|beta|RC|patch|pl|p)\.?\d*)?$
 VCS = ("git", "hg", "svn", "fossil", "perforce")
 AUTH_KEYS = ("http-basic", "bearer", "gitlab-token", "gitlab-oauth", "github-oauth", "bitbucket-oauth",
              "forgejo-token", "custom-headers", "client-certificate")
-# with these, composer reads no project code: plugins and scripts off, no root version guessed with git
+# with these, composer reads no project code: plugins and scripts off, no root version guessed with git, and
+# a fresh home and cache, so neither the user's global config nor a cache the project points at is read
 FLAGS = ["--no-plugins", "--no-scripts", "--no-interaction"]
 ENV = {"COMPOSER_ROOT_VERSION": "dev-main"}
+FRESH = ("COMPOSER_HOME", "COMPOSER_CACHE_DIR")
+# composer.json config keys that only shape installs, autoloading or version resolution: none changes where
+# composer reads, writes or fetches from, what it trusts, or what it runs. Any other key skips composer.
+CONFIG_ALLOWED = {"allow-plugins", "apcu-autoloader", "audit", "autoloader-suffix", "bump-after-update",
+                  "classmap-authoritative", "discard-changes", "lock", "notify-on-install", "optimize-autoloader",
+                  "platform", "platform-check", "policy", "preferred-install", "prepend-autoloader",
+                  "process-timeout", "sort-packages"}
 
 
 def upgrade_command(manager, name, version):
@@ -156,7 +164,14 @@ def runs_project_code(package):
             continue
         kind, url = str(repo.get("type") or "?"), str(repo.get("url") or "")
         if kind in ("path", "artifact") or not REMOTE.match(url):
-            return "a %s repository (%s) in composer.json" % (kind, url or "no url")
+            return "a %s repository (%s) in composer.json would make it run git in a folder the project controls" % (
+                kind, url or "no url")
+    config = package.get("config", {})
+    if not isinstance(config, dict):
+        return "a config in composer.json this reader does not know"
+    other = sorted(set(config) - CONFIG_ALLOWED)
+    if other:
+        return "config %s in composer.json could change where composer reads, fetches or writes" % ", ".join(other)
     return None
 
 
@@ -330,15 +345,19 @@ def audit(manifest, transport):
     outdated, advisories = {}, []
     from_registry = not transport.commands_allowed
     project_code = runs_project_code(package) if transport.commands_allowed else None
+    if not project_code and reasons and transport.commands_allowed:
+        # composer audit sends every locked name to Packagist, composer outdated any name an earlier
+        # repository does not answer
+        project_code = "%d private package%s, whose names composer audit and outdated would send to Packagist" % (
+            len(reasons), "" if len(reasons) == 1 else "s")
     if project_code:
         from_registry = True
-        notes.append("composer not run: %s would make it run git in a folder the project controls; latest "
-                     "versions come from Packagist and advisories from OSV" % project_code)
+        notes.append("composer not run: %s; latest versions come from Packagist and advisories from OSV" % project_code)
     elif transport.commands_allowed:
         locked_flag = ["--locked"] if lock else []
         commands = (["composer", "outdated", "--direct", *locked_flag, "--format=json", *FLAGS],
                     ["composer", "audit", *locked_flag, "--format=json", *FLAGS])
-        answer = transport.run(commands[0], folder, ENV)
+        answer = transport.run(commands[0], folder, ENV, FRESH)
         if answer is None:
             from_registry = True
             notes.append("composer is not installed: latest versions come from Packagist and advisories from OSV")
@@ -354,7 +373,7 @@ def audit(manifest, transport):
                     outdated[name] = {"name": name, "installed": current, "latest": latest,
                                       "wanted": latest if item.get("latest-status") == "semver-safe-update" else None,
                                       "sources": ["composer outdated"]}
-            answer = transport.run(commands[1], folder, ENV)
+            answer = transport.run(commands[1], folder, ENV, FRESH)
             doc = json_doc(answer[1]) if answer else None
             if isinstance(doc, dict):
                 advisories = audit_entries(doc, locked)

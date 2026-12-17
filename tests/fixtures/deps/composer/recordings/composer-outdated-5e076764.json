@@ -12,7 +12,9 @@
     ],
     "cwd": ".",
     "env": {
-      "COMPOSER_ROOT_VERSION": "dev-main"
+      "COMPOSER_ROOT_VERSION": "dev-main",
+      "COMPOSER_HOME": "<fresh folder>",
+      "COMPOSER_CACHE_DIR": "<fresh folder>"
     }
   },
   "response": {

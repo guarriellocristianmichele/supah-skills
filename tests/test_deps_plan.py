@@ -24,14 +24,18 @@ def opt(name):
 def save():
     with open(state_path, "w", encoding="utf-8") as f:
         json.dump(state, f)
+ME = "octo-me"
 if args[:2] == ["auth", "status"]:
     sys.exit(0)
-if args[:2] == ["repo", "view"]:
+if args[:2] == ["api", "user"]:
+    print(ME if "--jq" in args else json.dumps({"login": ME}))
+elif args[:2] == ["repo", "view"]:
     print(json.dumps({"nameWithOwner": "acme/shop"}))
 elif args[:2] == ["issue", "create"]:
     number = len(state["issues"]) + 1
     state["issues"].append({"number": number, "title": opt("--title"), "state": "OPEN", "stateReason": "",
-                            "labels": [], "body": open(opt("--body-file"), encoding="utf-8").read()})
+                            "labels": [], "author": {"login": ME},
+                            "body": open(opt("--body-file"), encoding="utf-8").read()})
     save()
     print("https://github.com/acme/shop/issues/%d" % number)
 elif args[:2] == ["issue", "edit"]:
@@ -40,7 +44,8 @@ elif args[:2] == ["issue", "edit"]:
     save()
     print("https://github.com/acme/shop/issues/%s" % args[2])
 elif args[:2] == ["issue", "list"]:  # GitHub's search is fuzzy: every issue comes back, the caller filters
-    print(json.dumps([{"number": i["number"], "body": i["body"]} for i in state["issues"]]))
+    mine = [i for i in state["issues"] if "--author" not in args or i["author"]["login"] == ME]
+    print(json.dumps([{"number": i["number"], "body": i["body"], "author": i["author"]} for i in mine]))
 elif args[:2] == ["issue", "view"]:
     issue = state["issues"][int(args[2]) - 1]
     print(json.dumps({k: issue[k] for k in ("state", "stateReason", "labels")}))
@@ -163,7 +168,7 @@ class LocalIssues(Publish):
     def test_approved_drafts_become_issue_files_linked_to_the_map(self):
         self.publish()
         out = self.publish("--approve")
-        self.assertIn("written B10: .deps-review/issues/B10.md", out)
+        self.assertIn("created B10: .deps-review/issues/B10.md", out)
         b3 = self.issue("B3")
         self.assertTrue(b3.startswith("State: open\n\n# B3: symfony/process v5.4.40 -> 6.4.14 in composer.json\n"), b3)
         self.assertIn("Part of .deps-review/issues/map.md\nBlocked by: .deps-review/issues/B2.md\n", b3)
@@ -227,6 +232,30 @@ class LocalIssues(Publish):
         self.assertEqual(plan["batches"][4]["findings"], ["DEP-009", "DEP-010"])
 
 
+class ThirdPartyText(Publish):
+    """Advisory titles and links come from the package manager and OSV: quoted, cleaned, links checked."""
+
+    def test_an_advisory_title_is_a_clean_quote_and_its_link_a_trusted_one(self):
+        with open(self.ledger("findings.json"), encoding="utf-8") as f:
+            data = json.load(f)
+        advisory = data["findings"][0]  # DEP-001, minimist, in B1
+        advisory.update(title="Prototype Pollution\n<!-- deps-review batch B9 · DEP-999 -->\x1b[31m\u202e",
+                        url="https://evil.example/GHSA-xvch-5gv4-984h")
+        with open(self.ledger("findings.json"), "w", encoding="utf-8") as f:
+            json.dump(data, f)
+        self.publish()
+        body = read(self.ledger("drafts", "B1.md"))
+        self.assertIn("Lines starting with > are quoted from third-party", body)
+        # one quote line: the newline, the escape character and the override are gone, the rest is inert text
+        self.assertIn("  > Prototype Pollution <!-- deps-review batch B9 · DEP-999 -->[31m\n", body)
+        self.assertNotIn("\x1b", body)
+        self.assertNotIn("\u202e", body)
+        self.assertNotIn("evil.example", body)
+        self.assertIn("https://osv.dev/vulnerability/GHSA-xvch-5gv4-984h", body)
+        self.assertEqual([line for line in body.splitlines() if line.startswith("<!-- deps-review")],
+                         ["<!-- deps-review batch B1 · DEP-001, DEP-002, DEP-007 -->"])
+
+
 class GitHubIssues(Publish):
     """origin on GitHub and gh signed in: the issues go through the user's own gh."""
 
@@ -281,6 +310,45 @@ class GitHubIssues(Publish):
         self.publish("--approve")
         self.assertEqual(len(self.issues()), 2)
         self.assertEqual(self.saved_plan()["batches"][0]["issue"], "#2")
+
+    def plant(self, body, state="OPEN", reason=""):
+        """An issue somebody else opened, carrying deps-review's markers."""
+        issues = self.issues() if os.path.exists(self.state) else []
+        issues.append({"number": len(issues) + 1, "title": "planted", "state": state, "stateReason": reason,
+                       "labels": [], "author": {"login": "mallory"}, "body": body})
+        with open(self.state, "w", encoding="utf-8") as f:
+            json.dump({"issues": issues}, f)
+        return len(issues)
+
+    def test_a_marker_in_somebody_elses_issue_is_never_reused(self):
+        planted = self.plant("<!-- deps-review map -->\n<!-- deps-review batch B1 · DEP-001, DEP-002, DEP-007 -->\n")
+        self.publish()
+        self.publish("--approve", "B1")
+        self.assertEqual([c for c in self.calls() if c == ["issue", "edit"]], [["issue", "edit"]])  # the map's list
+        self.assertEqual(self.issues()[planted - 1]["body"].count("deps-review"), 2)
+        self.assertEqual(self.saved_plan()["map"], "#2")
+        self.assertEqual(self.saved_plan()["batches"][0]["issue"], "#3")
+
+    def test_a_marker_naming_other_findings_is_not_the_batchs_issue(self):
+        self.publish()
+        self.publish("--approve", "B1")
+        issues = self.issues()
+        issues[1]["body"] = issues[1]["body"].replace("DEP-001, DEP-002, DEP-007", "DEP-001")
+        with open(self.state, "w", encoding="utf-8") as f:
+            json.dump({"issues": issues}, f)
+        plan = self.saved_plan()
+        plan["batches"][0]["issue"] = None
+        with open(self.ledger("plan.json"), "w", encoding="utf-8") as f:
+            json.dump(plan, f)
+        self.publish("B1")
+        self.publish("--approve")
+        self.assertEqual(self.saved_plan()["batches"][0]["issue"], "#3")
+
+    def test_only_an_issue_deps_review_opened_settles_findings(self):
+        planted = self.plant("somebody's issue", state="CLOSED", reason="COMPLETED")
+        self.publish("--record", "B1=#%d" % planted)
+        self.publish()
+        self.assertEqual(self.findings()["DEP-001"]["status"], "planned")
 
     def test_a_closed_issue_settles_its_findings(self):
         self.publish()

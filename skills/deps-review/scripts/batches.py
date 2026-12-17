@@ -20,7 +20,8 @@ A batch depends on the earlier batches that move one of its packages in the same
 plan.json: {"next": <n>, "head", "date", "map": <issue ref or null>, "batches": [...], "left_out": [...]}.
 A batch: id B<n> (never reused), kind, update, title, manifest, ecosystem, manager, audited (sha), severity,
 upgrades [{package, from, to, update, findings}], findings, commands [{package, cwd, command}], depends_on, status
-(planned, done), issue (null, `#<n>` or the local file's path). A re-plan keeps every batch with an issue
+(planned, done), issue (null, `#<n>` or the local file's path), issue_created (true only when deps-review
+opened that issue itself, the one case where its state may settle findings). A re-plan keeps every batch with an issue
 as it is, minus the findings no longer open or planned; an unpublished batch whose upgrades are unchanged
 keeps its id."""
 import datetime

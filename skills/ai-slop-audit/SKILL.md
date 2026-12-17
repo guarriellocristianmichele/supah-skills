@@ -56,6 +56,15 @@ Code changes happen in `fix` only, for the IDs given; tracker writes in `publish
 
 Finding status: `open` → `planned` → `fixed`; `stale`, `rejected:<reason>` or `handoff:<skill>` from any state.
 
+## The scanner
+
+`python "${CLAUDE_SKILL_DIR}/scripts/codescan.py"`, standard library only; `codescan.py --help` gives each command in full.
+
+- `codescan.py --json [--keep FILE] [--no-learn] FILE…`: the scan of AUDIT.md step 2. `--keep` reads a keep file of `rule<TAB>matched text<TAB>reason` lines whose hits count as resolved; `--no-learn` ignores the user's learned tiers. Exit 0 nothing open at S or M; exit 1 hits to resolve; exit 2 a path that cannot be read, the others still scanned.
+- `codescan.py rules`: every rule with its category, tier and languages.
+- `codescan.py verdict --judged FILE [--source model|human]`: AUDIT.md step 6; `model` (the default) for the audit's own judgments, `human` for verdicts the user gave, which outrank them.
+- The rest is the user's, named by the progress lines `verdict` prints (ADR 0018): `codescan.py learn` rebuilds the learned model and prints each rule's precision; `codescan.py audit [--fraction F] [--rule RULE]` samples the model's `fp` verdicts (default a tenth) for the user to confirm; `codescan.py label FILE` records that confirmed sample; `codescan.py export [--out FILE]` writes per-rule counts, no code, to attach to an issue.
+
 ## Companions
 
 The skill runs **standalone**, or **integrated** with the mattpocock engineering skills when `docs/agents/issue-tracker.md` exists (written by `/setup-matt-pocock-skills`). Integrated means reading their configuration and handing work to their skills; their files and formats stay theirs.

@@ -73,7 +73,7 @@ The catalogue ports ideas, not text, from impeccable (Apache-2.0), Anthropic's f
 
 Le pagine costruite dagli agenti si somigliano tutte: gradiente viola-blu, Inter, hero centrato sopra tre card con icona, pannelli di vetro, maiuscoletto spaziato sopra ogni titolo, una freccia attaccata a ogni link. Ognuna è una scelta di riflesso, quella che un modello fa per qualunque brief. Questa skill costruisce pagine il cui aspetto viene dal soggetto, e controlla il codice frontend esistente per questi riflessi, per i testi con contrasto insufficiente, per gli stili copiati dove basterebbe un componente e per le pagine che si allontanano dal design system del progetto: un input quadrato in una pagina, uno pill nella successiva.
 
-Installazione: `npx skills@latest add guarriellocristianmichele/supah-skills -s ai-slop-design`, oppure come plugin di Claude Code con `claude plugin install ai-slop-design --marketplace guarriellocristianmichele/supah-skills --scope user`. Si avvia a mano, quindi non occupa contesto nelle altre sessioni.
+Installazione: `npx skills@latest add guarriellocristianmichele/supah-skills -s ai-slop-design`, oppure come plugin di Claude Code con `claude plugin install ai-slop-design --marketplace guarriellocristianmichele/supah-skills --scope user`. Richiede Python 3.10 o superiore nel `PATH`, solo libreria standard. Si avvia a mano, quindi non occupa contesto nelle altre sessioni.
 
 Su una piattaforma intera le modalità formano un unico percorso: `audit` → `plan` → `publish` → `sweep B<n>`, con `craft <surface>` per ogni lotto di `handoff`, poi di nuovo `audit` per chiudere ciò che è stato corretto. Il codice non cambia finché un lotto non viene corretto o rifatto, e `publish` serve solo quando i lotti li lavorerà qualcun altro.
 

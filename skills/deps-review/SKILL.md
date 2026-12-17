@@ -60,7 +60,8 @@ The package manager never runs the project's own code. Any pnpmfile, or the word
 `.deps-review/` at the repo root, the single source of truth across sessions; the script creates it and adds it to the local exclude file (`git rev-parse --git-path info/exclude`), so it stays untracked without touching `.gitignore`.
 
 - `STATUS.md`: last mode and HEAD, network choice, coverage, open counts, next action.
-- `inventory.md`: `| manifest | ecosystem | manager | status |`, status `audited@<sha>`, `failed:<reason>` or `pending`.
+- `run.json`: the audit run in progress, or the last one: its path, its manifests with their status and report. An unfinished run resumes at its next pending manifest, over the manifests found again in the project (a stored path outside the repository, or not a manifest, is dropped); a finished one makes the next audit start over.
+- `inventory.md`: `| manifest | ecosystem | manager | status |` of the run, status `audited@<sha>`, `failed:<reason>` or `pending`.
 - `findings.json`: the source of truth; `findings.md` shows the same findings one block each, then the end-of-life dates. IDs `DEP-001` upward, kept across runs, never reused. An outdated finding carries its `impact` (target, benefits, announced breaking changes, evidence with file and line, notes); `support` holds each manifest's end-of-life dates.
 - `network.json`: the network choice and its date.
 

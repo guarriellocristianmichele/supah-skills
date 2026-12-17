@@ -989,6 +989,134 @@ class Ledger(Fixture):
             self.assertIn(last.split("`")[1], f.read())
 
 
+class Monorepo(Fixture):
+    """Two apps with their own lockfiles pin different versions of minimist (web 1.2.5, admin 1.2.7), and
+    web depends on packages/ui by path. Recorded with real npm and --network package-manager."""
+    name = "monorepo"
+    WEB = ("npm-outdated-569591ae.json", "npm-audit-59cf8600.json")  # the recordings of apps/web
+
+    def replay_without(self, names):
+        folder = os.path.join(self.tmp, "partial")
+        shutil.copytree(self.recordings, folder, ignore=lambda d, files: [f for f in files if f in names])
+        return folder
+
+    def manifest(self, report, path):
+        return next(m for m in report["manifests"] if m["path"] == path)
+
+    def inventory(self):
+        rows = [line.strip("| ").split(" | ") for line in read(self.ledger("inventory.md")).splitlines()[2:]]
+        return {row[0]: row[3] for row in rows}
+
+    def test_each_app_is_reported_with_its_own_version(self):
+        report = self.audit("--network", "package-manager")
+        self.assertEqual([m["path"] for m in report["manifests"]],
+                         ["apps/admin/package.json", "apps/web/package.json", "packages/ui/package.json"])
+        web, admin = (self.manifest(report, "apps/%s/package.json" % app) for app in ("web", "admin"))
+        self.assertEqual([(o["name"], o["installed"]) for o in web["outdated"]], [("minimist", "1.2.5")])
+        self.assertEqual([(o["name"], o["installed"]) for o in admin["outdated"]], [("minimist", "1.2.7")])
+        self.assertEqual([(a["advisory"], a["installed"]) for a in web["advisories"]], [("GHSA-xvch-5gv4-984h", "1.2.5")])
+        self.assertEqual(admin["advisories"], [])  # 1.2.7 is past the fix: web's advisory stays with web
+        self.assertEqual(web["not_sent"], [{"name": "@mono/ui", "reason": "own scope"}])
+        findings = json.loads(read(self.ledger("findings.json")))["findings"]
+        minimist = sorted((f["manifest"], f["finding"], f["installed"]) for f in findings)
+        self.assertEqual(minimist, [("apps/admin/package.json", "outdated", "1.2.7"),
+                                    ("apps/web/package.json", "advisory", "1.2.5"),
+                                    ("apps/web/package.json", "outdated", "1.2.5")])
+
+    def test_an_interrupted_audit_resumes_at_the_next_manifest(self):
+        stopped = self.deps("audit", "--network", "package-manager", replay=self.replay_without(self.WEB))
+        self.assertEqual(stopped.returncode, 3, stopped.stdout + stopped.stderr)  # stops at apps/web
+        self.assertRegex(self.inventory()["apps/admin/package.json"], r"^audited@[0-9a-f]{7,}$")
+        self.assertEqual(self.inventory()["apps/web/package.json"], "pending")
+        self.assertIn("/deps-review audit", read(self.ledger("STATUS.md")))
+        admin_ids = [f["id"] for f in json.loads(read(self.ledger("findings.json")))["findings"]]
+        resumed = self.audit()
+        self.assertEqual(resumed["network"]["commands"], ["npm outdated --json (in apps/web)", "npm audit --json (in apps/web)"])
+        self.assertEqual(len(resumed["manifests"]), 3)  # the report covers the whole run
+        admin = self.manifest(resumed, "apps/admin/package.json")
+        self.assertEqual([o["id"] for o in admin["outdated"]], admin_ids)
+        self.assertEqual(set(self.inventory().values()) - {"pending"}, set(self.inventory().values()))
+        again = self.audit()  # a finished run is not resumed: the next audit starts over
+        self.assertEqual(len(again["network"]["commands"]), 4)
+
+    def test_manifests_listed_for_a_fan_out_are_audited_one_per_process(self):
+        listed = self.deps("audit", "--list", "--network", "package-manager", "--json")
+        self.assertEqual(listed.returncode, 0, listed.stdout + listed.stderr)
+        pending = json.loads(listed.stdout)["pending"]
+        self.assertEqual(pending, ["apps/admin/package.json", "apps/web/package.json", "packages/ui/package.json"])
+        self.assertEqual(set(self.inventory().values()), {"pending"})
+        env = dict(self.env, DEPS_REVIEW_REPLAY=self.recordings)
+        workers = [subprocess.Popen([sys.executable, DEPS, "audit", "--manifest", path, "--json"], cwd=self.project,
+                                    env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8")
+                   for path in pending]
+        outputs = [w.communicate(timeout=120) for w in workers]
+        for worker, (out, err) in zip(workers, outputs):
+            self.assertEqual(worker.returncode, 0, out + err)
+        self.assertEqual([[m["path"] for m in json.loads(out)["manifests"]] for out, _ in outputs], [[p] for p in pending])
+        findings = json.loads(read(self.ledger("findings.json")))["findings"]
+        self.assertEqual(sorted(f["id"] for f in findings), ["DEP-001", "DEP-002", "DEP-003"])
+        merged = self.audit()  # nothing pending: the run closes with the whole report and runs nothing
+        self.assertEqual(merged["network"]["commands"], [])
+        self.assertEqual(len(merged["manifests"]), 3)
+
+    def test_a_manifest_outside_the_run_is_refused(self):
+        result = self.deps("audit", "--manifest", "apps/web/package.json", "--network", "package-manager")
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("--list", result.stderr)
+
+    def tampered_run(self, rows):
+        """An unfinished run.json whose rows were edited: the script wrote none of them."""
+        os.makedirs(self.ledger(), exist_ok=True)
+        with open(self.ledger("run.json"), "w", encoding="utf-8") as f:
+            json.dump({"scope": ".", "started": "2026-01-01T00:00:00", "complete": False, "skipped": [],
+                       "manifests": [dict(row, manager="-", report=None) for row in rows]}, f)
+
+    def test_a_resumed_run_audits_only_manifests_found_in_the_project(self):
+        outside = os.path.join(self.tmp, "outside")
+        os.makedirs(outside)
+        shutil.copy(os.path.join(self.project, "apps", "web", "package.json"), outside)
+        self.tampered_run([{"path": "../outside/package.json", "ecosystem": "npm", "status": "pending"},
+                           {"path": os.path.join(outside, "package.json"), "ecosystem": "npm", "status": "pending"},
+                           {"path": "apps/web/package-lock.json", "ecosystem": "npm", "status": "pending"},
+                           {"path": "apps/web/package.json", "ecosystem": "nope", "status": "pending"},
+                           {"path": "apps/admin/package.json", "ecosystem": "npm", "status": "audited@abcdef0"}])
+        report = self.audit("--network", "package-manager")  # admin's row has no report: audited again
+        self.assertEqual(sorted(report["network"]["commands"]),
+                         ["npm audit --json (in apps/admin)", "npm audit --json (in apps/web)",
+                          "npm outdated --json (in apps/admin)", "npm outdated --json (in apps/web)"])
+        self.assertEqual(sorted(self.inventory()),
+                         ["apps/admin/package.json", "apps/web/package.json", "packages/ui/package.json"])
+
+    def test_a_manifest_unit_outside_the_project_is_refused(self):
+        outside = os.path.join(self.tmp, "outside")
+        os.makedirs(outside)
+        shutil.copy(os.path.join(self.project, "apps", "web", "package.json"), outside)
+        for path in ("../outside/package.json", os.path.join(outside, "package.json"), "apps/web/package-lock.json"):
+            self.tampered_run([{"path": path, "ecosystem": "npm", "status": "pending"}])
+            result = self.deps("audit", "--manifest", path, "--network", "package-manager")
+            self.assertEqual(result.returncode, 2, path + result.stdout + result.stderr)
+
+    def test_without_git_a_stored_run_is_not_resumed(self):
+        self.tampered_run([{"path": "apps/admin/package.json", "ecosystem": "npm", "status": "audited@abcdef0"},
+                           {"path": "apps/web/package.json", "ecosystem": "npm", "status": "pending"},
+                           {"path": "packages/ui/package.json", "ecosystem": "npm", "status": "pending"}])
+        no_git = dict(self.env, PATH=self.shims)
+        result = subprocess.run([sys.executable, DEPS, "audit", "--network", "package-manager", "--json"], cwd=self.project,
+                                env=no_git, capture_output=True, text=True, encoding="utf-8", timeout=120)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(len(json.loads(result.stdout)["network"]["commands"]), 4)
+
+    def test_manifests_in_test_fixture_folders_are_left_out_and_named(self):
+        fixture = os.path.join(self.project, "tests", "fixtures", "old-app")
+        os.makedirs(fixture)
+        shutil.copy(os.path.join(self.project, "apps", "web", "package.json"), fixture)
+        report = self.audit("--network", "package-manager")
+        self.assertNotIn("tests/fixtures/old-app/package.json", [m["path"] for m in report["manifests"]])
+        self.assertEqual(report["skipped"], [{"folder": "tests/fixtures", "manifests": 1}])
+        text = self.deps("audit").stdout
+        self.assertIn("tests/fixtures", text)
+
+
 class RealCommands(Fixture):
     """Record mode runs the real package manager: the one a project plants never runs, and every child
     starts with NoDefaultCurrentDirectoryInExePath=1, so cmd.exe does not look in the project for node."""

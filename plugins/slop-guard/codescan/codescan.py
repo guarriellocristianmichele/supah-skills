@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Deterministic scanner for mechanical AI slop in Python and JavaScript/TypeScript. Stdlib only.
+"""Deterministic scanner for mechanical AI slop in Python, JavaScript/TypeScript and PHP. Stdlib only.
 
   codescan.py [--json] [--keep FILE] FILE...
       List every catalogued pattern with line, rule, category and tier.
@@ -21,7 +21,10 @@
 
 Python is read with ast and tokenize, so comments, strings and structure are exact; a file
 whose syntax this interpreter cannot parse is reported as skipped. JavaScript and TypeScript
-are read line by line with regular expressions, so their rules are narrower.
+are read line by line with regular expressions, so their rules are narrower. PHP is read by
+PHP's own tokenizer when a php binary is on PATH (one call per scan), else line by line like
+JavaScript; Blade templates (.blade.php) get the comment rules only. Every hit and file names its
+reader: ast, tokenizer or line-patterns (ADR 0022).
 
 Tiers: S = one hit is enough; M = fix unless there is a keep reason; W = review only.
 Keep file: TSV lines `rule<TAB>matched text<TAB>reason`; matching hits count as resolved.
@@ -29,10 +32,12 @@ The scanner finds candidates; whether a hit is slop is decided by reading it (AD
 """
 import argparse
 import ast
+import bisect
 import io
 import json
 import os
 import re
+import subprocess
 import sys
 import tokenize
 import warnings
@@ -43,15 +48,16 @@ import learn  # noqa: E402  (a copy of ai-slop-prose's learn.py, kept equal by r
 CALIBRATION_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "codescan-calibration.json")
 PY = (".py",)
 JS = (".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts")
+PHP = (".php",)
 
 # rule -> (category, designed tier, languages)
 RULES = {
-    "placeholder": ("residue", "S", "py js"),
-    "changelog-comment": ("comment-noise", "M", "py js"),
-    "step-comment": ("comment-noise", "M", "py js"),
-    "restating-comment": ("comment-noise", "M", "py js"),
+    "placeholder": ("residue", "S", "py js php"),
+    "changelog-comment": ("comment-noise", "M", "py js php"),
+    "step-comment": ("comment-noise", "M", "py js php"),
+    "restating-comment": ("comment-noise", "M", "py js php"),
     "restating-docstring": ("comment-noise", "M", "py"),
-    "emoji-output": ("residue", "M", "py js"),
+    "emoji-output": ("residue", "M", "py js php"),
     "catch-rethrow": ("defensive-check", "M", "py js"),
     "swallowed-exception": ("defensive-check", "M", "py js"),
     "annotated-isinstance": ("defensive-check", "M", "py"),
@@ -82,10 +88,15 @@ def name_words(name):
 
 
 def tier_of(rule, lang):
+    """The calibrated tier; for a language with no calibration entry yet, the rule's lowest calibrated
+    tier in the other languages (judged precision is per rule, ADR 0010); else the designed tier."""
     tier = RULES[rule][1]
     if os.path.exists(CALIBRATION_FILE) and not os.environ.get("SUPAH_CODE_NO_CALIBRATION"):
         with open(CALIBRATION_FILE, encoding="utf-8") as f:
-            tier = json.load(f).get("rules", {}).get("%s/%s" % (rule, lang), {}).get("tier", tier)
+            rules = json.load(f).get("rules", {})
+        own = rules.get("%s/%s" % (rule, lang))
+        others = [v["tier"] for k, v in rules.items() if k.rpartition("/")[0] == rule and "tier" in v]
+        tier = own["tier"] if own and "tier" in own else max(others, key="SMW".index) if others else tier
     return tier
 
 
@@ -261,21 +272,225 @@ def js_hits(source):
     return hits
 
 
+# ---------- PHP ----------
+# Two readers (ADR 0022): PHP's own tokenizer when a php binary is on PATH, one call per scan for every
+# PHP file; line patterns otherwise. Blade templates get the comment rules only, always by line patterns.
+
+TOKENIZER, LINES = "tokenizer", "line-patterns"
+# reads a JSON list of sources on stdin, prints a marker line, then one JSON token list per source;
+# a token is [name, text] or a one-character string. Single quotes only: the code goes through argv.
+PHP_TOKENIZE = (
+    "if (!function_exists('token_get_all')) { exit(3); }"
+    "$in = json_decode(stream_get_contents(STDIN), true);"
+    "echo PHP_EOL, '--supah-tokens--', PHP_EOL;"
+    "foreach ($in as $src) {"
+    " $out = [];"
+    " foreach (token_get_all($src) as $t) { $out[] = is_array($t) ? [token_name($t[0]), $t[1]] : $t; }"
+    " echo json_encode($out, JSON_INVALID_UTF8_SUBSTITUTE), PHP_EOL;"
+    "}")
+PHP_OUTPUT_NAMES = {"printf", "vprintf", "fprintf", "fwrite", "fputs", "error_log", "print_r", "var_dump", "dump",
+                    "dd", "writeln", "write", "info", "line", "comment", "error", "warn", "warning", "success",
+                    "note", "notice", "debug", "alert", "critical", "emergency", "log", "caution"}
+PHP_OUTPUT = re.compile(r"^\s*(echo|print|exit|die)\b|\b(%s)\s*\(" % "|".join(sorted(PHP_OUTPUT_NAMES)), re.I)
+PHP_BLANK = ("T_WHITESPACE", "T_COMMENT", "T_DOC_COMMENT")
+PHP_STRINGS = {"T_CONSTANT_ENCAPSED_STRING", "T_ENCAPSED_AND_WHITESPACE"}
+PHP_STATEMENT_START = {";", "{", "}", "T_OPEN_TAG", "T_OPEN_TAG_WITH_ECHO", "T_CLOSE_TAG"}
+HEREDOC = re.compile(r"<<<\s*['\"]?(\w+)['\"]?\s*$")
+BLADE_COMMENT = re.compile(r"\{\{--(.*?)--\}\}")
+
+
+def php_tokens(sources):
+    """One php call tokenizes every source: a list of [(kind, text, line)] per source, None for a source
+    whose tokens do not add up to it, or None for all when php is missing or fails."""
+    try:
+        php = find_exe("php")
+        out = subprocess.run([php, "-d", "display_errors=0", "-d", "error_reporting=0", "-d", "xdebug.mode=off",
+                              "-d", "memory_limit=1G", "-r", PHP_TOKENIZE],
+                             input=json.dumps(sources).encode("utf-8"), capture_output=True, timeout=300)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    text = out.stdout.decode("utf-8", "replace")
+    if out.returncode != 0 or "--supah-tokens--" not in text:
+        return None
+    rows = text.split("--supah-tokens--", 1)[1].split("\n")[1:]
+    if len(rows) < len(sources):
+        return None
+    result = []
+    for source, row in zip(sources, rows):
+        try:
+            raw = json.loads(row)
+        except ValueError:
+            result.append(None)
+            continue
+        tokens, line = [], 1
+        for t in raw:
+            kind, txt = (t[0], t[1]) if isinstance(t, list) else (t, t)
+            tokens.append((kind, txt, line))
+            line += txt.count("\n")
+        result.append(tokens if "".join(t[1] for t in tokens) == source else None)
+    return result
+
+
+def php_comment_text(line):
+    return re.sub(r"^\s*(/\*+|\*+/?|//|#)", "", line).replace("*/", "").strip()
+
+
+def php_token_hits(source, tokens):
+    lines = source.splitlines()
+    hits = []
+    significant = [i for i, t in enumerate(tokens) if t[0] not in PHP_BLANK]
+    for i, (kind, text, row) in enumerate(tokens):
+        if kind in ("T_COMMENT", "T_DOC_COMMENT"):
+            before, j = "", i - 1
+            while j >= 0 and "\n" not in tokens[j][1]:
+                before, j = tokens[j][1] + before, j - 1
+            own_line = (before + (tokens[j][1].rsplit("\n", 1)[1] if j >= 0 else "")).strip() == ""
+            at = bisect.bisect_right(significant, i)
+            next_code = lines[tokens[significant[at]][2] - 1].strip() if at < len(significant) else ""
+            body = text.rstrip("\n").split("\n")
+            if kind == "T_COMMENT" and len(body) == 1 and own_line:
+                hits += comment_hits(php_comment_text(body[0]), row, next_code)
+                continue
+            for k, part in enumerate(body):  # docblocks and multi-line comments: placeholders only
+                if PLACEHOLDER.search(part):
+                    hits.append(("placeholder", row + k, php_comment_text(part)))
+        elif kind in PHP_STRINGS and EMOJI.search(text):
+            j = i
+            while j > 0 and tokens[j - 1][0] not in PHP_STATEMENT_START:
+                j -= 1
+            statement = tokens[j:i]
+            if any(t[0] in ("T_ECHO", "T_PRINT", "T_EXIT") or t[0] == "T_STRING" and t[1].lower() in PHP_OUTPUT_NAMES
+                   for t in statement):
+                start = next((t[2] for t in statement if t[0] not in PHP_BLANK), row)
+                hits.append(("emoji-output", start, lines[start - 1].strip()))
+    return hits
+
+
+def php_line_hits(source):
+    """Line patterns: own-line // and # comments, placeholders in any comment, output with an emoji;
+    heredoc bodies and #[attributes] are skipped."""
+    lines = source.splitlines()
+    hits, block, heredoc = [], False, None
+
+    def is_comment(s):
+        return s.startswith(("//", "/*", "*")) or s.startswith("#") and not s.startswith("#[")
+
+    for i, raw in enumerate(lines, 1):
+        s = raw.strip()
+        if heredoc:
+            if re.match(r"%s\b" % re.escape(heredoc), s):
+                heredoc = None
+            continue
+        if block or s.startswith("/*"):
+            block = "*/" not in s
+            single = s.startswith("/*") and not block and not s.startswith("/**")
+            if single and s.endswith("*/"):
+                nxt = next((l.strip() for l in lines[i:] if l.strip() and not is_comment(l.strip())), "")
+                hits += comment_hits(php_comment_text(s), i, nxt)
+            elif PLACEHOLDER.search(s):
+                hits.append(("placeholder", i, php_comment_text(s)))
+            continue
+        if s.startswith("//") or s.startswith("#") and not s.startswith("#["):
+            nxt = next((l.strip() for l in lines[i:] if l.strip() and not is_comment(l.strip())), "")
+            hits += comment_hits(php_comment_text(s), i, nxt)
+            continue
+        m = HEREDOC.search(s)
+        if m:
+            heredoc = m.group(1)
+        trailing = re.split(r"//|#(?!\[)", s, maxsplit=1)
+        if len(trailing) == 2 and PLACEHOLDER.search(trailing[1]):
+            hits.append(("placeholder", i, trailing[1].strip()))
+        if PHP_OUTPUT.search(s) and EMOJI.search(s):
+            hits.append(("emoji-output", i, s))
+    return hits
+
+
+def blade_hits(source):
+    """Blade templates: {{-- comments --}} only, judged like a code comment above the next line."""
+    lines = source.splitlines()
+    hits, open_at = [], None
+    for i, raw in enumerate(lines, 1):
+        s = raw.strip()
+        if open_at is not None:
+            if PLACEHOLDER.search(s):
+                hits.append(("placeholder", i, s.replace("--}}", "").strip()))
+            if "--}}" in s:
+                open_at = None
+            continue
+        for m in BLADE_COMMENT.finditer(s):
+            own = s.startswith("{{--") and s.endswith("--}}") and m.end() == len(s)
+            nxt = next((l.strip() for l in lines[i:] if l.strip() and not l.strip().startswith("{{--")), "")
+            text = m.group(1).strip()
+            if own:
+                hits += comment_hits(text, i, nxt)
+            elif PLACEHOLDER.search(text):
+                hits.append(("placeholder", i, text))
+        tail = BLADE_COMMENT.sub("", s)
+        if "{{--" in tail:
+            open_at = i
+            if PLACEHOLDER.search(tail.split("{{--", 1)[1]):
+                hits.append(("placeholder", i, tail.split("{{--", 1)[1].strip()))
+    return hits
+
+
+def find_exe(name):
+    """The full path of name on PATH, searching absolute entries only. On Windows, CreateProcess and
+    shutil.which (Python 3.10) look in the current folder first, where a scanned repository could plant
+    a php.exe; a relative entry, an empty one or the current folder itself is skipped for the same
+    reason. FileNotFoundError when name is on no such entry."""
+    here = os.path.normcase(os.path.abspath(os.getcwd()))
+    exts = [""]
+    if os.name == "nt":
+        exts = [e for e in os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD").split(os.pathsep) if e]
+    for folder in os.environ.get("PATH", "").split(os.pathsep):
+        folder = folder.strip().strip('"')
+        if not folder or not os.path.isabs(folder) or os.path.normcase(os.path.abspath(folder)) == here:
+            continue
+        for ext in exts:
+            candidate = os.path.join(folder, name + ext)
+            if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+                return candidate
+    raise FileNotFoundError("%s: not found on PATH" % name)
+
+
 # ---------- driver ----------
 
 def language(path):
     ext = os.path.splitext(path)[1].lower()
-    return "py" if ext in PY else "js" if ext in JS else None
+    return "py" if ext in PY else "js" if ext in JS else "php" if ext in PHP else None
 
 
-def scan_text(source, path, keep=None, model=None):
+def is_blade(path):
+    return path.lower().endswith(".blade.php")
+
+
+def scan_many(items, keep=None, model=None):
+    """Scan (source, path) pairs; every PHP file outside Blade is tokenized by one php call."""
+    php = [i for i, (_, path) in enumerate(items) if language(path) == "php" and not is_blade(path)]
+    tokens = (php_tokens([items[i][0] for i in php]) if php else None) or [None] * len(php)
+    by_item = {i: t or False for i, t in zip(php, tokens)}  # False: tried, read by line patterns
+    return [scan_text(source, path, keep, model, tokens=by_item.get(i)) for i, (source, path) in enumerate(items)]
+
+
+def scan_text(source, path, keep=None, model=None, tokens=None):
+    """One file. A PHP file is tokenized here when tokens is None; False means scan_many tried and failed."""
     lang = language(path)
-    result = {"file": path, "lang": lang, "skipped": None, "hits": []}
+    result = {"file": path, "lang": lang, "reader": None, "skipped": None, "hits": []}
     if lang is None:
-        result["skipped"] = "not Python, JavaScript or TypeScript"
+        result["skipped"] = "not Python, JavaScript, TypeScript or PHP"
         return result
     try:
-        raw = py_hits(source) if lang == "py" else js_hits(source)
+        if lang == "py":
+            result["reader"], raw = "ast", py_hits(source)
+        elif lang == "js":
+            result["reader"], raw = LINES, js_hits(source)
+        elif is_blade(path):
+            result["reader"], raw = LINES, blade_hits(source)
+        else:
+            if tokens is None:
+                tokens = (php_tokens([source]) or [None])[0]
+            result["reader"] = TOKENIZER if tokens else LINES
+            raw = php_token_hits(source, tokens) if tokens else php_line_hits(source)
     except SyntaxError as e:
         result["skipped"] = "syntax this Python %d.%d cannot parse (line %s)" % (
             sys.version_info[0], sys.version_info[1], e.lineno)
@@ -290,7 +505,7 @@ def scan_text(source, path, keep=None, model=None):
         category = RULES[rule][0]
         hit = {"line": line, "rule": rule, "category": category, "tier": tier_of(rule, lang),
                "match": match[:120], "context": lines[line - 1].strip()[:160] if 0 < line <= len(lines) else "",
-               "kept": keep.get((rule, match[:120]))}
+               "reader": result["reader"], "kept": keep.get((rule, match[:120]))}
         if model:
             hit["tier"], learned = learn.apply(model, hit, lang)
             hit["kept"] = hit["kept"] or learned
@@ -370,7 +585,7 @@ def load_keep(path):
     return keep
 
 
-SOURCE = (".py", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts")
+SOURCE = PY + JS + PHP
 SKIP_DIRS = {"node_modules", "__pycache__", "venv", "dist", "build", "vendor"}
 
 
@@ -415,17 +630,16 @@ def main():
         p.error("keep file not found: %s" % a.keep)
     keep = load_keep(a.keep)
     model = learn.model_for(a.no_learn)
-    results, failed = [], False
+    items, failed = [], False
     for path in expand(a.files):
         try:
             with open(path, encoding="utf-8", errors="replace") as f:
-                text = f.read()
+                items.append((f.read(), path))
         except OSError as e:
             reason = "no such file" if isinstance(e, FileNotFoundError) else "cannot be read (%s)" % (e.strerror or e)
             print("codescan.py: %s: %s" % (path, reason), file=sys.stderr, flush=True)
             failed = True
-            continue
-        results.append(scan_text(text, path, keep, model))
+    results = scan_many(items, keep, model)
     if a.json:
         print(json.dumps(results, ensure_ascii=False, indent=1))
     else:
@@ -433,8 +647,8 @@ def main():
             if r["skipped"]:
                 print("%s: skipped, %s" % (r["file"], r["skipped"]))
             for h in r["hits"]:
-                print("%s:%d  %s %-20s %s%s" % (r["file"], h["line"], h["tier"], h["rule"], h["match"],
-                                               "  [kept: %s]" % h["kept"] if h["kept"] else ""))
+                print("%s:%d  %s %-20s %s  (%s)%s" % (r["file"], h["line"], h["tier"], h["rule"], h["match"],
+                                                     h["reader"], "  [kept: %s]" % h["kept"] if h["kept"] else ""))
     return 2 if failed else 1 if any(open_hits(r) for r in results) else 0
 
 

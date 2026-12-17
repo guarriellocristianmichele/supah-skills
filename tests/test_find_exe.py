@@ -1,5 +1,5 @@
-"""A git planted in the scanned repository never runs. On Windows, CreateProcess and shutil.which (3.10)
-look in the current folder before PATH, so every script that runs git resolves it on PATH's absolute
+"""A git or php planted in the scanned repository never runs. On Windows, CreateProcess and shutil.which (3.10)
+look in the current folder before PATH, so every script that runs git or php resolves it on PATH's absolute
 entries only. Run: python -m unittest discover -s tests"""
 import glob
 import importlib.util
@@ -13,7 +13,7 @@ from unittest import mock
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPTS = {name: os.path.join(ROOT, "skills", skill, "scripts", name + ".py")
            for skill, name in (("mutation-check", "mutate"), ("doc-truth", "doctruth"),
-                               ("ai-slop-design", "designscan"))}
+                               ("ai-slop-design", "designscan"), ("ai-slop-audit", "codescan"))}
 EXE = "git.exe" if os.name == "nt" else "git"
 
 
@@ -62,12 +62,12 @@ class FindExe(unittest.TestCase):
 
 
 class EveryCall(unittest.TestCase):
-    def test_no_script_runs_git_or_taskkill_by_bare_name(self):
+    def test_no_script_runs_git_php_or_taskkill_by_bare_name(self):
         for path in glob.glob(os.path.join(ROOT, "skills", "*", "scripts", "*.py")):
             with open(path, encoding="utf-8") as f:
                 text = f.read()
             with self.subTest(script=os.path.relpath(path, ROOT)):
-                self.assertEqual(re.findall(r"""\[\s*["'](?:git|taskkill)["']""", text), [])
+                self.assertEqual(re.findall(r"""\[\s*["'](?:git|php|taskkill)["']""", text), [])
         with open(SCRIPTS["mutate"], encoding="utf-8") as f:
             self.assertRegex(f.read(), r"""["']System32["'],\s*["']taskkill\.exe["']""")
 

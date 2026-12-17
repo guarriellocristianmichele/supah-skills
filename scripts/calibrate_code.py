@@ -305,6 +305,11 @@ def cmd_sample(args):
 #   Express handlers, event and node callbacks, placeholders; the real ones are mostly unused injected
 #   AngularJS and Aurelia services. php, --n 12: simulated or placeholder bodies, xajax and Drupal callbacks.
 # - bool-return/js: one hit in the corpus, none judged.
+#
+# 2026-12-17, review of #63: unused-parameter/py reports only the parameters after the last one read, as js
+# and php do; its corpus hits fell from 261 to 171. Not re-judged: a fresh --n 12 sample (seed 0) is still
+# mostly callbacks a caller fixes (GTK and Bokeh handlers, unittest's load_tests) and dummy bodies, so it
+# stays far under M. docblock-type-echo/php gains 6 hits on methods named by a keyword (match, new), all real.
 PRECISION = {
     "placeholder/py": (6, 8), "step-comment/py": (4, 8), "restating-comment/py": (8, 8),
     "restating-docstring/py": (5, 8), "catch-rethrow/py": (7, 8), "swallowed-exception/py": (9, 15),

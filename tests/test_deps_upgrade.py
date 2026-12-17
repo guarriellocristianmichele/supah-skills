@@ -8,9 +8,11 @@ would and logs each call; the tests are the shop's own, run with this Python.
 Run: python -m unittest discover -s tests"""
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
+import unittest
 
 from test_deps import DEPS, FIXTURES, Fixture, git, read
 
@@ -216,3 +218,14 @@ class TestNames(Upgrade):
                     f.write("import sys\nprint(%r)\nprint('  ● Console')\nsys.exit(1)\n" % line)
                 checks = self.upgrade("--baseline", "--test", '"%s" "%s"' % (sys.executable, script))
                 self.assertEqual(checks["failed"], [name])
+
+
+class Hint(unittest.TestCase):
+    """`all` and a map reference are targets of upgrade, never modes of their own (SKILL.md's modes table)."""
+
+    def test_the_argument_hint_lists_all_under_upgrade(self):
+        with open(os.path.join(os.path.dirname(os.path.dirname(DEPS)), "SKILL.md"), encoding="utf-8") as f:
+            hint = re.search(r'^argument-hint: "(.*)"$', f.read(), re.M).group(1)
+        modes = [m.split(" ", 1)[0] for m in hint.split(" | ")]
+        self.assertEqual(modes, ["audit", "plan", "publish", "prs", "upgrade", "scheduled"])
+        self.assertIn("upgrade B<n>…|all|#<map>", hint.split(" | "))

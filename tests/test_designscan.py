@@ -1011,6 +1011,15 @@ class Publish(unittest.TestCase):
         self.assertIn("<!-- ai-slop-design map -->", template)
         self.assertIn("exactly one issue, which its marker finds", self.publish())
 
+    def test_a_marker_match_is_reused_only_when_it_is_an_own_issue(self):
+        # anyone can open an issue holding the marker (security review on #83)
+        step = self.step(6, "Publish")
+        self.assertIn("--json number,author,body", step)
+        self.assertIn("own issue", step)
+        self.assertIn("gh api user --jq .login", step)
+        self.assertIn("finding IDs on its marker line are exactly the batch's", step)
+        self.assertIn("someone else's issue", step)
+
     def test_closed_issues_set_their_findings_fixed_or_wontfix_in_the_ledger(self):
         publish = self.publish()
         self.assertLess(publish.index("3. **Sync**"), publish.index("4. **Draft**"))

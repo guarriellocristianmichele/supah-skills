@@ -28,7 +28,6 @@ import json
 import os
 import re
 import shlex
-import shutil
 import subprocess
 import sys
 
@@ -93,6 +92,14 @@ def find_exe(name):
             if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
                 return candidate
     raise FileNotFoundError("%s: not found on PATH" % name)
+
+
+def installed(name):
+    """Whether name is on PATH's absolute entries: a tool planted in the scanned folder does not count."""
+    try:
+        return bool(find_exe(name))
+    except FileNotFoundError:
+        return False
 
 
 def tracked_sources(root, every=False):
@@ -237,7 +244,7 @@ def check_command(cmd, repo, base):
         elif exe == "make" and args and not args[0].startswith("-") and os.path.exists(os.path.join(repo.root, "Makefile")):
             if args[0] not in repo.targets():
                 found.append(("make-target-missing", "make " + args[0]))
-        elif not script and shutil.which(exe) is None and re.match(r"^[\w.-]+$", exe):
+        elif not script and re.match(r"^[\w.-]+$", exe) and not installed(exe):
             found.append(("not-installed", exe))
     return found
 

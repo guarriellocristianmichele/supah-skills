@@ -27,11 +27,11 @@ An inventory row of the code audit for one kind of infrastructure file (`infra:c
 _Avoid_: config module, ops module
 
 **Batch**:
-A small group of findings fixed and reverted together, and published as one issue: in a code plan, one category in one area; in a design plan, a token/component, surface or handoff batch, worked by `sweep B<n>` (a handoff batch by `craft <surface>`); in a dependency plan, upgrades applied and tested together by `upgrade B<n>`: a manifest's security fixes, its patch and minor upgrades, or one major upgrade (with the packages released alongside it).
+A small group of findings fixed and reverted together, and published as one issue: in a code plan, one category in one area; in a design plan, a token/component, surface or handoff batch, worked by `sweep B<n>` (a handoff batch by `craft <surface>`); in a dependency plan, upgrades applied and tested together by `upgrade B<n>`: a manifest's security fixes, its patch and minor upgrades, or one major upgrade (with the packages released alongside it or required by its target version).
 _Avoid_: ticket (the tracker's word), PR, chunk
 
 **Report-only**:
-A category whose findings are falsified, reported and kept in the ledger, while `plan` puts them in no batch; a new category ships this way until a judged sample measures its precision at 70% or more, and `unpinned-input` stays this way for good.
+A finding that is falsified, reported and kept in the ledger while `plan` puts it in no batch: every finding of a new model-judged category until a judged sample measures its precision at 70% or more, an `inconsistent-errors` finding with no written convention, and every `unpinned-input` finding for good.
 _Avoid_: advisory, warning-only
 
 **Configured analyzer**:

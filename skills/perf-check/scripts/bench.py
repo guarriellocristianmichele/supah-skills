@@ -50,7 +50,6 @@ import math
 import os
 import pstats
 import re
-import shutil
 import statistics
 import subprocess
 import sys
@@ -96,6 +95,34 @@ def once(cmd, metric, cwd=None):
     return value, ""
 
 
+def find_exe(name):
+    """The full path of name on PATH, searching absolute entries only. On Windows, CreateProcess and
+    shutil.which (Python 3.10) look in the current folder first, where a benchmarked repository could plant
+    a php.exe; a relative entry, an empty one or the current folder itself is skipped for the same
+    reason. FileNotFoundError when name is on no such entry."""
+    here = os.path.normcase(os.path.abspath(os.getcwd()))
+    exts = [""]
+    if os.name == "nt":
+        exts = [e for e in os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD").split(os.pathsep) if e]
+    for folder in os.environ.get("PATH", "").split(os.pathsep):
+        folder = folder.strip().strip('"')
+        if not folder or not os.path.isabs(folder) or os.path.normcase(os.path.abspath(folder)) == here:
+            continue
+        for ext in exts:
+            candidate = os.path.join(folder, name + ext)
+            if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+                return candidate
+    raise FileNotFoundError("%s: not found on PATH" % name)
+
+
+def tool(name):
+    """find_exe's path for name, or "" when it is not installed."""
+    try:
+        return find_exe(name)
+    except FileNotFoundError:
+        return ""
+
+
 def shell():
     """The shell `subprocess.run(shell=True)` uses, for hyperfine to run CMD the same way."""
     return "cmd.exe" if os.name == "nt" else "sh"
@@ -106,7 +133,7 @@ def hyperfine_samples(a):
     fd, out = tempfile.mkstemp(suffix=".json")
     os.close(fd)
     try:
-        proc = subprocess.run([shutil.which("hyperfine"), "--runs", str(a.runs), "--warmup", str(a.warmup),
+        proc = subprocess.run([tool("hyperfine"), "--runs", str(a.runs), "--warmup", str(a.warmup),
                                f"--shell={shell()}", "--style", "basic", "--export-json", out, a.cmd],
                               capture_output=True, text=True, encoding="utf-8", errors="replace")
         if proc.returncode:
@@ -121,10 +148,10 @@ def pick_timer(a):
     """hyperfine for wall time when it is installed (or asked for), else this script's own clock."""
     if a.timer == "hyperfine" and a.metric == "stdout":
         refuse("--timer hyperfine measures wall time: drop --metric stdout or use --timer bench.py")
-    if a.timer == "hyperfine" and not shutil.which("hyperfine"):
+    if a.timer == "hyperfine" and not tool("hyperfine"):
         refuse("--timer hyperfine: hyperfine is not on PATH; install it or use --timer bench.py")
     if a.timer == "auto":
-        return "hyperfine" if a.metric == "wall" and shutil.which("hyperfine") else "bench.py"
+        return "hyperfine" if a.metric == "wall" and tool("hyperfine") else "bench.py"
     return a.timer
 
 
@@ -407,7 +434,7 @@ def cpuprofile_rows(profile):
 def node_cpu_prof(a, target):
     """Hot spots from one run under `node --cpu-prof`: (result, error)."""
     with tempfile.TemporaryDirectory() as out:
-        proc = subprocess.run([shutil.which("node"), "--cpu-prof", f"--cpu-prof-dir={out}", *target],
+        proc = subprocess.run([tool("node"), "--cpu-prof", f"--cpu-prof-dir={out}", *target],
                               capture_output=True, text=True, encoding="utf-8", errors="replace")
         if proc.returncode:
             return None, failed(proc)
@@ -480,7 +507,7 @@ def cachegrind_rows(text):
 
 def php_with_xdebug():
     """The php on PATH when Xdebug is loaded in it, else ''."""
-    php = shutil.which("php")
+    php = tool("php")
     if not php:
         return ""
     proc = subprocess.run([php, "-r", "echo extension_loaded('xdebug') ? 'yes' : 'no';"], capture_output=True,
@@ -494,7 +521,7 @@ def xdebug(a, target):
         settings = {"xdebug.mode": "profile", "xdebug.start_with_request": "yes", "xdebug.output_dir": out,
                     "xdebug.profiler_output_name": "cachegrind.out.%p", "xdebug.use_compression": "0"}
         flags = [x for k, v in settings.items() for x in ("-d", f"{k}={v}")]
-        proc = subprocess.run([shutil.which("php"), *flags, *target], capture_output=True, text=True,
+        proc = subprocess.run([tool("php"), *flags, *target], capture_output=True, text=True,
                               encoding="utf-8", errors="replace")
         if proc.returncode:
             return None, failed(proc)
@@ -511,7 +538,7 @@ def xdebug(a, target):
 
 def blackfire(a, target):
     """One run under `blackfire run`: its totals and the profile page, where Blackfire shows the hot spots."""
-    proc = subprocess.run([shutil.which("blackfire"), "--json", "run", shutil.which("php"), *target],
+    proc = subprocess.run([tool("blackfire"), "--json", "run", tool("php"), *target],
                           capture_output=True, text=True, encoding="utf-8", errors="replace")
     if proc.returncode:
         return None, failed(proc)
@@ -532,10 +559,10 @@ def blackfire(a, target):
 # Each profiler: its name in the report, the language it reads, what it needs, how to find that, its collector.
 PROFILERS = {
     "cprofile": ("cProfile", "python", "Python", lambda: sys.executable, cprofile),
-    "node": ("node --cpu-prof", "javascript", "node on PATH", lambda: shutil.which("node") or "", node_cpu_prof),
+    "node": ("node --cpu-prof", "javascript", "node on PATH", lambda: tool("node"), node_cpu_prof),
     "xdebug": ("Xdebug", "php", "php on PATH with the Xdebug extension loaded", php_with_xdebug, xdebug),
     "blackfire": ("Blackfire", "php", "blackfire and php on PATH",
-                  lambda: (shutil.which("blackfire") or "") if shutil.which("php") else "", blackfire),
+                  lambda: tool("blackfire") if tool("php") else "", blackfire),
 }
 LANGUAGES = {".py": "python", ".js": "javascript", ".mjs": "javascript", ".cjs": "javascript", ".php": "php"}
 RUNNERS = {"javascript": "node", "php": "php"}
@@ -555,7 +582,7 @@ def choose_profiler(a, target):
             refuse(f"--profiler {a.profiler} needs {PROFILERS[a.profiler][2]}")
         return a.profiler
     runner = RUNNERS.get(lang)
-    if runner and not shutil.which(runner):
+    if runner and not tool(runner):
         refuse(f"{target[0]} needs {runner}, which is not on PATH")
     for name, (_label, lang_of, _needs, found, _collect) in PROFILERS.items():
         if lang_of == lang and found():
@@ -566,7 +593,7 @@ def choose_profiler(a, target):
 def unprofiled(a, target):
     """One timed run of TARGET when no profiler for its language is installed: (seconds, error)."""
     lang = language(target)
-    cmd = [shutil.which(RUNNERS[lang]), *target] if lang in RUNNERS else target
+    cmd = [tool(RUNNERS[lang]), *target] if lang in RUNNERS else target
     start = time.perf_counter()
     proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     elapsed = time.perf_counter() - start
@@ -621,7 +648,7 @@ def cmd_profile(a, target):
 def cmd_tools(a):
     """What this machine has: each profiler and hyperfine, with the path used, or nothing."""
     found = {label: found() or None for label, _lang, _needs, found, _collect in PROFILERS.values()}
-    found["hyperfine"] = shutil.which("hyperfine")
+    found["hyperfine"] = tool("hyperfine") or None
     if a.json:
         print(json.dumps(found, indent=1))
         return 0

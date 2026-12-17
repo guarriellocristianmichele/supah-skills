@@ -28,6 +28,7 @@ import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
+from ecosystems._common import rel
 
 CHOICES = ("allow", "package-manager", "offline")
 # every child gets these, after the caller's own: cmd.exe does not look in the project for an executable,
@@ -91,6 +92,7 @@ class Transport:
         self.choice = choice
         self.private_names, self.private_scopes = set(), set()
         self.commands, self.requests = [], []  # what this run ran and sent, for the report
+        self.answers = {}  # (url, accept): the body a GET returned in this run
         self.replay = os.environ.get("DEPS_REVIEW_REPLAY") or None
         self.record = os.environ.get("DEPS_REVIEW_RECORD") or None
         self.recordings = self._load(self.replay) if self.replay else []
@@ -178,13 +180,12 @@ class Transport:
         COREPACK_ENV_FILE=0.
         Never called when the choice is offline."""
         assert self.commands_allowed, "a command under the offline choice"
-        rel = os.path.relpath(cwd, self.root).replace(os.sep, "/")
-        self.commands.append(" ".join(argv) if rel == "." else "%s (in %s)" % (" ".join(argv), rel))
+        where = rel(cwd, self.root)
+        self.commands.append(" ".join(argv) if where == "." else "%s (in %s)" % (" ".join(argv), where))
         return self._command(argv, cwd, env, fresh)
 
     def _command(self, argv, cwd, env=None, fresh=()):
-        rel = os.path.relpath(cwd, self.root).replace(os.sep, "/")
-        request = {"command": list(argv), "cwd": rel}
+        request = {"command": list(argv), "cwd": rel(cwd, self.root)}
         if env or fresh:
             request["env"] = dict(env or {}, **{name: "<fresh folder>" for name in fresh})
         response = self._replayed(request) if self.replay else None
@@ -229,13 +230,17 @@ class Transport:
         self.requests.append("GET %s (gh api)" % url)
         return self._command(["gh", "api", path] + (["--jq", jq] if jq else []), self.root)
 
-    def get_json(self, url):
-        return self._http({"method": "GET", "url": url})
+    def get_json(self, url, accept=None):
+        """GET url, once per run; accept replaces the Accept header (npm's abbreviated metadata) and stays
+        out of the recording, which matches on method and url alone."""
+        if (url, accept) not in self.answers:  # a run asks each url once: two readers of one answer share it
+            self.answers[url, accept] = self._http({"method": "GET", "url": url}, accept)
+        return self.answers[url, accept]
 
     def post_json(self, url, body):
         return self._http({"method": "POST", "url": url, "body": body})
 
-    def _http(self, request):
+    def _http(self, request, accept=None):
         """The JSON body of a 200 answer; None on any other status. Raises OSError when the host cannot
         be reached, PrivacyError before a private name would leave."""
         assert self.http_allowed, "an HTTP request under the %s choice" % self.choice
@@ -244,7 +249,7 @@ class Transport:
         response = self._replayed(request) if self.replay else None
         if response is None:
             data = None
-            headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
+            headers = {"User-Agent": USER_AGENT, "Accept": accept or "application/json"}
             if "body" in request:
                 data = json.dumps(request["body"]).encode("utf-8")
                 headers["Content-Type"] = "application/json"

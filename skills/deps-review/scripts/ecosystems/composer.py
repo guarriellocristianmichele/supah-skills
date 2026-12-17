@@ -5,18 +5,20 @@ and the first fixed versions. Stdlib only."""
 import json
 import os
 import re
-import shlex
 import urllib.parse
 
 import osv
 import versions
 from ecosystems import report as empty_report
+from ecosystems._common import Unreadable, config_json, json_doc, read_json, rel
 
 NAME = "composer"
 MANIFESTS = ("composer.json",)
 COMMANDS = ("composer outdated --direct --format=json", "composer audit --format=json")
 HOSTS = ("repo.packagist.org",)
+LOCKFILES = {"composer.lock": re.compile(r'^\s*"name":\s*"([^"]+)"')}  # with the line that opens one package's entry
 PURL = "composer"  # package URL type: frameworks are matched against endoflife.date's pkg:composer/ identifiers
+CONSTRAINTS = "composer"  # how versions.py reads the constraints this ecosystem declares
 
 
 def purl(name):
@@ -31,8 +33,9 @@ PUBLIC_REPOSITORIES = ("https://packagist.org", "https://repo.packagist.org", "h
 CODE_HOSTS = ("github.com", "api.github.com", "codeload.github.com", "gitlab.com", "bitbucket.org")
 REMOTE = re.compile(r"^(https?|ssh|git|svn|git\+ssh)://|^[\w.-]+@[\w.-]+:", re.I)
 PLATFORM = re.compile(r"^(php(-64bit|-ipv6|-zts|-debug)?|hhvm|composer(-plugin-api|-runtime-api)?|ext-.+|lib-.+)$", re.I)
-NAME_RE = re.compile(r"^[a-z0-9]([_.-]?[a-z0-9]+)*/[a-z0-9](([_.]|-{1,2})?[a-z0-9]+)*$")  # Packagist's grammar
-VERSION_RE = re.compile(r"^\d+(\.\d+){0,3}(-?(alpha|beta|RC|patch|pl|p)\.?\d*)?$", re.I)
+NAME_RE = re.compile(r"[a-z0-9]([_.-]?[a-z0-9]+)*/[a-z0-9](([_.]|-{1,2})?[a-z0-9]+)*")  # Packagist's grammar
+VERSION_RE = re.compile(r"\d+(\.\d+){0,3}(-?(alpha|beta|RC|patch|pl|p)\.?\d*)?", re.I)
+PIN = re.compile(r'\s*"([^"]+)"\s*:\s*"([^"]*)"\s*,?\s*')  # "vendor/name": "constraint" in composer.json
 VCS = ("git", "hg", "svn", "fossil", "perforce")
 AUTH_KEYS = ("http-basic", "bearer", "gitlab-token", "gitlab-oauth", "github-oauth", "bitbucket-oauth",
              "forgejo-token", "custom-headers", "client-certificate")
@@ -49,38 +52,34 @@ CONFIG_ALLOWED = {"allow-plugins", "apcu-autoloader", "audit", "autoloader-suffi
                   "process-timeout", "sort-packages"}
 
 
-def upgrade_command(manager, name, version):
-    """The command, or None when name or version falls outside Composer's grammar: both come from
-    command output and lockfiles the project controls, and the command is shown to be run."""
-    version = str(version or "")
-    version = version[1:] if version[:1] in "vV" else version
-    if not NAME_RE.match(str(name or "")) or not VERSION_RE.match(version):
+def upgrade_argv(manager, name, version):
+    """The command that moves name to version, as an argument list, or None when name or version falls
+    outside Composer's grammar: both come from command output and lockfiles the project controls."""
+    version = version[1:] if isinstance(version, str) and version[:1] in "vV" else version
+    if not (isinstance(name, str) and NAME_RE.fullmatch(name) and isinstance(version, str) and VERSION_RE.fullmatch(version)):
         return None
-    return "composer require %s --with-all-dependencies" % shlex.quote("%s:^%s" % (name, version))
+    return ["composer", "require", "%s:^%s" % (name, version), "--with-all-dependencies"]
+
+
+def dependency_line(line):
+    """(name, start, end) of a composer.json line declaring one package, line[start:end] its constraint, or None."""
+    match = PIN.fullmatch(line)
+    return (match.group(1), match.start(2), match.end(2)) if match else None
+
+
+def runtimes(manifest, root):
+    """The PHP version the project declares: composer.json require.php."""
+    try:
+        php = (read_json(manifest).get("require") or {}).get("php")
+    except (OSError, ValueError, AttributeError):
+        return []
+    if isinstance(php, str) and re.search(r"\d", php):
+        where = rel(manifest, root)
+        return [{"product": "php", "version": php.strip(), "declared_in": "%s require.php" % where}]
+    return []
 
 
 # -- reading the project ----------------------------------------------------------------------------------
-
-def read_json(path):
-    if not os.path.isfile(path):
-        return {}
-    with open(path, encoding="utf-8") as f:
-        data = json.load(f)
-    return data if isinstance(data, dict) else {}
-
-
-def read_config(path):
-    """A configuration file that may name private sources: its JSON, {} when absent, None when it exists
-    but cannot be read, which the callers count as a private source."""
-    if not os.path.isfile(path):
-        return {}
-    try:
-        with open(path, encoding="utf-8") as f:
-            data = json.load(f)
-    except (OSError, ValueError):
-        return None
-    return data if isinstance(data, dict) else None
-
 
 def composer_homes():
     """Every folder composer may take as its home: COMPOSER_HOME, else each default for this platform."""
@@ -126,30 +125,39 @@ def auth_hosts(folder):
     one names a private repository. A GitHub, GitLab or Bitbucket token is often only there for rate
     limits, so those hosts do not count."""
     paths = [os.path.join(folder, "auth.json")] + [os.path.join(home, "auth.json") for home in composer_homes()]
-    sources = [(path, read_config(path)) for path in paths]
-    try:
-        sources.append(("COMPOSER_AUTH", json.loads(os.environ.get("COMPOSER_AUTH") or "{}")))
-    except ValueError:
-        sources.append(("COMPOSER_AUTH", None))
     hosts = set()
-    for where, data in sources:
-        if data is None or not isinstance(data, dict):
+    for where in paths + ["COMPOSER_AUTH"]:
+        try:
+            data = composer_auth() if where == "COMPOSER_AUTH" else config_json(where)
+        except Unreadable:
             hosts.add("%s (unreadable)" % where)
             continue
         for key in AUTH_KEYS:
-            section = data.get(key) if isinstance(data, dict) else None
+            section = data.get(key)
             if isinstance(section, dict):
                 hosts.update(h.lower() for h in section if h.lower() not in CODE_HOSTS)
     return hosts
+
+
+def composer_auth():
+    """The JSON object in COMPOSER_AUTH, {} when unset; Unreadable when it holds anything else."""
+    try:
+        data = json.loads(os.environ.get("COMPOSER_AUTH") or "{}")
+    except ValueError:
+        raise Unreadable("COMPOSER_AUTH")
+    if not isinstance(data, dict):
+        raise Unreadable("COMPOSER_AUTH")
+    return data
 
 
 def private_sources(folder, package):
     """What could serve a package from somewhere other than Packagist: the project's repositories, the
     home's config.json repositories, Packagist turned off, hosts with credentials."""
     found = []
-    for where, data in [("composer.json", package)] + [(os.path.join(h, "config.json"), read_config(os.path.join(h, "config.json")))
-                                                       for h in composer_homes()]:
-        if data is None:
+    for where in ["composer.json"] + [os.path.join(h, "config.json") for h in composer_homes()]:
+        try:
+            data = package if where == "composer.json" else config_json(where)
+        except Unreadable:
             found.append("%s unreadable" % where)
             continue
         for repo in repositories(data):
@@ -207,18 +215,6 @@ def lock_reason(entry, credentials):
 
 
 # -- composer output --------------------------------------------------------------------------------------
-
-def json_doc(text):
-    """The JSON document in composer's stdout; composer may print a warning line before it."""
-    try:
-        return json.loads(text)
-    except ValueError:
-        start = text.find("{")
-        try:
-            return json.loads(text[start:]) if start >= 0 else None
-        except ValueError:
-            return None
-
 
 def satisfies(version, constraint):
     """Whether version meets one Composer comparison like `>=5.4.0` or `<5.4.46`."""
@@ -301,9 +297,25 @@ def packagist_latest(transport, name):
     return releases[0]["version"], url
 
 
+def packagist_releases(transport, name):
+    """(every version Packagist publishes for name, {package: constraint} the newest stable release
+    requires of other packages, platform packages such as php left out), or None. Reads the metadata
+    packagist_latest fetched: the transport asks for a url once per run."""
+    meta = transport.get_json("%s/p2/%s.json" % (PACKAGIST, name))
+    entries = expand(((meta or {}).get("packages") or {}).get(name))
+    if not entries:
+        return None
+    published = [str(e["version"]) for e in entries if e.get("version")]
+    releases = sorted((e for e in entries if stable(e)), key=lambda e: versions.key(e.get("version")), reverse=True)
+    require = (releases[0].get("require") if releases else None) or {}
+    requires = {k.lower(): v for k, v in require.items() if isinstance(v, str) and not PLATFORM.match(k)} \
+        if isinstance(require, dict) else {}
+    return published, requires
+
+
 # -- the audit --------------------------------------------------------------------------------------------
 
-def audit(manifest, transport):
+def audit(manifest, transport, cache):
     folder = os.path.dirname(manifest)
     package = read_json(manifest)
     result = empty_report("composer")
@@ -340,11 +352,11 @@ def audit(manifest, transport):
             reasons[name] = "own vendor"
         elif reason:
             reasons[name] = reason
-        elif name not in locked and (elsewhere or not NAME_RE.match(name)):
+        elif name not in locked and (elsewhere or not NAME_RE.fullmatch(name)):
             reasons[name] = "private repository"
     transport.mark_private(set(reasons) | ({own_name} if own_name else set()))
     result["not_sent"] = [{"name": n, "reason": r} for n, r in sorted(reasons.items())]
-    public = lambda name: name not in reasons and not transport.is_private(name) and NAME_RE.match(name)
+    public = lambda name: name not in reasons and not transport.is_private(name) and NAME_RE.fullmatch(name)
 
     for name, (spec, dev) in sorted(declared.items()):
         result["dependencies"].append({"name": name, "declared": spec, "installed": locked.get(name, (None,))[0], "dev": dev})
@@ -370,7 +382,7 @@ def audit(manifest, transport):
             from_registry = True
             notes.append("composer is not installed: latest versions come from Packagist and advisories from OSV")
         else:
-            doc = json_doc(answer[1])
+            doc = json_doc(answer[1], dict)
             if not isinstance(doc, dict):
                 notes.append("%s failed: exit %s with no JSON output" % (" ".join(commands[0]), answer[0]))
             for item in (doc or {}).get("locked") or (doc or {}).get("installed") or []:
@@ -382,7 +394,7 @@ def audit(manifest, transport):
                                       "wanted": latest if item.get("latest-status") == "semver-safe-update" else None,
                                       "sources": ["composer outdated"]}
             answer = transport.run(commands[1], folder, ENV, FRESH)
-            doc = json_doc(answer[1]) if answer else None
+            doc = json_doc(answer[1], dict) if answer else None
             if isinstance(doc, dict):
                 advisories = audit_entries(doc, locked)
             elif answer:
@@ -405,18 +417,24 @@ def audit(manifest, transport):
                     outdated[name] = {"name": name, "installed": installed, "wanted": None, "latest": latest,
                                       "sources": ["repo.packagist.org"]}
                 if name in outdated:
-                    outdated[name]["repository"] = repository
-                    if "repo.packagist.org" not in outdated[name]["sources"]:
-                        outdated[name]["sources"].append("repo.packagist.org")
+                    item = outdated[name]
+                    item["repository"] = repository
+                    published, requires = packagist_releases(transport, name) or (None, {})
+                    if versions.key(latest) == versions.key(item["latest"]):
+                        item["requires"] = requires
+                    if not item.get("wanted"):  # composer names none beyond a semver-safe update
+                        item["wanted"] = versions.resolve_wanted(spec, CONSTRAINTS, item["latest"], lambda: published)
+                    if "repo.packagist.org" not in item["sources"]:
+                        item["sources"].append("repo.packagist.org")
         except OSError as e:
             notes.append("repo.packagist.org unreachable: %s" % e)
         try:
             pairs = [(n, v) for n, (v, _) in locked.items() if public(n) and v]
-            from_osv = osv.query(transport, "Packagist", pairs)
+            from_osv = osv.query(transport, "Packagist", pairs, cache)
             for item in advisories:  # an advisory OSV did not return for this version still gets its fix
                 if not item["first_fixed"] and public(item["package"]) and str(item["advisory"]).startswith("GHSA-") \
                         and not any(o["advisory"] == item["advisory"] for o in from_osv):
-                    details = osv.vuln_details(transport, item["advisory"])
+                    details = osv.vuln_details(transport, item["advisory"], cache)
                     if details:
                         item["first_fixed"] = osv.first_fixed(details, "Packagist", item["package"], item["installed"])
             advisories = osv.merge(advisories, from_osv)

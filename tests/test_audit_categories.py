@@ -123,6 +123,21 @@ class Sample(unittest.TestCase):
                 ships = judged >= MIN_JUDGED and real >= PRECISION_BAR * judged
                 self.assertEqual(row[4], "ships" if ships else "report-only")
 
+    def test_inconsistent_errors_ships_only_where_a_written_convention_holds_it(self):
+        rows = {row[1]: (int(row[2]), int(row[3]), row[5]) for row in table(doc(*SAMPLE), "Convention")}
+        self.assertEqual(set(rows), {"written", "dominant handling"})
+        self.assertEqual(tuple(map(sum, zip(*[r[:2] for r in rows.values()]))), measured()["inconsistent-errors"])
+        total_judged, total_real = measured()["inconsistent-errors"]
+        category_ships = total_judged >= MIN_JUDGED and total_real >= PRECISION_BAR * total_judged
+        for convention, (judged, real, status) in rows.items():
+            with self.subTest(convention):
+                # the category clears the bar; a part of it under the bar stays out of the batches
+                ships = category_ships and real >= PRECISION_BAR * judged
+                self.assertEqual(status, "ships" if ships else "report-only")
+        body = category("inconsistent-errors")
+        self.assertIn("with no written convention, is report-only", body)
+        self.assertIn("an `inconsistent-errors` finding with no written convention", doc("skills", "ai-slop-audit", "PLAN.md"))
+
     def test_each_repository_is_named_with_its_commit(self):
         repositories = table(doc(*SAMPLE), "Repositories")
         self.assertGreaterEqual(len(repositories), 2)

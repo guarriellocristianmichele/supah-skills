@@ -49,6 +49,15 @@ Measured 2026-12-17 for ADR 0024. Each of the five model-judged categories of ai
 | unguarded-behaviour | 18 | 6 | 33% | report-only |
 | analyzer-debt | 238 | 103 | 43% | report-only |
 
+## Convention
+
+`inconsistent-errors` split by what its findings were measured against.
+
+| category | convention | judged | real | precision | status |
+|---|---|---|---|---|---|
+| inconsistent-errors | written | 7 | 7 | 100% | ships |
+| inconsistent-errors | dominant handling | 10 | 5 | 50% | report-only |
+
 ## What the sample showed
 
 - `naming-drift` finds real drift where one value crosses modules under two names, but most candidates were comment wording, local variable names or names a public interface fixes. The Falsify step's "external contract" reason carries most of the work, and a public parameter name in a library is such a contract.

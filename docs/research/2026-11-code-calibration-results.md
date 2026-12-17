@@ -22,7 +22,7 @@ Files the scanner could not parse are left out (224).
 | py | forwarding-wrapper | M | 7 (0.8%) | 0 (0.0%) | 20 (1.8%) | 0.6 | 3/8 | W |
 | py | bool-return | W | 2 (0.2%) | 0 (0.0%) | 3 (0.3%) | 1.9 | 5/5 | W |
 | py | async-without-await | M | 7 (0.8%) | 0 (0.0%) | 18 (1.6%) | 0.6 | 2/10 | W |
-| py | unused-parameter | W | 51 (5.8%) | 6 (6.5%) | 107 (9.6%) | 1.2 | 1/12 | W |
+| py | unused-parameter | W | 36 (4.1%) | 3 (3.2%) | 70 (6.3%) | 0.9 | 1/12 | W |
 | js | placeholder | S | 0 (0.0%) | 0 (0.0%) | 5 (0.4%) | 9.4 | 5/5 | W |
 | js | changelog-comment | M | 0 (0.0%) | 0 (0.0%) | 0 (0.0%) | 9.4 | none judged | W |
 | js | step-comment | M | 0 (0.0%) | 1 (0.9%) | 1 (0.1%) | 28.3 | 3/6 | W |

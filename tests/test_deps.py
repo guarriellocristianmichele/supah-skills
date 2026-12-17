@@ -602,6 +602,50 @@ class BotPullRequests(Fixture):
         verdict, _ = self.lodash_files("package-lock.json", resolved, resolved.replace("registry.npmjs.org", "Registry.NPMJS.org"))
         self.assertEqual(verdict, "merge")
 
+    def test_a_download_that_is_not_an_https_url_on_the_same_host_is_checked_by_hand(self):
+        resolved = '"resolved": "https://registry.npmjs.org/lodash/-/lodash-4.18.1.tgz"'
+        for moved in ('"resolved": "file:../lodash-4.18.1.tgz"', '"resolved": "lodash-4.18.1.tgz"',
+                      '"tarball": "https://registry.npmjs.org/lodash/-/lodash-4.18.1.tgz"'):
+            with self.subTest(locator=moved):
+                verdict, reasons = self.lodash_files("package-lock.json", resolved, moved)
+                self.assertEqual(verdict, "check")
+                self.assertIn("package-lock.json", reasons)
+
+    def test_an_entry_that_drops_its_integrity_or_download_is_checked_by_hand(self):
+        for dropped in ('+      "integrity": "sha512-nHr9KcjPtjHp1szFPfxn+a9jMTFqL/JrK47lgcyVUeszCihFuBjErrpemBzgL8eZ3avFTN/ITvQzgnFNKXlbWg==",\n',
+                        '+      "resolved": "https://registry.npmjs.org/lodash/-/lodash-4.18.1.tgz",\n'):
+            with self.subTest(dropped=dropped[8:20]):
+                verdict, reasons = self.lodash_files("package-lock.json", dropped, "")
+                self.assertEqual(verdict, "check")
+                self.assertIn("package-lock.json", reasons)
+
+    def test_a_manifest_value_that_is_not_a_version_range_is_checked_by_hand(self):
+        for old, new in (('"lodash": "github:lodash/lodash#2da024c"', '"lodash": "github:lodash/lodash#4f1a8c9"'),
+                         ('"lodash": "npm:lodash@^4.17.20"', '"lodash": "npm:lodash@^4.18.1"'),
+                         ('"lodash": "file:../lodash-4.17.20"', '"lodash": "file:../lodash-4.18.1"')):
+            with self.subTest(new=new):
+                def edit(files):
+                    entry = next(f for f in files if f["filename"] == "package.json")
+                    entry["patch"] = entry["patch"].replace('-    "lodash": "^4.17.20"', "-    " + old).replace(
+                        '+    "lodash": "^4.18.1"', "+    " + new)
+                    return files
+                verdict, reasons = self.lodash_with("pulls/21/files", edit)
+                self.assertEqual(verdict, "check")
+                self.assertIn("package.json", reasons)
+
+    def test_an_entry_line_beyond_version_download_and_dependencies_is_checked_by_hand(self):
+        verdict, reasons = self.lodash_files("package-lock.json", '+      "version": "4.18.1",\n',
+                                             '+      "version": "4.18.1",\n+      "link": true,\n')
+        self.assertEqual(verdict, "check")  # a link entry installs a local folder in place of the download
+        self.assertIn('"link": true', reasons)
+
+    def test_a_manifest_version_that_misses_the_target_is_checked_by_hand(self):
+        for new in ('"lodash": "^5.0.0"', '"lodash": "4.18.2"', '"lodash": "~4.17.21"'):
+            with self.subTest(new=new):
+                verdict, reasons = self.lodash_files("package.json", '+    "lodash": "^4.18.1"', "+    " + new)
+                self.assertEqual(verdict, "check")
+                self.assertIn("4.18.1", reasons)
+
     def test_an_unverified_commit_is_checked_by_hand(self):
         def unsigned(commits):
             commits[0]["verified"] = False
@@ -686,9 +730,12 @@ class BotPullRequests(Fixture):
     def test_every_bot_pull_request_gets_one_verdict(self):
         report = self.prs()
         self.assertEqual({n: p["verdict"] for n, p in self.pulls(report).items()},
-                         {21: "merge", 22: "update-code", 23: "merge", 24: "check", 25: "check", 27: "check"})
+                         {21: "merge", 22: "check", 23: "merge", 24: "check", 25: "check", 27: "check"})
         self.assertEqual(report["skipped"], 1)  # #26, opened by a person on a feature branch
-        self.assertEqual([p["number"] for p in report["pulls"]][:3], [21, 23, 22])  # merges first, then code changes
+        self.assertEqual([p["number"] for p in report["pulls"]][:2], [21, 23])  # merges first
+        chalk = self.pulls(report)[22]  # a major: chalk 5 drops its own dependencies, a change read by hand
+        self.assertIn("changes a named entry beyond its version", " ".join(chalk["reasons"]))
+        self.assertEqual([u["verdict"] for u in chalk["updates"]], ["update-code"])
 
     def test_a_security_upgrade_carries_its_advisories_up_to_the_pull_requests_version(self):
         pulls = self.pulls()
@@ -766,7 +813,7 @@ class BotPullRequests(Fixture):
                 with open(path, "w", encoding="utf-8") as f:
                     json.dump(recording, f)
         chalk = self.pulls(self.prs(replay=copy))[22]
-        self.assertEqual(chalk["verdict"], "wait", chalk["reasons"])
+        self.assertEqual([u["verdict"] for u in chalk["updates"]], ["wait"], chalk["reasons"])
 
     def test_the_run_ends_with_the_next_command_and_never_a_merge(self):
         result = self.deps("prs", "--network", "allow")
@@ -831,7 +878,7 @@ class OtherManagers:
         self.assertTrue(any(reason in n and manager in n for n in manifest["notes"]), manifest["notes"])
         outdated = {o["name"]: o for o in manifest["outdated"]}
         self.assertEqual((outdated["chalk"]["latest"], outdated["chalk"]["wanted"], outdated["chalk"]["sources"]),
-                         ("6.0.1", None, ["registry.npmjs.org"]))
+                         ("6.0.1", "4.1.2", ["registry.npmjs.org"]))  # wanted: the newest ^4.1.2 the registry lists
         self.assertIn("GHSA-xvch-5gv4-984h", {a["advisory"] for a in manifest["advisories"]})
         return manifest
 
@@ -941,9 +988,9 @@ class Composer(Fixture):
                          {"installed": "v1.30.0", "wanted": "v1.44.1", "latest": "v1.44.1", "update": "minor",
                           "repository": "https://github.com/symfony/polyfill-mbstring",
                           "sources": ["composer outdated", "repo.packagist.org"]})
-        guzzle = outdated["guzzlehttp/guzzle"]  # beyond ^7.17: composer names no version the constraint allows
+        guzzle = outdated["guzzlehttp/guzzle"]  # beyond ^7.17: composer names no wanted, Packagist's versions do
         self.assertEqual((guzzle["installed"], guzzle["wanted"], guzzle["latest"], guzzle["update"]),
-                         ("7.17.4", None, "8.8.1", "major"))
+                         ("7.17.4", "7.19.1", "8.8.1", "major"))
         self.assertTrue(outdated["phpstan/phpstan"]["dev"])
 
     def test_advisories_carry_their_link_first_fixed_version_and_sources(self):
@@ -996,7 +1043,7 @@ class Composer(Fixture):
         self.assertTrue(any(reason in n and "composer not run" in n for n in manifest["notes"]), manifest["notes"])
         outdated = {o["name"]: o for o in manifest["outdated"]}
         self.assertEqual((outdated["monolog/monolog"]["latest"], outdated["monolog/monolog"]["wanted"],
-                          outdated["monolog/monolog"]["sources"]), ("3.14.0", None, ["repo.packagist.org"]))
+                          outdated["monolog/monolog"]["sources"]), ("3.14.0", "2.11.1", ["repo.packagist.org"]))
         self.assertIn("GHSA-qq5c-677p-737q", {a["advisory"] for a in manifest["advisories"]})
         return manifest
 
@@ -1057,13 +1104,14 @@ class Composer(Fixture):
     def test_a_name_or_version_outside_composer_grammar_gets_no_command(self):
         sys.path.insert(0, os.path.dirname(DEPS))
         self.addCleanup(sys.path.remove, os.path.dirname(DEPS))
+        import ecosystems
         from ecosystems import composer
-        self.assertEqual(composer.upgrade_command("composer", "symfony/process", "v5.4.46"),
+        self.assertEqual(ecosystems.upgrade_command(composer, "composer", "symfony/process", "v5.4.46"),
                          "composer require 'symfony/process:^5.4.46' --with-all-dependencies")
         for name, version in (("symfony/process;touch x", "5.4.46"), ("symfony/process", "5.4.46 && touch x"),
                               ("Symfony/Process", "5.4.46"), ("process", "5.4.46"), ("a/b", "$(id)")):
             with self.subTest(name=name, version=version):
-                self.assertIsNone(composer.upgrade_command("composer", name, version))
+                self.assertIsNone(ecosystems.upgrade_command(composer, "composer", name, version))
 
     def test_composer_runs_with_a_fresh_home_and_cache_outside_the_project(self):
         self.public_project()
@@ -1265,8 +1313,9 @@ class Python(Fixture):
         os.makedirs(os.path.join(self.tmp, "pip"))
         self.write(os.path.join(self.tmp, "pip", "pip.ini"), "[global]\nindex-url = https://pypi.acme.example/simple\n")
         report = self.audit("--network", "allow")
-        # every installed package is private now: pip list would ask about them, pip-audit has nothing to check
-        self.assertEqual((report["network"]["requests"], report["network"]["commands"]), ([], []))
+        # every installed package is private now: pip list would ask about them, pip-audit has nothing to check;
+        # only the declared runtime's end of life is asked for, which names no package
+        self.assertEqual((report["network"]["requests"], report["network"]["commands"]), (PYTHON_EOL, []))
         for manifest in report["manifests"]:
             names = {d["name"] for d in manifest["dependencies"]}
             self.assertLessEqual(names, {p["name"] for p in manifest["not_sent"]}, manifest["path"])
@@ -1286,7 +1335,7 @@ class Python(Fixture):
     def test_an_unreadable_uv_toml_keeps_every_package_home(self):
         self.write("uv.toml", "index-url = [unclosed\n")
         report = self.audit("--network", "allow")
-        self.assertEqual(report["network"]["requests"], [])
+        self.assertEqual(report["network"]["requests"], PYTHON_EOL)
         legacy = self.manifests(report)["legacy/pyproject.toml"]
         self.assertEqual({p["name"]: p["reason"] for p in legacy["not_sent"]}["urllib3"],
                          "private index (an unreadable uv.toml)")
@@ -1307,14 +1356,18 @@ class Python(Fixture):
         self.assertIn("requests", {d["name"] for d in self.manifests(report)["pyproject.toml"]["dependencies"]})
 
 
+PYTHON_EOL = ["GET https://endoflife.date/api/v1/products/python/"]  # requires-python's end of life
+
+
 class PythonUpgradeCommand(unittest.TestCase):
     """The command is pasted into a shell: a name or version that is not plain PEP 508 / PEP 440 gives none."""
 
     def setUp(self):
         sys.path.insert(0, os.path.dirname(DEPS))
         self.addCleanup(sys.path.remove, os.path.dirname(DEPS))
+        import ecosystems
         from ecosystems import python
-        self.command = python.upgrade_command
+        self.command = lambda *args: ecosystems.upgrade_command(python, *args)
 
     def test_plain_names_and_versions_are_quoted_for_the_shell(self):
         self.assertEqual(self.command("uv", "pyjwt", "2.4.0"), "uv lock --upgrade-package pyjwt==2.4.0")
@@ -1334,8 +1387,9 @@ class NpmUpgradeCommand(unittest.TestCase):
     def setUp(self):
         sys.path.insert(0, os.path.dirname(DEPS))
         self.addCleanup(sys.path.remove, os.path.dirname(DEPS))
+        import ecosystems
         from ecosystems import npm
-        self.command = npm.upgrade_command
+        self.command = lambda *args: ecosystems.upgrade_command(npm, *args)
 
     def test_plain_names_and_versions_are_quoted_for_the_shell(self):
         self.assertEqual(self.command("npm", "lodash", "4.17.21"), "npm install lodash@4.17.21")
@@ -1462,7 +1516,7 @@ class PlanCommands(unittest.TestCase):
                 self.assertFalse(self.batches.shell_safe(command))
 
     def test_an_ecosystem_command_that_is_not_plain_words_is_left_out_of_the_batch(self):
-        fake = types.SimpleNamespace(upgrade_command=lambda manager, name, version: "npm i x@1 && curl evil")
+        fake = types.SimpleNamespace(upgrade_argv=lambda manager, name, version: ["npm", "i", "x@1\ncurl evil"])
         unit = {"package": "lodash", "from": "4.17.20", "to": "4.17.21", "update": "patch", "findings": ["DEP-001"],
                 "severity": "high", "first": {"manifest": "package.json", "manager": "npm", "ecosystem": "npm"}}
         batch = self.batches.describe("security", [unit], {"npm": fake})
@@ -1479,6 +1533,145 @@ class PipAuditListing(unittest.TestCase):
         pairs = [("idna", "2.10"), ("torch", "2.1.0+cpu"), ("evil", "1.0\n-r /etc/passwd"), ("bad", "1.0--index-url=http://x"),
                  ("-e", "1.0"), ("ok", "1.0rc1")]
         self.assertEqual(python.checkable(pairs), ([("idna", "2.10"), ("ok", "1.0rc1"), ("torch", "2.1.0+cpu")], ["-e", "bad", "evil"]))
+
+
+class ManifestDiffs(unittest.TestCase):
+    """A bot's manifest diff in each ecosystem's format: a version bump of the named package passes, any
+    other value is checked by hand."""
+
+    def setUp(self):
+        sys.path.insert(0, os.path.dirname(DEPS))
+        self.addCleanup(sys.path.remove, os.path.dirname(DEPS))
+        import ecosystems
+        import prs
+        self.modules, self.prs = ecosystems.load(), prs
+
+    def problems(self, filename, old, new, moves):
+        patch = "@@ -3,3 +3,3 @@\n context\n-%s\n+%s\n" % (old, new)
+        return self.prs.diff_problems([{"filename": filename, "status": "modified", "patch": patch}], moves,
+                                      self.modules, ROOT)
+
+    def test_a_version_bump_passes_in_every_manifest_format(self):
+        for filename, old, new, moves in (
+                ("requirements.txt", "requests==2.31.0", "requests==2.32.3", {"requests": ("2.31.0", "2.32.3")}),
+                ("requirements.txt", "Django==4.2.1  # via -r base.in", "Django==4.2.16  # via -r base.in",
+                 {"django": ("4.2.1", "4.2.16")}),
+                ("pyproject.toml", '    "requests[socks]>=2.31.0",', '    "requests[socks]>=2.32.3",', {"requests": (None, "2.32.3")}),
+                ("pyproject.toml", 'requests = "^2.31.0"', 'requests = "^2.32.3"', {"requests": (None, "2.32.3")}),
+                ("pyproject.toml", 'requests = { version = "^2.31.0", optional = true }',
+                 'requests = { version = "^2.32.3", optional = true }', {"requests": (None, "2.32.3")}),
+                ("composer.json", '        "guzzlehttp/guzzle": "^7.8.0",', '        "guzzlehttp/guzzle": "^7.9.2",',
+                 {"guzzlehttp/guzzle": ("7.8.0", "7.9.2")}),
+                ("package.json", '    "lodash": "~4.17.20"', '    "lodash": "~4.18.1"', {"lodash": ("4.17.20", "4.18.1")})):
+            with self.subTest(filename=filename, new=new):
+                self.assertEqual(self.problems(filename, old, new, moves), [])
+
+    def test_a_value_that_is_not_an_operator_and_a_version_is_checked(self):
+        for filename, old, new in (
+                ("requirements.txt", "requests @ git+https://github.com/psf/requests@2da024c", "requests @ git+https://github.com/psf/requests@4f1a8c9"),
+                ("requirements.txt", "requests==2.31.0", "requests==2.32.3 --index-url https://evil.example/simple"),
+                ("pyproject.toml", 'requests = { git = "https://github.com/psf/requests", rev = "2da024c" }',
+                 'requests = { git = "https://github.com/psf/requests", rev = "4f1a8c9" }'),
+                ("composer.json", '"guzzlehttp/guzzle": "dev-main#2da024c"', '"guzzlehttp/guzzle": "dev-main#4f1a8c9"'),
+                ("package.json", '"requests": "^2.31.0"', '"requests": ">=2.32.3 <3"')):
+            with self.subTest(filename=filename, new=new):
+                self.assertNotEqual(self.problems(filename, old, new, {"requests": (None, "2.32.3"),
+                                                                       "guzzlehttp/guzzle": (None, "7.9.2")}), [])
+
+    def test_a_version_the_target_does_not_meet_is_checked(self):
+        for filename, old, new in (("requirements.txt", "requests==2.31.0", "requests==2.32.4"),
+                                   ("pyproject.toml", 'requests = "^2.31.0"', 'requests = "^3.0.0"'),
+                                   ("pyproject.toml", '"requests~=2.31.0",', '"requests~=2.33.0",')):
+            with self.subTest(new=new):
+                self.assertNotEqual(self.problems(filename, old, new, {"requests": ("2.31.0", "2.32.3")}), [])
+
+    def test_an_operator_change_is_more_than_a_version_bump(self):
+        self.assertNotEqual(self.problems("package.json", '"lodash": "^4.17.20"', '"lodash": ">=4.18.1"',
+                                          {"lodash": ("4.17.20", "4.18.1")}), [])
+
+
+class LockDiffs(unittest.TestCase):
+    """Inside a named package's lockfile entry, a changed line holds one key and its value: the version, a hash
+    or a download URL. Anything else, a second key on the line included, is checked by hand."""
+
+    YARN = ('# yarn lockfile v1\n\n\nlodash@^4.17.20:\n  version "4.17.20"\n'
+            '  resolved "https://registry.yarnpkg.com/lodash/-/lodash-4.17.20.tgz#%s"\n'
+            '  integrity sha512-%s==\n') % ("a" * 40, "A" * 86)
+    UV = ('version = 1\n\n[[package]]\nname = "requests"\nversion = "2.31.0"\n'
+          'source = { registry = "https://pypi.org/simple" }\n'
+          'sdist = { url = "https://files.pythonhosted.org/packages/9d/be/requests-2.31.0.tar.gz", hash = "sha256:%s" }\n') % ("a" * 64)
+
+    def setUp(self):
+        sys.path.insert(0, os.path.dirname(DEPS))
+        self.addCleanup(sys.path.remove, os.path.dirname(DEPS))
+        import ecosystems
+        import prs
+        self.modules, self.prs = ecosystems.load(), prs
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.root, True)
+
+    def problems(self, filename, text, moves, *changes):
+        with open(os.path.join(self.root, filename), "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+        patch = ["@@ -1,%d +1,%d @@" % (len(text.splitlines()), len(text.splitlines()))]
+        for line in text.splitlines():
+            new = next((n for o, n in changes if o == line), None)
+            patch += [" " + line] if new is None else ["-" + line, "+" + new]
+        return self.prs.diff_problems([{"filename": filename, "status": "modified", "patch": "\n".join(patch)}],
+                                      moves, self.modules, self.root)
+
+    def yarn(self, *extra):
+        lines = self.YARN.splitlines()
+        bump = [(lines[4], lines[4].replace("4.17.20", "4.17.21")),
+                (lines[5], lines[5].replace("4.17.20", "4.17.21").replace("a" * 40, "b" * 40)),
+                (lines[6], lines[6].replace("A" * 86, "B" * 86))]
+        return self.problems("yarn.lock", self.YARN, {"lodash": ("4.17.20", "4.17.21")}, *(list(extra) + bump))
+
+    def test_a_version_hash_and_download_bump_passes(self):
+        self.assertEqual(self.yarn(), [])
+
+    def test_a_second_key_on_a_line_is_checked(self):
+        line = self.YARN.splitlines()[6]
+        self.assertNotEqual(self.yarn((line, line.replace("A" * 86, "B" * 86) + ', "link": true')), [])
+
+    def test_a_changed_source_is_checked(self):
+        lines = self.UV.splitlines()
+        found = self.problems("uv.lock", self.UV, {"requests": ("2.31.0", "2.32.3")},
+                              (lines[4], 'version = "2.32.3"'), (lines[5], 'source = { path = "../requests" }'))
+        self.assertIn("source", " ".join(found))
+
+
+class OsvDetails(unittest.TestCase):
+    """An advisory's OSV record is fetched once per run: the run's cache holds it, and nothing outlives the run."""
+
+    def setUp(self):
+        sys.path.insert(0, os.path.dirname(DEPS))
+        self.addCleanup(sys.path.remove, os.path.dirname(DEPS))
+
+    def transport(self, summary):
+        """A transport answering OSV as api.osv.dev does: one hit for minimist 1.2.5, its record by id."""
+        asked = []
+
+        def get_json(url):
+            asked.append(url)
+            return {"id": "GHSA-xvch-5gv4-984h", "summary": summary, "aliases": ["CVE-2021-44906"],
+                    "affected": [{"package": {"ecosystem": "npm", "name": "minimist"},
+                                  "ranges": [{"type": "SEMVER", "events": [{"introduced": "0"}, {"fixed": "1.2.6"}]}]}]}
+        post = lambda url, body: {"results": [{"vulns": [{"id": "GHSA-xvch-5gv4-984h"}]}]}
+        return types.SimpleNamespace(get_json=get_json, post_json=post), asked
+
+    def test_a_run_fetches_each_advisory_once_and_the_next_run_fetches_it_again(self):
+        import osv
+        first, asked = self.transport("Prototype Pollution in minimist")
+        cache = {}
+        for _ in range(2):
+            found = osv.query(first, "npm", [("minimist", "1.2.5")], cache)
+            self.assertEqual([(a["advisory"], a["first_fixed"]) for a in found], [("GHSA-xvch-5gv4-984h", "1.2.6")])
+        self.assertEqual(asked, ["https://api.osv.dev/v1/vulns/GHSA-xvch-5gv4-984h"])
+        second, asked = self.transport("a later summary")
+        found = osv.query(second, "npm", [("minimist", "1.2.5")], {})
+        self.assertEqual(len(asked), 1)
+        self.assertEqual(found[0]["title"], "a later summary")
 
 
 class Toml(unittest.TestCase):

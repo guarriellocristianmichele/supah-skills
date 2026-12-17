@@ -8,7 +8,9 @@ An upgrade moves one package of one manifest to one version and closes the findi
   closes the outdated finding too;
 - every outdated finding left gets an upgrade to its latest version.
 Upgrades of one manifest that belong to one family (an npm scope, a Composer vendor, or one name and its
-`name-` companions, such as react and react-dom) and go to the same version move together: a group.
+`name-` companions, such as react and react-dom) and go to the same version move together: a group. So do
+two upgrades of one manifest when one's target version requires the other at versions its installed one
+falls outside (the `requires` the audit read from the registry: a plugin's peer dependency on its host).
 
 Batches, in this order:
 1. security: per manifest, every group with a security upgrade that stays within its major line; then each
@@ -84,6 +86,19 @@ def together(a, b):
     return "/" not in a + b and (a.startswith(b + "-") or b.startswith(a + "-"))
 
 
+def constrains(a, b, flavors):
+    """Whether upgrade a's target version needs upgrade b with it: the registry says a's target requires
+    b's package (a peer dependency, a Composer require) at versions its installed one falls outside and
+    b's target meets. A constraint that cannot be read counts as needing it."""
+    requires = a.get("requires")
+    spec = requires.get(b["package"]) if isinstance(requires, dict) else None
+    if a["manifest"] != b["manifest"] or not isinstance(spec, str):
+        return False
+    flavor = flavors.get(a["first"].get("ecosystem"), "npm")
+    return (not b["from"] or versions.satisfies(b["from"], spec, flavor) is not True) \
+        and versions.satisfies(b["to"], spec, flavor) is not False
+
+
 def worst(severities):
     known = [s for s in severities if s in SEVERITY_ORDER]
     return min(known, key=SEVERITY_ORDER.index) if known else None
@@ -119,19 +134,22 @@ def upgrades(findings):
             out = outdated.get((manifest, package))
             if out and not versions.older(out["latest"], target) and update_kind(target, out["latest"]) != "major":
                 unit["to"] = out["latest"]
+                unit["requires"] = out.get("requires")  # what the latest version asks of other packages
                 unit["findings"].append(out["id"])
                 del outdated[(manifest, package)]
             found.append(unit)
     for (manifest, package), out in outdated.items():
         found.append({"manifest": manifest, "package": package, "from": out["installed"], "to": out["latest"],
-                      "findings": [out["id"]], "security": False, "severity": None, "first": out})
+                      "findings": [out["id"]], "security": False, "severity": None, "first": out,
+                      "requires": out.get("requires")})
     for unit in found:
         unit["update"] = update_kind(unit["from"] or "0", unit["to"])
     return found, left_out
 
 
-def groups(units):
-    """Upgrades that must move together, merged: same manifest, same family, same target version."""
+def groups(units, flavors=None):
+    """Upgrades that must move together, merged: same manifest, and either the same family and target
+    version, or one's target constraining the other (flavors: ecosystem name -> its CONSTRAINTS)."""
     parent = list(range(len(units)))
 
     def root(i):
@@ -145,17 +163,25 @@ def groups(units):
             b = units[j]
             if a["manifest"] == b["manifest"] and same(a["to"], b["to"]) and together(a["package"], b["package"]):
                 parent[root(j)] = root(i)
+    if flavors is not None:  # then the constraints, never joining two upgrades of one package in a group
+        for i, a in enumerate(units):
+            for j in range(len(units)):
+                b = units[j]
+                if i != j and root(i) != root(j) and constrains(a, b, flavors) and not (
+                        {u["package"] for k, u in enumerate(units) if root(k) == root(i)}
+                        & {u["package"] for k, u in enumerate(units) if root(k) == root(j)}):
+                    parent[root(j)] = root(i)
     merged = {}
     for i, unit in enumerate(units):
         merged.setdefault(root(i), []).append(unit)
     return [sorted(g, key=lambda u: u["package"]) for g in merged.values()]
 
 
-def draft_batches(units, manifests):
+def draft_batches(units, manifests, flavors=None):
     """Batches without ids, in plan order."""
     order = {m: i for i, m in enumerate(manifests)}
     security_line, security_major, patch_minor, major = {}, [], {}, []
-    for group in groups(units):
+    for group in groups(units, flavors):
         secure = any(u["security"] for u in group)
         is_major = any(u["update"] == "major" for u in group)
         manifest = group[0]["manifest"]
@@ -185,6 +211,8 @@ def describe(kind, group, modules):
         title = "patch and minor upgrades in %s" % manifest
     elif kind == "security" and update != "major":
         title = "security fixes in %s" % manifest
+    elif len({(u["from"], u["to"]) for u in group}) > 1:  # moved together because one constrains the other
+        title = "%s in %s" % (", ".join("%s %s -> %s" % (u["package"], u["from"] or "?", u["to"]) for u in group), manifest)
     else:
         title = "%s %s -> %s in %s" % (", ".join(u["package"] for u in group), group[0]["from"] or "?",
                                        group[0]["to"], manifest)
@@ -192,7 +220,7 @@ def describe(kind, group, modules):
     where = os.path.dirname(manifest) or "."
     commands = []
     for u in group:
-        command = module.upgrade_command(manager, u["package"], u["to"]) if module else None
+        command = ecosystems.upgrade_command(module, manager, u["package"], u["to"]) if module else None
         if command:
             commands.append({"package": u["package"], "cwd": where, "command": command})
     commands = safe_commands(commands)
@@ -268,7 +296,8 @@ def make(ledger):
     reusable = {signature(b): b["id"] for b in old["batches"] if not b.get("issue")}
     next_id = old["next"]
     fresh = []
-    for kind, group in draft_batches(units, manifests):
+    flavors = {name: getattr(m, "CONSTRAINTS", "npm") for name, m in modules.items()}
+    for kind, group in draft_batches(units, manifests, flavors):
         batch = describe(kind, group, modules)
         batch_id = reusable.pop(signature(batch), None)
         if batch_id is None:

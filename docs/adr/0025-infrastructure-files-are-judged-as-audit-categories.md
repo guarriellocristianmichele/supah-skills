@@ -9,10 +9,10 @@ The code audit read CI workflows, Dockerfiles, compose files and env files only 
 ## Decisions
 
 - Infrastructure findings use the same ledger, falsification, plan, publish and fix flow as code findings, so one workflow covers both. `plan` protects an infrastructure batch with the commands that read those files: `docker compose config`, `docker build --target <stage>`, and `actionlint` when installed.
-- `dead-config` and `duplicate-config` ship report-only, as every new category does until a judged sample measures its precision at 70% or more.
+- `dead-config` and `duplicate-config` are planned and fixed like code findings, as the spec asks of infrastructure findings (story 80). Their evidence is a search, as for `dead-code` and textual duplication, which ship without a judged sample: a declaration read on no reach path, a span found in two places. ADR 0024's bar is for model-judged categories, whose evidence is a reading of concepts and conventions.
 - `unpinned-input` is report-only for good. Pinning trades reproducibility against the updates a moving ref brings, and that trade is the user's to make: the report names the pin they could choose, and `plan` never batches it.
 - The audit judges what the repository's files declare. Terraform state and plans, cloud resources and live accounts stay unread, and no `terraform`, cloud CLI or registry command runs. Env files are read for variable names; a value never enters a finding, since a tracked env file can still hold a secret.
-- `tests/fixtures/engineering/infrastructure/` is one small repository holding a case of each category (an unread env variable, an unused Docker stage, a copied CI job, a branch-pinned action), checked by `tests/test_audit_infrastructure.py`. It is the start of the judged sample that can promote the first two categories.
+- `tests/fixtures/engineering/infrastructure/` is one small repository holding a case of each category (an unread env variable, an unused Docker stage, a copied CI job, a branch-pinned action), checked by `tests/test_audit_infrastructure.py`.
 
 ## Considered options
 
@@ -20,8 +20,9 @@ The code audit read CI workflows, Dockerfiles, compose files and env files only 
 - Rules in the code scanner for these patterns: rejected for now. A dead variable or stage is proven by a search across every reach path, which is the audit's work; a line pattern would only list candidates.
 - Reading Terraform plans or cloud state to find unused resources: rejected. It needs credentials and live accounts, and a read-only audit of the repository should never touch either.
 - Treating unpinned inputs as slop: rejected. A branch ref is a deliberate choice in many projects, and nothing in the code's behaviour proves it wrong.
+- Shipping `dead-config` and `duplicate-config` report-only until a judged sample measures them: rejected in the code review of spec #63. Their findings would never reach `plan`, and the infra checks `plan` adds would never run.
 
 ## Consequences
 
-- An infrastructure category is promoted from report-only only with a judged sample on real repositories, as ADR 0010 asks of the scanner's rules.
+- A wrong `dead-config` or `duplicate-config` finding can reach a batch. The Falsify step's reasons (a reader outside the source, copies that need their difference) and the batch's checks are what stop it.
 - The inventory's completion criterion covers infrastructure files, so an audit is complete only when every tracked workflow, Dockerfile, compose file and env file belongs to a row.

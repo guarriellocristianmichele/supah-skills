@@ -11,4 +11,9 @@ final class Mailer
     {
         return mail($to, $subject, '');
     }
+
+    public function print(string $text, bool $newline): string
+    {
+        return $text;
+    }
 }

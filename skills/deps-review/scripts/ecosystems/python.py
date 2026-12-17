@@ -14,12 +14,12 @@ import glob
 import json
 import os
 import re
-import shlex
 
 import minitoml
 import osv
 import versions
 from ecosystems import report as empty_report
+from ecosystems._common import Unreadable, config_lines, json_doc, read_lines, rel
 from ledger import FOLDER
 
 NAME = "python"
@@ -27,7 +27,10 @@ MANIFESTS = ("pyproject.toml", "requirements.txt", "requirements-dev.txt", "dev-
              "requirements-test.txt", "requirements.in")
 COMMANDS = ("pip list --outdated --format=json", "pip-audit -f json (when installed)")
 HOSTS = ("pypi.org",)
+LOCKFILES = {"uv.lock": re.compile(r'^name\s*=\s*"([^"]+)"'),  # with the line that opens one package's entry
+             "poetry.lock": re.compile(r'^name\s*=\s*"([^"]+)"')}
 PURL = "pypi"  # package URL type: frameworks are matched against endoflife.date's pkg:pypi/ identifiers
+CONSTRAINTS = "pep440"  # how versions.py reads the constraints this ecosystem declares
 
 
 def purl(name):
@@ -43,19 +46,32 @@ REPO_KEYS = ("source", "source code", "repository", "code", "github", "gitlab", 
 NAME_RE = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?")  # PEP 508
 VERSION_RE = re.compile(r"(?:\d+!)?\d+(?:\.\d+)*(?:(?:a|b|rc)\d+)?(?:\.post\d+)?(?:\.dev\d+)?"
                         r"(?:\+[a-z0-9]+(?:\.[a-z0-9]+)*)?")  # PEP 440, normalized
+# a dependency line: Poetry's `name = "spec"` or `name = { version = "spec", ... }`, else a PEP 508 string
+# (requirements files, PEP 621 lists) with optional extras, marker and comment
+POETRY_PIN = re.compile(r'\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*=\s*(?:\{[^}"]*?\bversion\s*=\s*)?"([^"]*)"[^#]*?(?:#.*)?')
+PEP508_PIN = re.compile(r'\s*("?)([A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]"]*\])?\s*([^";#\s][^";#]*?)\s*(?:;[^"#]*)?\1\s*,?\s*(?:#.*)?')
 
 
-def upgrade_command(manager, name, version):
-    """The command that moves name to version, or None when either is not a plain PEP 508 name and PEP 440
-    version: both come from files and answers the review does not control, and the command is pasted
-    into a shell."""
+def upgrade_argv(manager, name, version):
+    """The command that moves name to version, as an argument list, or None when either is not a plain PEP 508
+    name and PEP 440 version: both come from files and answers the review does not control."""
     if not (isinstance(name, str) and NAME_RE.fullmatch(name) and isinstance(version, str) and VERSION_RE.fullmatch(version)):
         return None
     if manager == "uv":
-        return "uv lock --upgrade-package %s" % shlex.quote("%s==%s" % (name, version))
+        return ["uv", "lock", "--upgrade-package", "%s==%s" % (name, version)]
     if manager == "poetry":
-        return "poetry add %s" % shlex.quote("%s>=%s" % (name, version))
-    return "pip install %s" % shlex.quote("%s==%s" % (name, version))
+        return ["poetry", "add", "%s>=%s" % (name, version)]
+    return ["pip", "install", "%s==%s" % (name, version)]
+
+
+def dependency_line(line):
+    """(name, start, end) of a pyproject.toml or requirements line declaring one dependency, line[start:end]
+    its version specifier, or None."""
+    match = POETRY_PIN.fullmatch(line)
+    if match:
+        return match.group(1), match.start(2), match.end(2)
+    match = PEP508_PIN.fullmatch(line)
+    return (match.group(2), match.start(3), match.end(3)) if match else None
 
 
 def checkable(pairs):
@@ -83,13 +99,6 @@ def url_reason(url):
     if url.startswith(("http:", "https:")):
         return "url"
     return "path"
-
-
-def read_lines(path):
-    if not os.path.isfile(path):
-        return []
-    with open(path, encoding="utf-8", errors="replace") as f:
-        return f.read().splitlines()
 
 
 # -- index configuration ----------------------------------------------------------------------------------
@@ -135,8 +144,8 @@ def pip_config(indexes, venv):
     for path in pip_config_files(venv):
         where = os.path.basename(path)
         try:
-            lines = read_lines(path)
-        except OSError:
+            lines = config_lines(path)
+        except Unreadable:
             indexes.add("default", True, "an unreadable %s" % where)
             continue
         key = None
@@ -233,7 +242,7 @@ def read_requirements(path, root, indexes, dev, found, pins, seen):
     if not real.startswith(os.path.normcase(os.path.realpath(root)) + os.sep):
         return  # an include outside the repository is not read
     seen.add(real)
-    where = os.path.relpath(path, root).replace(os.sep, "/")
+    where = rel(path, root)
     text = re.sub(r"\\\n", " ", "\n".join(read_lines(path)))
     for line in text.splitlines():
         line = re.sub(r"(^|\s)#.*$", "", line).strip()
@@ -467,13 +476,6 @@ def installed(site):
 
 # -- package manager output -------------------------------------------------------------------------------
 
-def parse_json(text):
-    try:
-        return json.loads(text)
-    except ValueError:
-        return None
-
-
 def audit_entries(doc, pinned):
     """pip-audit -f json: {"dependencies": [{name, version, vulns: [{id, fix_versions, aliases,
     description}]}]} in 2.x, the bare list in 1.x."""
@@ -507,13 +509,48 @@ def repository(info):
     return None
 
 
-def rel(path, start):
-    return os.path.relpath(path, start).replace(os.sep, "/")
+def runtimes(manifest, root):
+    """The Python version the project declares: pyproject.toml requires-python, else Poetry's python
+    dependency."""
+    path = os.path.join(os.path.dirname(manifest), "pyproject.toml")
+    try:
+        data = minitoml.load(path) if os.path.isfile(path) else {}
+    except (ValueError, OSError):
+        return []
+    where = rel(path, root)
+    for value, key in (((data.get("project") or {}).get("requires-python"), "requires-python"),
+                       ((((data.get("tool") or {}).get("poetry") or {}).get("dependencies") or {}).get("python"),
+                        "tool.poetry.dependencies.python")):
+        if isinstance(value, str) and re.search(r"\d", value):
+            return [{"product": "python", "version": value.strip(), "declared_in": "%s %s" % (where, key)}]
+    return []
+
+
+def published(data):
+    """Every version PyPI lists for a project, leaving out releases whose every file was yanked."""
+    found = (data or {}).get("releases")
+    if not isinstance(found, dict):
+        return None
+    return [v for v, files in found.items() if isinstance(v, str)
+            and not (isinstance(files, list) and files and all(isinstance(f, dict) and f.get("yanked") for f in files))]
+
+
+def requires(info):
+    """{name: specifier} of what a release requires (PyPI's requires_dist), leaving out what only an
+    extra asks for."""
+    found = {}
+    for line in (info or {}).get("requires_dist") or []:
+        if not isinstance(line, str) or re.search(r"\bextra\s*==", line):
+            continue
+        parsed = requirement(line)
+        if parsed and not parsed[2]:
+            found[parsed[0]] = parsed[1]
+    return found
 
 
 # -- the audit --------------------------------------------------------------------------------------------
 
-def audit(manifest, transport):
+def audit(manifest, transport, cache):
     folder = os.path.dirname(manifest)
     root = transport.root
     indexes = Indexes()
@@ -590,7 +627,7 @@ def audit(manifest, transport):
             argv = ["pip", "list", "--outdated", "--format=json", "--exclude-editable", "--disable-pip-version-check",
                     "--path", rel(site, folder)]
             answer = transport.run(argv, folder)
-            doc = parse_json(answer[1]) if answer else None
+            doc = json_doc(answer[1], list) if answer else None
             if answer is None:
                 notes.append("pip is not installed: latest versions come from PyPI")
             elif not isinstance(doc, list):
@@ -610,7 +647,7 @@ def audit(manifest, transport):
                 f.write("".join("%s==%s\n" % pair for pair in pairs))
             argv = ["pip-audit", "-f", "json", "--progress-spinner", "off", "--no-deps", "--disable-pip", "-r", rel(listing, folder)]
             answer = transport.run(argv, folder)
-            doc = parse_json(answer[1]) if answer else None
+            doc = json_doc(answer[1], (dict, list)) if answer else None
             if answer is None:
                 notes.append("pip-audit is not installed: advisories come from OSV alone")
             elif doc is None:
@@ -626,19 +663,26 @@ def audit(manifest, transport):
             for name in sorted(declared):
                 if not public(name) or not (name in outdated or from_registry):
                     continue
-                info = (transport.get_json("%s/%s/json" % (PYPI, name)) or {}).get("info") or {}
+                data = transport.get_json("%s/%s/json" % (PYPI, name)) or {}
+                info = data.get("info") or {}
                 current = version_of(name)
                 if name not in outdated and current and info.get("version") and versions.older(current, info["version"]):
                     outdated[name] = {"name": name, "installed": current, "wanted": None, "latest": info["version"],
                                       "sources": ["pypi.org"]}
                 if name in outdated:
-                    outdated[name]["repository"] = repository(info)
+                    item = outdated[name]
+                    item["repository"] = repository(info)
+                    if versions.key(info.get("version", "")) == versions.key(item["latest"]):
+                        item["requires"] = requires(info)
+                    if not item.get("wanted"):  # pip names none: the newest version the declared specifier allows
+                        spec = pins.get(name) and "==" + pins[name] or declared[name][0]
+                        item["wanted"] = versions.resolve_wanted(spec, CONSTRAINTS, item["latest"], lambda: published(data))
                     if "pypi.org" not in outdated[name]["sources"]:
                         outdated[name]["sources"].append("pypi.org")
         except OSError as e:
             notes.append("pypi.org unreachable: %s" % e)
         try:
-            advisories = osv.merge(advisories, osv.query(transport, "PyPI", pairs))
+            advisories = osv.merge(advisories, osv.query(transport, "PyPI", pairs, cache))
         except OSError as e:
             notes.append("api.osv.dev unreachable: %s" % e)
             advisories = osv.merge(advisories, [])

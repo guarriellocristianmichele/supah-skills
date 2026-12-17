@@ -409,18 +409,44 @@ class Python(Fixture):
         report = self.audit("--network", "allow")
         self.assertNotIn(PIP_LIST, report["network"]["commands"])
         root = self.manifests(report)["pyproject.toml"]
-        self.assertTrue(any(n.startswith("pip list not run: it would ask PyPI about acme-billing (private index)")
+        self.assertTrue(any(n.startswith("pip list not run: it would ask its index about acme-billing (private index)")
                             for n in root["notes"]), root["notes"])
         self.assertEqual({o["name"]: o["sources"] for o in root["outdated"]},
                          {"pyjwt": ["pypi.org"], "requests": ["pypi.org"]})
+
+    def install(self, folder, files):
+        site = os.path.join(self.project, ".venv", "Lib", "site-packages")
+        for name, text in files.items():
+            os.makedirs(os.path.join(site, folder), exist_ok=True)
+            self.write(os.path.join(site, folder, name) if name else os.path.join(site, folder), text)
+
+    def test_an_egg_info_alone_is_not_an_editable_install(self):
+        # a private package installed the old way: pip list would still ask PyPI about it
+        self.install("acme_billing-3.2.0.egg-info", {"PKG-INFO": "Metadata-Version: 1.1\nName: acme-billing\nVersion: 3.2.0\n"})
+        report = self.audit("--network", "allow")
+        self.assertNotIn(PIP_LIST, report["network"]["commands"])
+
+    def test_an_editable_install_with_its_pth_file_lets_pip_list_run(self):
+        self.install("acme_billing-3.2.0.dist-info", {"METADATA": "Metadata-Version: 2.1\nName: acme-billing\nVersion: 3.2.0\n"})
+        site = os.path.join(self.project, ".venv", "Lib", "site-packages")
+        self.write(os.path.join(site, "__editable__.acme_billing-3.2.0.pth"), "/home/dev/acme-billing/src\n")
+        report = self.audit("--network", "allow")
+        self.assertIn(PIP_LIST, report["network"]["commands"])
+
+    def test_a_name_that_is_not_pep_508_is_never_sent_nor_written(self):
+        self.write("tools/requirements-base.txt", "evil-==1.0\n", "a")
+        report = self.audit("--network", "allow")
+        tools = self.manifests(report)["tools/requirements.txt"]
+        self.assertEqual({p["name"]: p["reason"] for p in tools["not_sent"]}["evil-"], "not a PEP 508 name")
+        with open(self.ledger("pip-audit-tools.txt"), encoding="utf-8") as f:
+            self.assertNotIn("evil", f.read())
 
     def test_a_private_default_index_in_pip_config_keeps_every_package_home(self):
         os.makedirs(os.path.join(self.tmp, "pip"))
         self.write(os.path.join(self.tmp, "pip", "pip.ini"), "[global]\nindex-url = https://pypi.acme.example/simple\n")
         report = self.audit("--network", "allow")
-        self.assertEqual(report["network"]["requests"], [])
-        # pip asks only its own private index, so it may run; pip-audit has no public package to check
-        self.assertEqual(report["network"]["commands"], [PIP_LIST])
+        # every installed package is private now: pip list would ask about them, pip-audit has nothing to check
+        self.assertEqual((report["network"]["requests"], report["network"]["commands"]), ([], []))
         for manifest in report["manifests"]:
             names = {d["name"] for d in manifest["dependencies"]}
             self.assertLessEqual(names, {p["name"] for p in manifest["not_sent"]}, manifest["path"])
@@ -477,6 +503,18 @@ class PythonUpgradeCommand(unittest.TestCase):
                               ("pyjwt", "1.0'"), ("-e", "1.0"), ("pyjwt", None)):
             with self.subTest(name=name, version=version):
                 self.assertIsNone(self.command("uv", name, version))
+
+
+class PipAuditListing(unittest.TestCase):
+    """pip-audit reads its listing as a requirements file: a line that is not `name==version` could carry an option."""
+
+    def test_only_plain_names_and_versions_are_written(self):
+        sys.path.insert(0, os.path.dirname(DEPS))
+        self.addCleanup(sys.path.remove, os.path.dirname(DEPS))
+        from ecosystems import python
+        pairs = [("idna", "2.10"), ("torch", "2.1.0+cpu"), ("evil", "1.0\n-r /etc/passwd"), ("bad", "1.0--index-url=http://x"),
+                 ("-e", "1.0"), ("ok", "1.0rc1")]
+        self.assertEqual(python.checkable(pairs), ([("idna", "2.10"), ("ok", "1.0rc1"), ("torch", "2.1.0+cpu")], ["-e", "bad", "evil"]))
 
 
 class Toml(unittest.TestCase):

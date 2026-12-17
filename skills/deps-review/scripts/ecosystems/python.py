@@ -35,7 +35,8 @@ VENVS = (".venv", "venv", "env")
 DEV_WORDS = ("dev", "test", "lint", "doc", "typing")
 REPO_KEYS = ("source", "source code", "repository", "code", "github", "gitlab", "homepage", "home")
 NAME_RE = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?")  # PEP 508
-VERSION_RE = re.compile(r"(?:\d+!)?\d+(?:\.\d+)*(?:(?:a|b|rc)\d+)?(?:\.post\d+)?(?:\.dev\d+)?")  # PEP 440, normalized
+VERSION_RE = re.compile(r"(?:\d+!)?\d+(?:\.\d+)*(?:(?:a|b|rc)\d+)?(?:\.post\d+)?(?:\.dev\d+)?"
+                        r"(?:\+[a-z0-9]+(?:\.[a-z0-9]+)*)?")  # PEP 440, normalized
 
 
 def upgrade_command(manager, name, version):
@@ -49,6 +50,14 @@ def upgrade_command(manager, name, version):
     if manager == "poetry":
         return "poetry add %s" % shlex.quote("%s>=%s" % (name, version))
     return "pip install %s" % shlex.quote("%s==%s" % (name, version))
+
+
+def checkable(pairs):
+    """(name, version) pairs split into those plain enough to send and to write one per line in pip-audit's
+    requirements file, where anything else could carry an option, and the names of the rest."""
+    good = sorted({(n, v) for n, v in pairs if isinstance(n, str) and isinstance(v, str)
+                   and NAME_RE.fullmatch(n) and VERSION_RE.fullmatch(v)})
+    return good, sorted({n for n, v in pairs if (n, v) not in good})
 
 
 def canonical(name):
@@ -115,9 +124,8 @@ def pip_config(indexes, venv):
     """pip.conf and pip.ini wherever pip reads them, and the PIP_ and UV_ variables. Read line by line,
     failing closed: a URL other than PyPI on an index-url line makes it the default index, anywhere else
     in the file (extra-index-url, find-links, a continuation line) an extra one; a file that exists and
-    cannot be read makes every package private. Returns whether pip itself asks PyPI: False only when
-    pip's default index is private and nothing names PyPI as an extra index."""
-    default_public, extra_public = True, False
+    cannot be read makes every package private. The venv's own pip.conf counts too: packages in it may
+    have come through it."""
     for path in pip_config_files(venv):
         where = os.path.basename(path)
         try:
@@ -135,12 +143,7 @@ def pip_config(indexes, venv):
             else:
                 continue
             for url in re.findall(r"(?:https?|file)://\S+|(?<![\w-])/\S+", rest):
-                if key == "index-url":
-                    indexes.add("default", url, where)
-                    default_public = is_public(url)
-                else:
-                    indexes.add("extra", url, where)
-                    extra_public = extra_public or is_public(url)
+                indexes.add("default" if key == "index-url" else "extra", url, where)
             if key == "no-index" and rest.strip().lower() in ("1", "true", "yes", "on"):
                 indexes.add("default", True, where)
     for var, kind in (("PIP_INDEX_URL", "default"), ("UV_INDEX_URL", "default"), ("UV_DEFAULT_INDEX", "default"),
@@ -149,13 +152,8 @@ def pip_config(indexes, venv):
         for url in (os.environ.get(var) or "").split():
             url = url.split("=", 1)[1] if re.match(r"[\w-]+=", url) else url  # UV_INDEX takes name=url
             indexes.add(kind, url, var)
-            if var == "PIP_INDEX_URL":
-                default_public = is_public(url)
-            if var in ("PIP_EXTRA_INDEX_URL", "PIP_FIND_LINKS"):
-                extra_public = extra_public or is_public(url)
     if os.environ.get("PIP_NO_INDEX", "").lower() in ("1", "true", "yes", "on"):
         indexes.add("default", True, "PIP_NO_INDEX")
-    return default_public or extra_public
 
 
 def uv_indexes(indexes, uv, where):
@@ -441,7 +439,7 @@ def installed(site):
         stem = os.path.basename(info).rsplit(".", 1)[0]
         name = canonical(meta.get("name") or stem.split("-")[0])
         version = meta.get("version") or (stem.split("-")[1] if "-" in stem else None)
-        reason, editable = None, info.endswith(".egg-info")  # an egg-info in site-packages is a develop install
+        reason, editable = None, False
         try:
             with open(os.path.join(info, "direct_url.json"), encoding="utf-8") as f:
                 direct = json.load(f)
@@ -452,8 +450,13 @@ def installed(site):
             url = direct.get("url") or ""
             reason = "vcs" if "vcs_info" in direct else "path" if "dir_info" in direct or url.startswith("file:") else "url"
         found[name] = (version, reason, editable)
-    for link in glob.glob(os.path.join(site, "*.egg-link")):
-        found[canonical(os.path.basename(link)[:-len(".egg-link")])] = (None, "path", True)
+    # a develop install leaves an .egg-link, a PEP 660 one an __editable__ .pth: an .egg-info alone proves nothing
+    linked = {canonical(os.path.basename(p)[:-len(".egg-link")]) for p in glob.glob(os.path.join(site, "*.egg-link"))}
+    linked |= {canonical(re.sub(r"^__editable__\.|(-[^-]*)?\.pth$", "", os.path.basename(p)))
+               for p in glob.glob(os.path.join(site, "__editable__.*.pth"))}
+    for name in linked:
+        version, reason, _ = found.get(name, (None, None, False))
+        found[name] = (version, reason or "path", True)
     return found
 
 
@@ -533,7 +536,7 @@ def audit(manifest, transport):
     venv = find_venv([folder] + ([os.path.dirname(lock_path)] if lock_path else []))
     site = site_packages(venv) if venv else None
     dists = installed(site) if site else {}
-    pip_asks_pypi = pip_config(indexes, venv)
+    pip_config(indexes, venv)
     uv_config(indexes, folder, root)
 
     def version_of(name):
@@ -545,7 +548,8 @@ def audit(manifest, transport):
     for name in sorted(set(declared) | set(locked) | set(dists) | ({own} if own else set())):
         lock_reasons = [r for _, r in locked.get(name, [])]
         from_pypi = bool(lock_reasons) and not any(lock_reasons)
-        reason = ("own package" if name == own else declared.get(name, (None, None, None))[2]
+        reason = ("own package" if name == own else "not a PEP 508 name" if not NAME_RE.fullmatch(name)
+                  else declared.get(name, (None, None, None))[2]
                   or next((r for r in lock_reasons if r), None) or (dists.get(name) or (None, None))[1]
                   or ("private index (%s)" % indexes.default if indexes.default else None)
                   or ("private index (%s)" % indexes.extra if indexes.extra and not from_pypi else None))
@@ -565,15 +569,17 @@ def audit(manifest, transport):
     # pip first, on the project's environment read from disk; pip-audit on the public pinned versions
     outdated, advisories = {}, []
     from_registry = True
-    pairs = sorted({(n, v) for n in (set(locked) or set(declared)) if public(n)
-                    for v in ([v for v, _ in locked.get(n, []) if v] or [version_of(n)]) if v})
+    pairs, unusual = checkable({(n, v) for n in (set(locked) or set(declared)) if public(n)
+                                for v in ([v for v, _ in locked.get(n, []) if v] or [version_of(n)]) if v})
+    if unusual:
+        notes.append("no advisory check for %s: the version is not a plain PEP 440 version" % ", ".join(unusual))
     if transport.commands_allowed:
         leaking = sorted(n for n, (_, _, editable) in dists.items() if n in reasons and not editable)
         if not site:
             notes.append("pip list not run: no virtual environment (%s) in %s; latest versions come from PyPI"
                          % (", ".join(VENVS), rel(folder, root)))
-        elif leaking and pip_asks_pypi:
-            notes.append("pip list not run: it would ask PyPI about %s (%s), installed in %s; latest versions come "
+        elif leaking:
+            notes.append("pip list not run: it would ask its index about %s (%s), installed in %s; latest versions come "
                          "from PyPI for public packages" % (leaking[0], reasons[leaking[0]], rel(venv, root)))
         else:
             argv = ["pip", "list", "--outdated", "--format=json", "--exclude-editable", "--disable-pip-version-check",

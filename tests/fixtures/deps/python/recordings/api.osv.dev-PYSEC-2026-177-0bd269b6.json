@@ -1,0 +1,53 @@
+{
+  "request": {
+    "method": "GET",
+    "url": "https://api.osv.dev/v1/vulns/PYSEC-2026-177"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": "PYSEC-2026-177",
+      "aliases": [
+        "CVE-2026-48524",
+        "GHSA-fhv5-28vv-h8m8"
+      ],
+      "modified": "2026-06-02T12:15:10.363704191Z",
+      "published": "2026-05-28T16:16:29.403Z",
+      "references": [
+        {
+          "type": "ADVISORY",
+          "url": "https://github.com/jpadilla/pyjwt/security/advisories/GHSA-fhv5-28vv-h8m8"
+        }
+      ],
+      "affected": [
+        {
+          "package": {
+            "name": "pyjwt",
+            "ecosystem": "PyPI",
+            "purl": "pkg:pypi/pyjwt"
+          },
+          "ranges": [
+            {
+              "type": "ECOSYSTEM",
+              "events": [
+                {
+                  "introduced": "0"
+                },
+                {
+                  "fixed": "2.13.0"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "schema_version": "1.7.5",
+      "severity": [
+        {
+          "type": "CVSS_V3",
+          "score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:N/I:N/A:L"
+        }
+      ]
+    }
+  }
+}

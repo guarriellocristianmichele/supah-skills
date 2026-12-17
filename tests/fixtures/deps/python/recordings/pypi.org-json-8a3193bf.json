@@ -1,0 +1,20 @@
+{
+  "request": {
+    "method": "GET",
+    "url": "https://pypi.org/pypi/pyjwt/json"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "info": {
+        "name": "PyJWT",
+        "version": "2.15.1",
+        "summary": "JSON Web Token implementation in Python",
+        "home_page": null,
+        "project_urls": {
+          "Homepage": "https://github.com/jpadilla/pyjwt"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,465 @@
+{
+  "request": {
+    "command": [
+      "pip-audit",
+      "-f",
+      "json",
+      "--progress-spinner",
+      "off",
+      "--no-deps",
+      "--disable-pip",
+      "-r",
+      "../.deps-review/pip-audit-legacy.txt"
+    ],
+    "cwd": "legacy"
+  },
+  "response": {
+    "exit": 1,
+    "stdout": {
+      "dependencies": [
+        {
+          "name": "pyjwt",
+          "version": "2.0.0",
+          "vulns": [
+            {
+              "id": "PYSEC-2022-202",
+              "fix_versions": [
+                "2.4.0"
+              ],
+              "aliases": [
+                "CVE-2022-29217",
+                "GHSA-ffqj-6fqr-9h24"
+              ],
+              "description": "### Impact _What kind of vulnerability is it? Who is impacted?_  Disclosed by Aapo Oksman (Senior Security Specialist, Nixu Corporation).  > PyJWT supports multiple different JWT signing algorithms. W"
+            },
+            {
+              "id": "PYSEC-2022-202",
+              "fix_versions": [
+                "2.4.0"
+              ],
+              "aliases": [
+                "CVE-2022-29217",
+                "GHSA-ffqj-6fqr-9h24"
+              ],
+              "description": "PyJWT is a Python implementation of RFC 7519. PyJWT supports multiple different JWT signing algorithms. With JWT, an attacker submitting the JWT token can choose the used signing algorithm. The PyJWT "
+            },
+            {
+              "id": "PYSEC-2026-120",
+              "fix_versions": [
+                "2.12.0"
+              ],
+              "aliases": [
+                "GHSA-752w-5fwx-jx9f",
+                "CVE-2026-32597"
+              ],
+              "description": "## Summary  PyJWT does not validate the `crit` (Critical) Header Parameter defined in RFC 7515 §4.1.11. When a JWS token contains a `crit` array listing extensions that PyJWT does not understand, the "
+            },
+            {
+              "id": "PYSEC-2026-120",
+              "fix_versions": [
+                "2.12.0"
+              ],
+              "aliases": [
+                "GHSA-752w-5fwx-jx9f",
+                "CVE-2026-32597"
+              ],
+              "description": "PyJWT is a JSON Web Token implementation in Python. Prior to 2.12.0, PyJWT does not validate the crit (Critical) Header Parameter defined in RFC 7515 §4.1.11. When a JWS token contains a crit array li"
+            },
+            {
+              "id": "PYSEC-2025-183",
+              "fix_versions": [],
+              "aliases": [
+                "CVE-2025-45768"
+              ],
+              "description": "pyjwt v2.10.1 was discovered to contain weak encryption. NOTE: this is disputed by the Supplier because the key length is chosen by the application that uses the library (admittedly, library users may"
+            },
+            {
+              "id": "PYSEC-2026-179",
+              "fix_versions": [
+                "2.13.0"
+              ],
+              "aliases": [
+                "CVE-2026-48526",
+                "GHSA-xgmm-8j9v-c9wx"
+              ],
+              "description": "PyJWT is a JSON Web Token implementation in Python. Prior to 2.13.0, when the verifier is decoding JSON Web Tokens, while supporting both asymmetric and HMAC algorithms, the library does not validate "
+            },
+            {
+              "id": "PYSEC-2026-175",
+              "fix_versions": [
+                "2.13.0"
+              ],
+              "aliases": [
+                "CVE-2026-48522",
+                "GHSA-993g-76c3-p5m4"
+              ],
+              "description": "PyJWT is a JSON Web Token implementation in Python. Prior to 2.13.0, PyJWKClient passes its uri argument directly to urllib.request.urlopen() which uses Python stdlib's default OpenerDirector register"
+            },
+            {
+              "id": "PYSEC-2026-177",
+              "fix_versions": [
+                "2.13.0"
+              ],
+              "aliases": [
+                "CVE-2026-48524",
+                "GHSA-fhv5-28vv-h8m8"
+              ],
+              "description": "PyJWT is a JSON Web Token implementation in Python. Prior to 2.13.0, PyJWKClient.get_signing_key() forces a fresh HTTP request to the JWKS endpoint for every JWT with an unknown kid value, with no rat"
+            },
+            {
+              "id": "PYSEC-2026-177",
+              "fix_versions": [
+                "2.13.0"
+              ],
+              "aliases": [
+                "CVE-2026-48524",
+                "GHSA-fhv5-28vv-h8m8"
+              ],
+              "description": "> [!NOTE] >  The vulnerability surfaces only when a JWKS fetch fails; an attacker can attempt to provoke that with sustained unknown-kid traffic, but the outcome depends on upstream JWKS-endpoint beha"
+            },
+            {
+              "id": "PYSEC-2026-179",
+              "fix_versions": [
+                "2.13.0"
+              ],
+              "aliases": [
+                "CVE-2026-48526",
+                "GHSA-xgmm-8j9v-c9wx"
+              ],
+              "description": "> [!NOTE] > Exploitation requires a verifier configured with both symmetric and asymmetric algorithms in `algorithms=[…]` and a raw-JSON JWK as the `key=` argument, both contrary to documented usage, "
+            },
+            {
+              "id": "PYSEC-2026-4145",
+              "fix_versions": [
+                "2.14.0"
+              ],
+              "aliases": [
+                "GHSA-ffc3-869f-jxw9",
+                "CVE-2026-102268"
+              ],
+              "description": "**Prerequisites** (both conditions must hold; both are deployment properties, not attacker-controlled at request time):  - The `jwt.decode` allow-list mixes an HMAC algorithm with an asymmetric one, e"
+            },
+            {
+              "id": "PYSEC-2026-4144",
+              "fix_versions": [
+                "2.14.0"
+              ],
+              "aliases": [
+                "CVE-2026-102267",
+                "GHSA-9v7f-9g4p-ffgj"
+              ],
+              "description": "### Summary  PyJWT 2.13.0 `PyJWKClient` followed HTTP redirects while fetching a JWKS, without validating the redirect destination. A configured trusted endpoint could therefore redirect the client to"
+            },
+            {
+              "id": "PYSEC-2026-4148",
+              "fix_versions": [
+                "2.14.0"
+              ],
+              "aliases": [
+                "GHSA-jwrc-g2q2-pq5p",
+                "CVE-2026-102270"
+              ],
+              "description": "### Summary There is a Re-DoS vulnerability in the `is_pem_format` function which results in a intesive CPU usage if an attacker is been able to provide a custom certificate.   ### Details The problem"
+            },
+            {
+              "id": "PYSEC-2026-4140",
+              "fix_versions": [
+                "2.14.0"
+              ],
+              "aliases": [
+                "GHSA-2gx3-rcp4-g85q",
+                "CVE-2026-101917"
+              ],
+              "description": "Summary CVE-2026-48524 (GHSA-fhv5-28vv-h8m8, \"PyJWKClient unbounded JWKS endpoint requests via attacker-controlled kid values (DoS)\") was fixed in 2.13.0 by stopping fetch_data() from clearing the cac"
+            },
+            {
+              "id": "PYSEC-2026-4141",
+              "fix_versions": [
+                "2.15.0"
+              ],
+              "aliases": [
+                "CVE-2026-101918",
+                "GHSA-42vr-xj54-vc7v"
+              ],
+              "description": "## Summary  `PyJWKClient.get_signing_key_from_jwt(token)` — the first step of the JWKS verification flow documented in `docs/usage.rst` — must decode a token's payload before its signature can be chec"
+            },
+            {
+              "id": "PYSEC-2026-4147",
+              "fix_versions": [
+                "2.14.0"
+              ],
+              "aliases": [
+                "CVE-2026-102269",
+                "GHSA-hxm8-2xgr-2p9m"
+              ],
+              "description": "## Summary  PyJWT 2.13.0 accepts compact JWS signature segments containing characters that are not in the Base64URL alphabet. Appending `!!!!` to a valid signature does not change the decoded signatur"
+            },
+            {
+              "id": "GHSA-pxh4-856f-4h89",
+              "fix_versions": [
+                "2.14.0"
+              ],
+              "aliases": [],
+              "description": "### Summary  `HMACAlgorithm.from_jwk` accepts a symmetric (`kty=oct`) JWK whose `k` value is the empty string and returns a zero-length key without raising. When a token is then verified with that key"
+            }
+          ]
+        },
+        {
+          "name": "urllib3",
+          "version": "1.26.2",
+          "vulns": [
+            {
+              "id": "PYSEC-2021-108",
+              "fix_versions": [
+                "1.26.5"
+              ],
+              "aliases": [
+                "CVE-2021-33503",
+                "GHSA-q2q7-5pp4-w6pg"
+              ],
+              "description": "An issue was discovered in urllib3 before 1.26.5. When provided with a URL containing many @ characters in the authority component, the authority regular expression exhibits catastrophic backtracking,"
+            },
+            {
+              "id": "PYSEC-2021-59",
+              "fix_versions": [
+                "1.26.4"
+              ],
+              "aliases": [
+                "GHSA-5phf-pp7p-vc2r",
+                "CVE-2021-28363"
+              ],
+              "description": "The urllib3 library 1.26.x before 1.26.4 for Python omits SSL certificate validation in some cases involving HTTPS to HTTPS proxies. The initial connection to the HTTPS proxy (if an SSLContext isn't g"
+            },
+            {
+              "id": "PYSEC-2021-108",
+              "fix_versions": [
+                "1.26.5"
+              ],
+              "aliases": [
+                "CVE-2021-33503",
+                "GHSA-q2q7-5pp4-w6pg"
+              ],
+              "description": "### Impact  When provided with a URL containing many `@` characters in the authority component the authority regular expression exhibits catastrophic backtracking causing a denial of service if a URL "
+            },
+            {
+              "id": "PYSEC-2021-59",
+              "fix_versions": [
+                "1.26.4"
+              ],
+              "aliases": [
+                "GHSA-5phf-pp7p-vc2r",
+                "CVE-2021-28363"
+              ],
+              "description": "### Impact  Users who are using an HTTPS proxy to issue HTTPS requests and haven't configured their own SSLContext via `proxy_config`. Only the default SSLContext is impacted.  ### Patches  [urllib3 >"
+            },
+            {
+              "id": "PYSEC-2026-1995",
+              "fix_versions": [
+                "1.26.19",
+                "2.2.2"
+              ],
+              "aliases": [
+                "GHSA-34jh-p97f-mpxf",
+                "CVE-2024-37891"
+              ],
+              "description": "When using urllib3's proxy support with `ProxyManager`, the `Proxy-Authorization` header is only sent to the configured proxy, as expected.  However, when sending HTTP requests *without* using urllib3"
+            },
+            {
+              "id": "PYSEC-2023-192",
+              "fix_versions": [
+                "1.26.17",
+                "2.0.6"
+              ],
+              "aliases": [
+                "GHSA-v845-jxx5-vc9f",
+                "CVE-2023-43804"
+              ],
+              "description": "urllib3 doesn't treat the `Cookie` HTTP header special or provide any helpers for managing cookies over HTTP, that is the responsibility of the user. However, it is possible for a user to specify a `C"
+            },
+            {
+              "id": "PYSEC-2023-192",
+              "fix_versions": [
+                "1.26.17",
+                "2.0.6"
+              ],
+              "aliases": [
+                "GHSA-v845-jxx5-vc9f",
+                "CVE-2023-43804"
+              ],
+              "description": "urllib3 is a user-friendly HTTP client library for Python. urllib3 doesn't treat the `Cookie` HTTP header special or provide any helpers for managing cookies over HTTP, that is the responsibility of t"
+            },
+            {
+              "id": "PYSEC-2023-212",
+              "fix_versions": [
+                "1.26.18",
+                "2.0.7"
+              ],
+              "aliases": [
+                "GHSA-g4mx-q9vg-27p4",
+                "CVE-2023-45803"
+              ],
+              "description": "urllib3 previously wouldn't remove the HTTP request body when an HTTP redirect response using status 303 \"See Other\" after the request had its method changed from one that could accept a request body "
+            },
+            {
+              "id": "PYSEC-2023-212",
+              "fix_versions": [
+                "1.26.18",
+                "2.0.7"
+              ],
+              "aliases": [
+                "GHSA-g4mx-q9vg-27p4",
+                "CVE-2023-45803"
+              ],
+              "description": "urllib3 is a user-friendly HTTP client library for Python. urllib3 previously wouldn't remove the HTTP request body when an HTTP redirect response using status 301, 302, or 303 after the request had i"
+            },
+            {
+              "id": "PYSEC-2026-1999",
+              "fix_versions": [
+                "2.5.0"
+              ],
+              "aliases": [
+                "CVE-2025-50181",
+                "GHSA-pq67-6m6q-mj2v"
+              ],
+              "description": "urllib3 handles redirects and retries using the same mechanism, which is controlled by the `Retry` object. The most common way to disable redirects is at the request level, as follows:  ```python resp"
+            },
+            {
+              "id": "PYSEC-2026-1998",
+              "fix_versions": [
+                "2.6.0"
+              ],
+              "aliases": [
+                "CVE-2025-66418",
+                "GHSA-gm62-xv2j-4w53"
+              ],
+              "description": "## Impact  urllib3 supports chained HTTP encoding algorithms for response content according to RFC 9110 (e.g., `Content-Encoding: gzip, zstd`).  However, the number of links in the decompression chain"
+            },
+            {
+              "id": "PYSEC-2026-1994",
+              "fix_versions": [
+                "2.6.0"
+              ],
+              "aliases": [
+                "CVE-2025-66471",
+                "GHSA-2xpw-w6gg-jr37"
+              ],
+              "description": "### Impact  urllib3's [streaming API](https://urllib3.readthedocs.io/en/2.5.0/advanced-usage.html#streaming-and-i-o) is designed for the efficient handling of large HTTP responses by reading the conte"
+            },
+            {
+              "id": "PYSEC-2026-1996",
+              "fix_versions": [
+                "2.6.3"
+              ],
+              "aliases": [
+                "CVE-2026-21441",
+                "GHSA-38jv-5279-wg99"
+              ],
+              "description": "### Impact  urllib3's [streaming API](https://urllib3.readthedocs.io/en/2.6.2/advanced-usage.html#streaming-and-i-o) is designed for the efficient handling of large HTTP responses by reading the conte"
+            },
+            {
+              "id": "PYSEC-2026-141",
+              "fix_versions": [
+                "2.7.0"
+              ],
+              "aliases": [
+                "GHSA-qccp-gfcp-xxvc",
+                "CVE-2026-44431"
+              ],
+              "description": "### Impact  When following cross-origin redirects for requests made using urllib3’s high-level APIs, such as `urllib3.request()`, `PoolManager.request()`, and `ProxyManager.request()`, sensitive heade"
+            },
+            {
+              "id": "PYSEC-2026-141",
+              "fix_versions": [
+                "2.7.0"
+              ],
+              "aliases": [
+                "GHSA-qccp-gfcp-xxvc",
+                "CVE-2026-44431"
+              ],
+              "description": "urllib3 is an HTTP client library for Python. From 1.23 to before 2.7.0, cross-origin redirects followed from the low-level API via ProxyManager.connection_from_url().urlopen(..., assert_same_host=Fal"
+            },
+            {
+              "id": "PYSEC-2026-1999",
+              "fix_versions": [
+                "2.5.0"
+              ],
+              "aliases": [
+                "CVE-2025-50181",
+                "GHSA-pq67-6m6q-mj2v"
+              ],
+              "description": "urllib3 handles redirects and retries using the same mechanism, which is controlled by the `Retry` object. The most common way to disable redirects is at the request level, as follows:  ```python resp"
+            },
+            {
+              "id": "PYSEC-2026-1998",
+              "fix_versions": [
+                "2.6.0"
+              ],
+              "aliases": [
+                "CVE-2025-66418",
+                "GHSA-gm62-xv2j-4w53"
+              ],
+              "description": "## Impact  urllib3 supports chained HTTP encoding algorithms for response content according to RFC 9110 (e.g., `Content-Encoding: gzip, zstd`).  However, the number of links in the decompression chain"
+            },
+            {
+              "id": "PYSEC-2026-1995",
+              "fix_versions": [
+                "1.26.19",
+                "2.2.2"
+              ],
+              "aliases": [
+                "GHSA-34jh-p97f-mpxf",
+                "CVE-2024-37891"
+              ],
+              "description": "When using urllib3's proxy support with `ProxyManager`, the `Proxy-Authorization` header is only sent to the configured proxy, as expected.  However, when sending HTTP requests *without* using urllib3"
+            },
+            {
+              "id": "PYSEC-2026-1994",
+              "fix_versions": [
+                "2.6.0"
+              ],
+              "aliases": [
+                "CVE-2025-66471",
+                "GHSA-2xpw-w6gg-jr37"
+              ],
+              "description": "### Impact  urllib3's [streaming API](https://urllib3.readthedocs.io/en/2.5.0/advanced-usage.html#streaming-and-i-o) is designed for the efficient handling of large HTTP responses by reading the conte"
+            },
+            {
+              "id": "PYSEC-2026-1996",
+              "fix_versions": [
+                "2.6.3"
+              ],
+              "aliases": [
+                "CVE-2026-21441",
+                "GHSA-38jv-5279-wg99"
+              ],
+              "description": "### Impact  urllib3's [streaming API](https://urllib3.readthedocs.io/en/2.6.2/advanced-usage.html#streaming-and-i-o) is designed for the efficient handling of large HTTP responses by reading the conte"
+            },
+            {
+              "id": "PYSEC-2026-4177",
+              "fix_versions": [
+                "2.8.0"
+              ],
+              "aliases": [
+                "CVE-2026-97689",
+                "GHSA-vxq7-64xx-v4gw"
+              ],
+              "description": "## Impact  urllib3's [streaming API](https://urllib3.readthedocs.io/en/2.7.0/advanced-usage.html#streaming-and-i-o) is designed for efficiently handling large HTTP responses by reading the content in "
+            },
+            {
+              "id": "PYSEC-2026-4175",
+              "fix_versions": [
+                "2.8.0"
+              ],
+              "aliases": [
+                "CVE-2026-97687",
+                "GHSA-8988-9cw3-xx77"
+              ],
+              "description": "## Impact  urllib3 supports configuring TLS independently for an HTTPS proxy and the target server.  `proxy_ssl_context`, `proxy_assert_hostname`, and `proxy_assert_fingerprint` configure the TLS conn"
+            }
+          ]
+        }
+      ],
+      "fixes": []
+    }
+  }
+}

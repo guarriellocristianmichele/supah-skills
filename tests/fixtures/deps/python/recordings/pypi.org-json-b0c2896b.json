@@ -1,0 +1,22 @@
+{
+  "request": {
+    "method": "GET",
+    "url": "https://pypi.org/pypi/idna/json"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "info": {
+        "name": "idna",
+        "version": "3.22",
+        "summary": "Internationalized Domain Names in Applications (IDNA)",
+        "home_page": null,
+        "project_urls": {
+          "Changelog": "https://github.com/kjd/idna/blob/master/HISTORY.md",
+          "Issue tracker": "https://github.com/kjd/idna/issues",
+          "Source": "https://github.com/kjd/idna"
+        }
+      }
+    }
+  }
+}

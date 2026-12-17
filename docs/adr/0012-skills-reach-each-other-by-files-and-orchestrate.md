@@ -19,7 +19,7 @@ Calls go one way; no skill calls back into its caller.
 - doc-truth → orchestrate (more than 3 files)
 - supah-help → reads every SKILL.md, calls none
 
-Not edges: ai-slop-design never calls ai-slop-audit nor reads `.slop-audit/`; cross-module component work stays in its own audit as a token/component batch, and only work outside the frontend files is listed for the user to run with `/ai-slop-audit`, so the code audit's use of the design scanner and ledger stays one-way. mutation-check does not fan out, because it changes the file under test in place and two runs on one checkout would see each other's mutants. context-audit reads one set of transcripts and settings, which is one unit. perf-check does not fan out: benchmarks run in parallel load the machine and skew each other's timings (ADR 0022). buyer-panel's judge runs in its own subagent context, not as a skill.
+Not edges: ai-slop-design never calls ai-slop-audit nor reads `.slop-audit/`; cross-module component work stays in its own audit as a token/component batch, and only work outside the frontend files is listed for the user to run with `/ai-slop-audit`, so the code audit's use of the design scanner and ledger stays one-way. mutation-check does not fan out, because it changes the file under test in place and two runs on one checkout would see each other's mutants. context-audit reads one set of transcripts and settings, which is one unit. perf-check does not fan out: benchmarks run in parallel load the machine and skew each other's timings (ADR 0026). buyer-panel's judge runs in its own subagent context, not as a skill.
 
 ## Considered options
 

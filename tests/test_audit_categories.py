@@ -1,14 +1,20 @@
 """The code audit's engineering categories (spec #63, Part C and D): each is defined in AUDIT.md with its
 evidence and cure, and tests/fixtures/engineering/ holds a real case of each. Run: python -m unittest discover -s tests"""
+import ast
 import json
 import os
+import shutil
+import subprocess
+import sys
+import tempfile
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CASES = os.path.join(ROOT, "tests", "fixtures", "engineering")
+MUTATE = os.path.join(ROOT, "skills", "mutation-check", "scripts", "mutate.py")
 
 # model-judged categories added to the audit; each needs a definition and a fixture case
-ENGINEERING = ("naming-drift", "inconsistent-errors")
+ENGINEERING = ("naming-drift", "inconsistent-errors", "shallow-module", "unguarded-behaviour")
 
 
 def doc(*parts):
@@ -43,10 +49,34 @@ class Definitions(unittest.TestCase):
         self.assertIn("each instance", body)
         self.assertIn("an ADR on error handling", body)
 
+    def test_shallow_module_names_the_callers_and_goes_to_design_work_from_the_start(self):
+        body = category("shallow-module")
+        self.assertIn("interface", body)
+        self.assertIn("each caller with the lines it repeats", body)
+        self.assertIn("`handoff` status from SKILL.md's Companions table when it is filed", body)
+        self.assertIn("never plans or fixes it", body)
+
+    def test_unguarded_behaviour_is_proven_by_a_mutation_run_from_an_entrypoint(self):
+        body = category("unguarded-behaviour")
+        self.assertIn("the reach path from an entrypoint", body)
+        self.assertIn("the tests that claim to cover it", body)
+        self.assertIn("zero killed mutants", body)
+        self.assertIn("`mutation-check`", body)
+        self.assertIn("as `tautological-test` does", body)
+
     def test_each_category_ships_report_only_until_measured(self):
         for name in ENGINEERING:
             with self.subTest(name):
                 self.assertTrue(category(name).startswith(" (report-only)"))
+
+
+class Companions(unittest.TestCase):
+    def test_design_work_goes_to_codebase_design_when_installed(self):
+        table = doc("skills", "ai-slop-audit", "SKILL.md").split("## Companions", 1)[1].split("\n## ", 1)[0]
+        row = next(line for line in table.splitlines() if "new interface" in line)
+        self.assertIn("`handoff:codebase-design` when the `codebase-design` skill is installed", row)
+        self.assertIn("`handoff:design`", row)
+        self.assertNotIn("improve-codebase-architecture", table)
 
 
 def step(text, n, title):
@@ -124,6 +154,50 @@ class Fixtures(unittest.TestCase):
         self.assertEqual({i["handling"] for i in c["instances"]},
                          {"raised", "logged and swallowed", "returned as null"})
         self.assertEqual(len({i["file"] for i in c["instances"]}), len(c["instances"]))
+
+    def test_shallow_module_has_one_line_bodies_and_callers_that_repeat_them(self):
+        (c,) = cases("shallow-module")
+        module = c["reference"]["file"]
+        tree = ast.parse(doc("tests", "fixtures", "engineering", c["dir"], module))
+        functions = [n for n in tree.body if isinstance(n, ast.FunctionDef)]
+        self.assertGreater(len(functions), 1)
+        for f in functions:
+            self.assertEqual(len(f.body), 1, f.name)
+        callers = {i["file"] for i in c["instances"]}
+        self.assertNotIn(module, callers)
+        self.assertGreater(len(callers), 1)
+        self.assertEqual(len({i["text"] for i in c["instances"]}), 1, "every caller repeats the same chain")
+
+
+class UnguardedFixture(unittest.TestCase):
+    """The unguarded function's claim, rerun: the tests that claim to cover it kill none of its mutants."""
+
+    def setUp(self):
+        (self.case,) = cases("unguarded-behaviour")
+        self.dir = os.path.join(tempfile.mkdtemp(), "project")
+        shutil.copytree(os.path.join(CASES, self.case["dir"]), self.dir)
+        for args in (["init", "-q"], ["add", "."], ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "fixture"]):
+            subprocess.run(["git", *args], cwd=self.dir, check=True, capture_output=True)
+
+    def tearDown(self):
+        shutil.rmtree(os.path.dirname(self.dir), ignore_errors=True)
+
+    def test_an_entrypoint_reaches_the_function(self):
+        hops = self.case["reach"]
+        self.assertEqual(hops[0]["file"], self.case["entrypoint"])
+        for hop in hops:
+            self.assertIn(hop["text"], line_at(self.case, hop))
+        self.assertIn(self.case["function"] + "(", hops[-1]["text"])
+
+    def test_the_tests_that_claim_to_cover_it_kill_no_mutant(self):
+        (where,) = self.case["instances"]
+        out = subprocess.run([sys.executable, MUTATE, "run", where["file"], "--function", self.case["function"], "--json",
+                              "--test", '"%s" -m unittest %s' % (sys.executable, self.case["tests"])],
+                             cwd=self.dir, capture_output=True, text=True, encoding="utf-8", timeout=300)
+        self.assertEqual(out.returncode, 1, out.stderr)
+        data = json.loads(out.stdout)
+        self.assertGreater(data["mutants"], 0)
+        self.assertEqual(data["killed"], 0)
 
 
 if __name__ == "__main__":

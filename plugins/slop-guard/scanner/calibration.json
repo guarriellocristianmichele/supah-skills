@@ -1,5 +1,5 @@
 {
- "built": "2026-11-18",
+ "built": "2026-12-17",
  "alpha": 0.005,
  "documents": 5702,
  "buckets": [
@@ -53,6 +53,15 @@
    "ai_rate": 0.0293,
    "lr": 4.96,
    "admitted": "W"
+  },
+  "deep-saying/en": {
+   "designed": "M",
+   "tier": "M",
+   "human_rate": 0.0,
+   "human_upper95": 0.0027,
+   "ai_rate": 0.0012,
+   "lr": 4.96,
+   "admitted": "too few"
   },
   "double-space/en": {
    "designed": "M",
@@ -120,10 +129,10 @@
   "hyphen-as-dash/en": {
    "designed": "M",
    "tier": "M",
-   "human_rate": 0.1229,
-   "human_upper95": 0.1411,
-   "ai_rate": 0.0552,
-   "lr": 0.45,
+   "human_rate": 0.2301,
+   "human_upper95": 0.2528,
+   "ai_rate": 0.0563,
+   "lr": 0.25,
    "admitted": "style"
   },
   "importance-flag/en": {
@@ -234,6 +243,15 @@
    "lr": 1.65,
    "admitted": "too few"
   },
+  "repeated-opener/en": {
+   "designed": "W",
+   "tier": "W",
+   "human_rate": 0.0504,
+   "human_upper95": 0.0631,
+   "ai_rate": 0.0728,
+   "lr": 1.44,
+   "admitted": "W"
+  },
   "self-question/en": {
    "designed": "M",
    "tier": "W",
@@ -251,6 +269,15 @@
    "ai_rate": 0.0775,
    "lr": 1.4,
    "admitted": "W"
+  },
+  "source-gap/en": {
+   "designed": "M",
+   "tier": "M",
+   "human_rate": 0.0,
+   "human_upper95": 0.0027,
+   "ai_rate": 0.0012,
+   "lr": 4.96,
+   "admitted": "too few"
   },
   "space-after-comma/en": {
    "designed": "M",
@@ -293,9 +320,18 @@
    "tier": "S",
    "human_rate": 0.0,
    "human_upper95": 0.0027,
-   "ai_rate": 0.0023,
-   "lr": 8.26,
-   "admitted": "too few"
+   "ai_rate": 0.007,
+   "lr": 21.48,
+   "admitted": "S"
+  },
+  "strawman/en": {
+   "designed": "M",
+   "tier": "W",
+   "human_rate": 0.0078,
+   "human_upper95": 0.0139,
+   "ai_rate": 0.0094,
+   "lr": 1.22,
+   "admitted": "W"
   },
   "symbol/en": {
    "designed": "W",
@@ -566,6 +602,24 @@
    "ai_rate": 0.0142,
    "lr": 0.79,
    "admitted": "style"
+  },
+  "rather-than-merely/it": {
+   "designed": "M",
+   "tier": "M",
+   "human_rate": 0.0,
+   "human_upper95": 0.0033,
+   "ai_rate": 0.0,
+   "lr": 3.24,
+   "admitted": "too few"
+  },
+  "repeated-opener/it": {
+   "designed": "W",
+   "tier": "W",
+   "human_rate": 0.0114,
+   "human_upper95": 0.0194,
+   "ai_rate": 0.0142,
+   "lr": 1.32,
+   "admitted": "W"
   },
   "self-question/it": {
    "designed": "M",

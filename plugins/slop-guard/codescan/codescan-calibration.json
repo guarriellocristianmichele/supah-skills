@@ -5,6 +5,9 @@
    "human": 874,
    "frontier": 93,
    "codemirage_ai": 1115,
+   "readers": {
+    "ast": 2082
+   },
    "by_source": {
     "codemirage-claude-3.5-haiku": 119,
     "codemirage-deepseek-r1": 114,
@@ -23,6 +26,9 @@
    "human": 1000,
    "frontier": 106,
    "codemirage_ai": 1200,
+   "readers": {
+    "line-patterns": 2306
+   },
    "by_source": {
     "codemirage-claude-3.5-haiku": 120,
     "codemirage-deepseek-r1": 120,
@@ -36,13 +42,33 @@
     "codemirage-qwen2.5-coder": 120,
     "frontier-sonnet": 106
    }
+  },
+  "php": {
+   "human": 1000,
+   "frontier": 0,
+   "codemirage_ai": 1000,
+   "readers": {
+    "tokenizer": 2000
+   },
+   "by_source": {
+    "codemirage-claude-3.5-haiku": 100,
+    "codemirage-deepseek-r1": 100,
+    "codemirage-deepseek-v3": 100,
+    "codemirage-gemini-2.0-flash": 100,
+    "codemirage-gemini-2.0-flash-thinking-exp": 100,
+    "codemirage-gemini-2.0-pro-exp": 100,
+    "codemirage-gpt-4o-mini": 100,
+    "codemirage-llama3.3-70b": 100,
+    "codemirage-o3-mini": 100,
+    "codemirage-qwen2.5-coder": 100
+   }
   }
  },
  "rules": {
   "placeholder/py": {
-   "tier": "S",
+   "tier": "M",
    "precision": [
-    8,
+    6,
     8
    ],
    "human_rate": 0.0023,
@@ -52,7 +78,7 @@
    "lr": 1.88
   },
   "changelog-comment/py": {
-   "tier": "M",
+   "tier": "W",
    "precision": [
     0,
     0
@@ -100,7 +126,7 @@
    "lr": 0.72
   },
   "emoji-output/py": {
-   "tier": "M",
+   "tier": "W",
    "precision": [
     0,
     0
@@ -112,9 +138,9 @@
    "lr": 9.4
   },
   "catch-rethrow/py": {
-   "tier": "S",
+   "tier": "M",
    "precision": [
-    8,
+    7,
     8
    ],
    "human_rate": 0.0023,
@@ -124,10 +150,10 @@
    "lr": 1.88
   },
   "swallowed-exception/py": {
-   "tier": "S",
+   "tier": "W",
    "precision": [
-    8,
-    8
+    9,
+    15
    ],
    "human_rate": 0.0149,
    "human_upper": 0.0253,
@@ -136,7 +162,7 @@
    "lr": 1.04
   },
   "annotated-isinstance/py": {
-   "tier": "M",
+   "tier": "W",
    "precision": [
     3,
     4
@@ -150,7 +176,7 @@
   "forwarding-wrapper/py": {
    "tier": "W",
    "precision": [
-    5,
+    3,
     8
    ],
    "human_rate": 0.008,
@@ -160,9 +186,9 @@
    "lr": 0.63
   },
   "bool-return/py": {
-   "tier": "M",
+   "tier": "W",
    "precision": [
-    4,
+    5,
     5
    ],
    "human_rate": 0.0023,
@@ -172,10 +198,10 @@
    "lr": 1.88
   },
   "placeholder/js": {
-   "tier": "S",
+   "tier": "W",
    "precision": [
-    8,
-    8
+    5,
+    5
    ],
    "human_rate": 0.0,
    "human_upper": 0.0038,
@@ -184,7 +210,7 @@
    "lr": 9.43
   },
   "changelog-comment/js": {
-   "tier": "M",
+   "tier": "W",
    "precision": [
     0,
     0
@@ -198,8 +224,8 @@
   "step-comment/js": {
    "tier": "W",
    "precision": [
-    4,
-    8
+    3,
+    6
    ],
    "human_rate": 0.0,
    "human_upper": 0.0038,
@@ -220,7 +246,7 @@
    "lr": 1.52
   },
   "emoji-output/js": {
-   "tier": "M",
+   "tier": "W",
    "precision": [
     0,
     0
@@ -232,10 +258,10 @@
    "lr": 9.43
   },
   "catch-rethrow/js": {
-   "tier": "S",
+   "tier": "W",
    "precision": [
-    8,
-    8
+    4,
+    4
    ],
    "human_rate": 0.001,
    "human_upper": 0.0056,
@@ -244,10 +270,10 @@
    "lr": 3.14
   },
   "swallowed-exception/js": {
-   "tier": "S",
+   "tier": "W",
    "precision": [
-    8,
-    8
+    1,
+    5
    ],
    "human_rate": 0.003,
    "human_upper": 0.0088,
@@ -266,6 +292,66 @@
    "frontier_rate": 0.0189,
    "codemirage_rate": 0.0083,
    "lr": 5.24
+  },
+  "placeholder/php": {
+   "tier": "S",
+   "precision": [
+    8,
+    8
+   ],
+   "human_rate": 0.003,
+   "human_upper": 0.0088,
+   "frontier_rate": 0.0,
+   "codemirage_rate": 0.002,
+   "lr": null
+  },
+  "changelog-comment/php": {
+   "tier": "W",
+   "precision": [
+    0,
+    0
+   ],
+   "human_rate": 0.0,
+   "human_upper": 0.0038,
+   "frontier_rate": 0.0,
+   "codemirage_rate": 0.0,
+   "lr": null
+  },
+  "step-comment/php": {
+   "tier": "S",
+   "precision": [
+    8,
+    8
+   ],
+   "human_rate": 0.0,
+   "human_upper": 0.0038,
+   "frontier_rate": 0.0,
+   "codemirage_rate": 0.006,
+   "lr": null
+  },
+  "restating-comment/php": {
+   "tier": "M",
+   "precision": [
+    6,
+    8
+   ],
+   "human_rate": 0.032,
+   "human_upper": 0.0448,
+   "frontier_rate": 0.0,
+   "codemirage_rate": 0.089,
+   "lr": null
+  },
+  "emoji-output/php": {
+   "tier": "W",
+   "precision": [
+    0,
+    0
+   ],
+   "human_rate": 0.0,
+   "human_upper": 0.0038,
+   "frontier_rate": 0.0,
+   "codemirage_rate": 0.0,
+   "lr": null
   }
  }
 }

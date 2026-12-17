@@ -216,6 +216,20 @@ class Learning(unittest.TestCase):
         self.assertIn("recorded 0 verdicts", second.stdout)
         self.assertIn("forwarding-wrapper/py: 1/30 verdicts", first.stdout)
 
+    def test_php_hits_are_recorded_and_count_toward_their_own_30_verdicts(self):
+        with tempfile.TemporaryDirectory() as d:
+            judged = os.path.join(d, "judged.tsv")
+            with open(judged, "w", encoding="utf-8") as f:
+                f.write("tell\t%s\t11\tstep-comment\nfp\t%s\t15\trestating-comment\n" % ((os.path.join(FIX, "slop.php"),) * 2))
+            out = run("verdict", "--judged", judged, env=dict(NO_PHP, SUPAH_CODE_HOME=d))
+            with open(os.path.join(d, "verdicts.tsv"), encoding="utf-8") as f:
+                rows = [line.rstrip("\n").split("\t") for line in f][1:]
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual([(r[1], r[2], r[5]) for r in rows],
+                         [("php", "step-comment", "tell"), ("php", "restating-comment", "fp")])
+        self.assertIn("step-comment/php: 1/30 verdicts", out.stdout)
+        self.assertIn("restating-comment/php: 1/30 verdicts", out.stdout)
+
     def test_a_context_judged_fp_twice_is_kept_by_the_learned_model(self):
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "client.py")
@@ -293,19 +307,26 @@ class Calibration(unittest.TestCase):
                 with self.subTest(rule=rule, lang=lang):
                     self.assertIn(rules["%s/%s" % (rule, lang)]["tier"], ("S", "M", "W"))
 
+    def test_no_rule_holds_s_or_m_on_fewer_than_8_judged_hits_in_its_language(self):
+        with open(os.path.join(os.path.dirname(SCAN), "codescan-calibration.json"), encoding="utf-8") as f:
+            rules = json.load(f)["rules"]
+        for pair, row in rules.items():
+            if row["tier"] in ("S", "M"):
+                with self.subTest(pair=pair):
+                    self.assertGreaterEqual(row["precision"][1], 8, "%s is %s on %d judged hits" % (
+                        pair, row["tier"], row["precision"][1]))
+
     def test_shipped_tiers_follow_judged_precision(self):
         out = subprocess.run([sys.executable, SCAN, "rules"], capture_output=True, text=True, encoding="utf-8")
         tiers = {line.split("|")[1].strip(): line.split("|")[3].strip() for line in out.stdout.splitlines()[2:]}
-        self.assertEqual(tiers["catch-rethrow"], "S/S")
-        self.assertEqual(tiers["forwarding-wrapper"], "W/W")  # 5 of 8 judged hits were real
+        self.assertEqual(tiers["catch-rethrow"], "M/W")  # py 7 of 8 judged hits real; js only 4 judged
+        self.assertEqual(tiers["forwarding-wrapper"], "W/W")  # py 3 of 8, js 5 of 8
 
-    def test_a_language_without_a_stratum_takes_the_rules_judged_tier(self):
-        # PHP has no calibration stratum yet: a comment rule reads comment text the same way in every
-        # language, so its judged precision carries over, the lowest tier when two languages differ
+    def test_php_takes_its_tiers_from_its_own_judged_hits(self):
         out = subprocess.run([sys.executable, SCAN, "rules"], capture_output=True, text=True, encoding="utf-8")
         tiers = {line.split("|")[1].strip(): line.split("|")[3].strip() for line in out.stdout.splitlines()[2:]}
-        self.assertEqual(tiers["step-comment"], "W/W/W")  # 4 of 8 judged hits were real
-        self.assertEqual(tiers["restating-comment"], "S/S/S")
+        self.assertEqual(tiers["step-comment"], "W/W/S")  # php 8 of 8 judged hits real, py 4 of 8
+        self.assertEqual(tiers["restating-comment"], "S/S/M")  # php 6 of 8
 
 
 class Rules(unittest.TestCase):

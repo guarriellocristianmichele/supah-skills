@@ -45,8 +45,11 @@ OUT_NOTE = os.path.join(ROOT, "docs", "research", "2026-11-code-calibration-resu
 sys.path.insert(0, SCANNER)
 
 DATASET = "HanxiGuo/CodeMirage"
-LANGS = {"py": ("Python", ".py"), "js": ("JavaScript", ".js")}
-EXT = {"py": "python", "js": "javascript"}
+LANGS = {"py": ("Python", ".py"), "js": ("JavaScript", ".js"), "php": ("PHP", ".php")}
+# CodeMirage 2025-model files per model, language and split (test and train): 120 per model for py and js,
+# 100 for php (docs/research/2026-11-ai-code-corpora.md)
+AI_PER_MODEL = {"py": 60, "js": 60, "php": 50}
+BATCH = 500  # documents per scan_many call in `run`
 MAX_SIMILARITY = 0.5  # share of matching non-blank lines between seed and generation
 CLAUDE_FLAGS = ["--no-session-persistence", "--setting-sources", "project",
                 "--settings", '{"disableAllHooks": true}', "--tools="]
@@ -63,9 +66,16 @@ def stream_csv(split):
 
 def cmd_fetch(args):
     os.makedirs(WORK, exist_ok=True)
-    names = {name: lang for lang, (name, _) in LANGS.items()}
-    rng = random.Random(7)
-    with open(DOCS, "w", encoding="utf-8") as out:
+    wanted = args.langs.split(",") if args.langs else list(LANGS)
+    names = {LANGS[lang][0]: lang for lang in wanted}
+    # documents of the languages not fetched again stay as they are, so adding a language costs one download
+    kept = [d for d in load_docs() if d["lang"] not in wanted] if os.path.exists(DOCS) else []
+    # py and js share the generator they were first sampled with, so their sample stays the calibrated one
+    shared = random.Random(7)
+    rngs = {"py": shared, "js": shared}
+    with open(DOCS + ".part", "w", encoding="utf-8") as out:  # a failed download leaves docs.jsonl as it was
+        for doc in kept:
+            out.write(json.dumps(doc, ensure_ascii=False) + "\n")
         for split in ("test", "train"):
             reservoirs, seen = {}, {}
             for i, row in enumerate(stream_csv(split)):
@@ -80,15 +90,18 @@ def cmd_fetch(args):
                     seen[key] = seen.get(key, 0) + 1
                     pool = reservoirs.setdefault(key, [])
                     item = dict(doc, side="ai", source="codemirage-" + row["source"])
-                    if len(pool) < args.ai_per_model:
+                    per_model = args.ai_per_model or AI_PER_MODEL[lang]
+                    rng = rngs.setdefault(lang, random.Random(7))
+                    if len(pool) < per_model:
                         pool.append(item)
-                    elif rng.random() < args.ai_per_model / seen[key]:
-                        pool[rng.randrange(args.ai_per_model)] = item
+                    elif rng.random() < per_model / seen[key]:
+                        pool[rng.randrange(per_model)] = item
             for pool in reservoirs.values():
                 for item in pool:
                     out.write(json.dumps(item, ensure_ascii=False) + "\n")
             out.flush()
             print("%s: done" % split, flush=True)
+    os.replace(DOCS + ".part", DOCS)
     print("wrote %s" % DOCS)
 
 
@@ -197,41 +210,98 @@ def cmd_frontier(args):
     print("frontier: %d jobs, %d failed, $%.2f; rerun to retry the failures" % (len(jobs), failed, spent))
 
 
+def all_docs():
+    """CodeMirage documents and the frontier files beside them."""
+    docs = load_docs()
+    by_ext = {ext: lang for lang, (_, ext) in LANGS.items()}
+    for model in sorted(m for m in os.listdir(FRONTIER) if not m.startswith("_")) if os.path.isdir(FRONTIER) else []:
+        for name in sorted(os.listdir(os.path.join(FRONTIER, model))):
+            lang = by_ext.get(os.path.splitext(name)[1])
+            if lang:
+                with open(os.path.join(FRONTIER, model, name), encoding="utf-8") as f:
+                    docs.append({"id": "%s/%s" % (model, name), "lang": lang, "side": "ai",
+                                 "source": "frontier-" + model, "code": f.read()})
+    return docs
+
+
 def cmd_run(args):
     import codescan
     os.environ["SUPAH_CODE_NO_CALIBRATION"] = "1"
-    docs = load_docs()
-    for model in sorted(m for m in os.listdir(FRONTIER) if not m.startswith("_")) if os.path.isdir(FRONTIER) else []:
-        for name in sorted(os.listdir(os.path.join(FRONTIER, model))):
-            lang = "py" if name.endswith(".py") else "js"
-            with open(os.path.join(FRONTIER, model, name), encoding="utf-8") as f:
-                docs.append({"id": "%s/%s" % (model, name), "lang": lang, "side": "ai",
-                             "source": "frontier-" + model, "code": f.read()})
+    docs = all_docs()
     with open(SCANS, "w", encoding="utf-8") as out:
-        for d in docs:
-            r = codescan.scan_text(d["code"], "x" + LANGS[d["lang"]][1])
-            counts = {}
-            for h in r["hits"]:
-                counts[h["rule"]] = counts.get(h["rule"], 0) + 1
-            out.write(json.dumps({"id": d["id"], "lang": d["lang"], "side": d["side"], "source": d["source"],
-                                  "parsed": r["skipped"] is None, "lines": d["code"].count("\n") + 1,
-                                  "rules": counts}) + "\n")
+        # scan_many tokenizes the PHP files of a batch in one php call; batches keep that call's input small
+        for start in range(0, len(docs), BATCH):
+            batch = docs[start:start + BATCH]
+            for d, r in zip(batch, codescan.scan_many([(d["code"], "x" + LANGS[d["lang"]][1]) for d in batch])):
+                counts = {}
+                for h in r["hits"]:
+                    counts[h["rule"]] = counts.get(h["rule"], 0) + 1
+                out.write(json.dumps({"id": d["id"], "lang": d["lang"], "side": d["side"], "source": d["source"],
+                                      "parsed": r["skipped"] is None, "reader": r["reader"],
+                                      "lines": d["code"].count("\n") + 1, "rules": counts,
+                                      "hits": [[h["rule"], h["line"]] for h in r["hits"]]}) + "\n")
     print("scanned %d documents -> %s" % (len(docs), SCANS))
 
 
-# Hits judged by reading them, sampled across human, 2025-model and Sonnet 5.5 files (2026-11-14):
-# (real slop, judged). Add verdicts here and rerun `report`.
+def cmd_sample(args):
+    """Hits of one rule in one language with the code around them, to judge by reading (ADR 0010)."""
+    scans = [json.loads(line) for line in open(SCANS, encoding="utf-8")]
+    pool = [(d["id"], line) for d in scans if d["lang"] == args.lang and d["parsed"]
+            for rule, line in d.get("hits", []) if rule == args.rule]
+    rng = random.Random(args.seed)
+    rng.shuffle(pool)
+    seen, picked = set(), []
+    for doc, line in pool:  # one hit per file first, so a single file cannot fill the sample
+        if doc not in seen:
+            seen.add(doc)
+            picked.append((doc, line))
+    picked = (picked + [p for p in pool if p not in picked])[:args.n]
+    code = {d["id"]: d["code"] for d in all_docs() if d["id"] in {doc for doc, _ in picked}}
+    for doc, line in picked:
+        lines = code[doc].splitlines()
+        print("== %s:%d" % (doc, line))
+        for n in range(max(1, line - args.context), min(len(lines), line + args.context) + 1):
+            print("%s%4d  %s" % (">" if n == line else " ", n, lines[n - 1][:160]))
+        print()
+    print("%d hits of %s/%s across %d files" % (len(pool), args.rule, args.lang, len(seen)))
+
+
+# Hits judged by reading them in context, drawn with `sample RULE --lang L` (default seed 0, one hit per file
+# first): (real slop, judged) per rule and language. A hit is real when the code does not need what it matched,
+# whoever wrote it (ADR 0003). Add verdicts here and rerun `report`.
+#
+# 2026-11-14: 8 hits per rule judged across py and js together, the language not recorded; superseded below,
+# since the floor is per language (ADR 0010).
+#
+# 2026-12-17, judged by the model that added the PHP stratum (offer a human audit of these samples):
+# - placeholder/py: 5 of the 8 hits are `.. your code here ..` in one exercise scaffold, judged real; the fps are
+#   TODO notes beside working code. php: PhpStorm and PHPUnit skeleton stubs, all real.
+# - step-comment/py: the fps are numbered lists in licence headers and in explanations; js: a numbered
+#   precedence order. php: numbered section banners in AI files, no human hit.
+# - restating-comment/php: both fps are the first line of a comment block whose next lines add a reason.
+# - swallowed-exception/py, 16 drawn (seed 0, --n 16), 15 read: fps are best-effort calls with a comment,
+#   a `# noqa` or `# nosec`, or a fallback right after; js: browser and polyfill guards.
+# - forwarding-wrapper: fps are conditional compat definitions, callbacks an API requires, public entry
+#   points (`lace(name)`) and a V8 test of indirect eval.
+# - restating-docstring/py: the fps are Home Assistant methods, whose linter requires a docstring.
+# - annotated-isinstance/py: the fp is a public crypto API checking its argument's class.
 PRECISION = {
-    "catch-rethrow": (8, 8), "placeholder": (8, 8), "swallowed-exception": (8, 8), "restating-comment": (8, 8),
-    "annotated-isinstance": (3, 4), "bool-return": (4, 5), "forwarding-wrapper": (5, 8),
-    "restating-docstring": (5, 8), "step-comment": (4, 8),
+    "placeholder/py": (6, 8), "step-comment/py": (4, 8), "restating-comment/py": (8, 8),
+    "restating-docstring/py": (5, 8), "catch-rethrow/py": (7, 8), "swallowed-exception/py": (9, 15),
+    "annotated-isinstance/py": (3, 4), "forwarding-wrapper/py": (3, 8), "bool-return/py": (5, 5),
+    "placeholder/js": (5, 5), "step-comment/js": (3, 6), "restating-comment/js": (8, 8),
+    "catch-rethrow/js": (4, 4), "swallowed-exception/js": (1, 5), "forwarding-wrapper/js": (5, 8),
+    "placeholder/php": (8, 8), "step-comment/php": (8, 8), "restating-comment/php": (6, 8),
 }
-S_PRECISION, M_PRECISION, MIN_JUDGED_S = 0.9, 0.7, 8
+S_PRECISION, M_PRECISION, MIN_JUDGED = 0.9, 0.7, 8
 
 
 def precision_tier(real, judged):
+    """ADR 0010: S at 90% and M at 70% of at least MIN_JUDGED hits judged in the language, else W."""
+    if judged < MIN_JUDGED:
+        return "W"
     share = real / judged
-    return "S" if share >= S_PRECISION and judged >= MIN_JUDGED_S else "M" if share >= M_PRECISION else "W"
+    return "S" if share >= S_PRECISION else "M" if share >= M_PRECISION else "W"
 
 
 def rate(docs, rule):
@@ -255,18 +325,21 @@ def cmd_report(args):
             a, na = rate(frontier, rule)
             o, no = rate(older, rule)
             _, h_up, lr = calibrate.admit(h, nh, a, na, representative)
-            real, judged = PRECISION.get(rule, (0, 0))
-            tier = precision_tier(real, judged) if judged else designed
+            lr = round(lr, 2) if na else None  # no frontier stratum (optional for php): no ratio
+            real, judged = PRECISION.get("%s/%s" % (rule, lang), (0, 0))
+            tier = precision_tier(real, judged)
             rules_out["%s/%s" % (rule, lang)] = {"tier": tier, "precision": [real, judged],
                                                  "human_rate": round(h / max(1, nh), 4),
                                                  "human_upper": round(h_up, 4), "frontier_rate": round(a / max(1, na), 4),
-                                                 "codemirage_rate": round(o / max(1, no), 4), "lr": round(lr, 2)}
+                                                 "codemirage_rate": round(o / max(1, no), 4), "lr": lr}
             rows.append((lang, rule, designed, h, nh, a, na, o, no, lr, real, judged, tier))
         per_model = {}
         for d in frontier + older:
             per_model.setdefault(d["source"], []).append(d)
         rules_out.setdefault("_sizes", {})[lang] = {"human": len(human), "frontier": len(frontier),
                                                    "codemirage_ai": len(older),
+                                                   "readers": {r: sum(d.get("reader") == r for d in mine)
+                                                               for r in sorted({d.get("reader") for d in mine})},
                                                    "by_source": {k: len(v) for k, v in sorted(per_model.items())}}
     sizes = rules_out.pop("_sizes")
     with open(OUT_JSON, "w", encoding="utf-8", newline="\n") as f:
@@ -289,20 +362,22 @@ def write_note(rows, sizes, scans):
              "(Claude 3.5 Haiku, GPT-4o-mini, o3-mini, DeepSeek V3 and R1, Gemini 2.0, Llama 3.3, Qwen2.5-Coder). "
              "A hit is slop when the code does not need what it matched, whoever wrote it (ADR 0003), so the "
              "shipped tier comes from judged precision, the share of sampled hits that were real (ADR 0010): "
-             "S needs %d%% of at least %d, M %d%%. Rules with no judged hits keep their designed tier. Human and AI "
-             "rates, and the likelihood ratio of frontier to human, say how often each pattern turns up, not "
-             "whether a hit is real." % (100 * S_PRECISION, MIN_JUDGED_S, 100 * M_PRECISION), ""]
+             "S needs %d%% and M %d%% of at least %d hits judged in that language; a rule with fewer ships at W "
+             "until judged hits or the user's own verdicts (ADR 0018) move it. Human and AI rates, and the "
+             "likelihood ratio of frontier to human, say how often each pattern turns up, not whether a hit is "
+             "real. Each language names the readers its files went through (ADR 0022)." % (100 * S_PRECISION, 100 * M_PRECISION, MIN_JUDGED), ""]
     for lang, s in sizes.items():
-        lines.append("%s: %d human files, %d frontier files, %d CodeMirage AI files; by source: %s." % (
+        lines.append("%s: %d human files, %d frontier files, %d CodeMirage AI files; by source: %s; read by %s." % (
             LANGS[lang][0], s["human"], s["frontier"], s["codemirage_ai"],
-            ", ".join("%s %d" % kv for kv in s["by_source"].items())))
+            ", ".join("%s %d" % kv for kv in s["by_source"].items()),
+            ", ".join("%s %d" % kv for kv in s["readers"].items())))
     unparsed = sum(1 for d in scans if not d["parsed"])
     lines += ["", "Files the scanner could not parse are left out (%d)." % unparsed, "",
               "| lang | rule | designed | human | frontier | CodeMirage AI | LR | precision | shipped |",
               "|---|---|---|---|---|---|---|---|---|"]
     for lang, rule, designed, h, nh, a, na, o, no, lr, real, judged, tier in rows:
-        lines.append("| %s | %s | %s | %s | %s | %s | %.1f | %s | %s |" % (
-            lang, rule, designed, pct(h, nh), pct(a, na), pct(o, no), lr,
+        lines.append("| %s | %s | %s | %s | %s | %s | %s | %s | %s |" % (
+            lang, rule, designed, pct(h, nh), pct(a, na), pct(o, no), "n/a" if lr is None else "%.1f" % lr,
             "%d/%d" % (real, judged) if judged else "none judged", tier))
     with open(OUT_NOTE, "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(lines) + "\n")
@@ -314,15 +389,23 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
     f = sub.add_parser("fetch")
-    f.add_argument("--ai-per-model", type=int, default=60, help="CodeMirage 2025-model files per model, language and split")
+    f.add_argument("--ai-per-model", type=int, help="CodeMirage 2025-model files per model, language and split "
+                   "(default: %s)" % ", ".join("%s %d" % kv for kv in AI_PER_MODEL.items()))
+    f.add_argument("--langs", help="comma-separated languages to fetch again, the others kept (default: all)")
     g = sub.add_parser("frontier")
     g.add_argument("--per-lang", type=int, default=300)
     g.add_argument("--models", default="opus,sonnet,haiku")
     g.add_argument("--jobs", type=int, default=6)
     sub.add_parser("run")
+    s = sub.add_parser("sample")
+    s.add_argument("rule")
+    s.add_argument("--lang", required=True, choices=sorted(LANGS))
+    s.add_argument("--n", type=int, default=8)
+    s.add_argument("--seed", type=int, default=0)
+    s.add_argument("--context", type=int, default=4, help="lines shown before and after each hit")
     sub.add_parser("report")
     a = p.parse_args()
-    {"fetch": cmd_fetch, "frontier": cmd_frontier, "run": cmd_run, "report": cmd_report}[a.cmd](a)
+    {"fetch": cmd_fetch, "frontier": cmd_frontier, "run": cmd_run, "sample": cmd_sample, "report": cmd_report}[a.cmd](a)
     return 0
 
 

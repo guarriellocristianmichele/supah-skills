@@ -7,9 +7,11 @@ Reads the open pull requests through `gh api` (GET only, with the user's own Git
 bot opened (a branch under dependabot/ or renovate/, or an author Dependabot or Renovate), and reads from
 each title and body the packages it moves and the versions it moves them to. A merge never rests on those
 claims alone: the author must be the Dependabot or Renovate app itself, the branch must live in this
-repository, every commit must be the app's, and the diff (pulls/N/files) must be a plain version bump of
-the named packages: manifest lines change only in their versions, lockfile lines only in those packages'
-entries, each locked at the target, each download URL in the shape it had. The files a pull request
+repository, every commit must be the app's and verified, the file list complete, and the diff
+(pulls/N/files) a plain version bump of the named packages: manifest lines change only in their
+versions, lockfile lines only inside those packages' entries (placed by the checkout's own lockfile),
+each locked at the target, each download URL with its scheme, host and path shape. Every check fails
+closed. A verdict is advisory evidence, never a substitute for reading the diff. The files a pull request
 changes say which manifests it touches; each of those is audited as `audit` does, and every package is
 judged at the pull request's version with impact.upgrade: the advisories it fixes, the sourced benefits
 and announced breaking changes of the releases up to that version, and the code that uses a changed API.
@@ -46,7 +48,9 @@ PULLS_JQ = ("[.[] | {number, title, body, html_url, draft, user: .user.login, he
 FILES_PATH = "repos/{owner}/{repo}/pulls/%d/files?per_page=100"
 FILES_JQ = "[.[] | {filename, status, patch}]"
 COMMITS_PATH = "repos/{owner}/{repo}/pulls/%d/commits?per_page=100"
-COMMITS_JQ = "[.[] | {author: .author.login, committer: .committer.login}]"
+COMMITS_JQ = "[.[] | {author: .author.login, committer: .committer.login, verified: .commit.verification.verified}]"
+PULL_PATH = "repos/{owner}/{repo}/pulls/%d"
+PULL_JQ = "{changed_files}"
 BRANCHES = ("dependabot/", "renovate/")
 APPS = ("dependabot[bot]", "renovate[bot]")  # the GitHub apps' own logins: no person can hold one
 COMMITTERS = ("web-flow",)  # GitHub's committer for commits an app makes through the API
@@ -128,6 +132,11 @@ def open_pulls(transport):
         files = listing(transport, FILES_PATH % pull["number"], FILES_JQ)
         pull["files"] = None if files is None else [f for f in files if isinstance(f, dict) and isinstance(f.get("filename"), str)]
         pull["commits"] = listing(transport, COMMITS_PATH % pull["number"], COMMITS_JQ)
+        answer = transport.gh_api(PULL_PATH % pull["number"], PULL_JQ)
+        try:
+            pull["changed_files"] = json.loads(answer[1])["changed_files"] if answer and answer[0] == 0 else None
+        except (ValueError, TypeError, KeyError):
+            pull["changed_files"] = None
     return bots, len(pulls) - len(bots), None
 
 
@@ -162,7 +171,9 @@ ENTRY_HEADERS = {  # the line that opens one package's entry in a lockfile; grou
 }
 LOCK_VERSION = re.compile(r'^\s*"?version"?\s*[:=]?\s*"v?([^"]+)"')
 LOCK_FREE = re.compile(r'^\s*"content-hash":')  # composer.lock's hash of composer.json, which changes with it
-URL_IN = re.compile(r"[a-z][a-z+]*://[^\s\"'#,]+")
+URL_IN = re.compile(r"[a-z][a-z+.-]*://[^\s\"'#,]+", re.I)
+JSON_KEY = re.compile(r'^\s*"([^"]+)"\s*:')
+ROOT = ""  # package-lock.json's entry for the project itself, which lists its dependencies' ranges
 
 
 def normal(line):
@@ -178,7 +189,7 @@ def named(names):
     return re.compile(r"(?<![\w@./-])(?:%s)(?=[\"'\s:=<>!~^@\[;,/]|$)" % alternatives, re.I)
 
 
-def diff_problems(files, moves, modules):
+def diff_problems(files, moves, modules, root):
     """Why the pull request's own diff does not show a plain version bump of the packages it names, or [].
     A manifest may change only lines naming those packages, and only in their versions; a lockfile only
     those packages' entries, with each entry's version the target and every download URL in the shape it
@@ -194,41 +205,114 @@ def diff_problems(files, moves, modules):
         if f.get("status") != "modified" or not isinstance(f.get("patch"), str):
             problems.append("%s is %s with no diff GitHub shows: read it" % (impact.plain(name, 120), impact.plain(f.get("status"), 20)))
             continue
-        removed, added, foreign, wrong = [], [], [], []
-        entry = None
+        if base in LOCKFILES:
+            problems += lock_problems(name, base, f["patch"], targets, local_lines(root, name))
+            continue
+        removed, added, foreign = [], [], []
         for raw in f["patch"][:impact.MAX_BODY * 10].splitlines():
-            raw = raw[:impact.MAX_LINE]
-            if raw.startswith("@@"):
-                entry = None
+            sign, line = raw[:1], raw[1:impact.MAX_LINE]
+            if sign not in "+-" or raw.startswith(("+++", "---")) or not line.strip():
                 continue
-            sign, line = raw[:1], raw[1:]
-            header = ENTRY_HEADERS.get(base)
-            match = header.match(line) if header else None
-            if match:
-                entry = match.group(1).rsplit("node_modules/", 1)[-1].lower() or None
-            if sign not in "+-" or not line.strip():
-                continue
-            mine = bool(finder and finder.search(line))
-            if base in LOCKFILES:
-                mine = mine or entry in targets or bool(LOCK_FREE.match(line))
-                version = LOCK_VERSION.match(line)
-                if sign == "+" and version and entry in targets and version.group(1) != targets[entry].lstrip("v"):
-                    wrong.append("%s %s" % (entry, impact.plain(version.group(1), 40)))
-            if not mine:
+            if not (finder and finder.search(line)):
                 foreign.append(line)
             (added if sign == "+" else removed).append(line)
         if foreign:
             problems.append("%s changes lines of packages the pull request does not name: %s" % (
                 impact.plain(name, 120), shown([l.strip() for l in foreign], 3)))
-        if wrong:
-            problems.append("%s locks a version other than the target: %s" % (impact.plain(name, 120), shown(wrong, 3)))
-        if base in LOCKFILES:
-            before = {normal(u) for line in removed for u in URL_IN.findall(line)}
-            moved = [u for line in added for u in URL_IN.findall(line) if normal(u) not in before]
-            if moved:
-                problems.append("%s downloads from a new place: %s" % (impact.plain(name, 120), shown(moved, 3)))
         elif sorted(map(normal, removed)) != sorted(map(normal, added)):
             problems.append("%s changes more than the versions of the named packages" % impact.plain(name, 120))
+    return problems
+
+
+def place(url):
+    """(scheme, host, path with versions and hashes masked) of a download URL, or None when it cannot be read."""
+    try:
+        parts = urllib.parse.urlsplit(url)
+        parts.port  # raises on a malformed port
+    except ValueError:
+        return None
+    if not parts.scheme or not parts.netloc:
+        return None
+    return parts.scheme.lower(), parts.netloc.lower(), normal(parts.path)
+
+
+def local_lines(root, name):
+    """The lines of a file of the checkout, or None when it is missing, outside root or unreadable."""
+    path = os.path.realpath(os.path.join(root, *name.split("/")))
+    if not path.startswith(os.path.realpath(root) + os.sep) or not os.path.isfile(path):
+        return None
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read().splitlines()
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def enclosing(lines, header, number):
+    """The entry of the checkout's lockfile that line number (1-based) sits in: the nearest header above."""
+    for line in reversed(lines[:max(number - 1, 0)]):
+        match = header.match(line)
+        if match:
+            return match.group(1).rsplit("node_modules/", 1)[-1].lower()
+    return None
+
+
+def lock_problems(name, base, patch, targets, local):
+    """A lockfile diff, failing closed: every changed line must sit inside the entry of a package the pull
+    request names (the enclosing entry decides, never a name found in the line), no other entry may be
+    added or removed, each named entry is locked at its target, and every download URL keeps the scheme,
+    host and path shape its entry had. A hunk that starts inside an entry is placed by the checkout's own
+    lockfile (local), whose lines must match the hunk's old side; any doubt leaves the lines unowned."""
+    header = ENTRY_HEADERS.get(base)
+    foreign, wrong, entries, moved = [], [], [], []
+    before, after = {}, []
+    entry, old, stale = None, None, False
+    for raw in patch[:impact.MAX_BODY * 10].splitlines():
+        if raw.startswith("@@"):
+            start = re.match(r"@@ -(\d+)", raw)
+            old = int(start.group(1)) if start else None
+            entry = enclosing(local, header, old) if local is not None and old and header else None
+            continue
+        sign, line = raw[:1], raw[1:impact.MAX_LINE]
+        if sign in " -" and old is not None:
+            if local is None or old > len(local) or local[old - 1][:impact.MAX_LINE] != line:
+                stale, entry = True, None  # the checkout is not the pull request's base: nothing is placed
+            old += 1
+        match = header.match(line) if header else None
+        if match:
+            entry = match.group(1).rsplit("node_modules/", 1)[-1].lower()
+            if sign in "+-" and entry not in targets:
+                entries.append(entry or "the project's own entry")
+        if sign not in "+-" or not line.strip() or match:
+            continue
+        key = JSON_KEY.match(line)
+        owned = entry in targets or bool(LOCK_FREE.match(line)) or (entry == ROOT and key and key.group(1).lower() in targets)
+        if not owned:
+            foreign.append(line.strip())
+        version = LOCK_VERSION.match(line)
+        if sign == "+" and version and entry in targets and version.group(1) != targets[entry].lstrip("v"):
+            wrong.append("%s %s" % (entry, version.group(1)))
+        for url in URL_IN.findall(line):
+            if sign == "-":
+                before.setdefault(entry, set()).add(place(url))
+            else:
+                after.append((entry, url))
+    for where, url in after:
+        spot = place(url)
+        if spot is None or spot not in before.get(where, set()):
+            moved.append(url)
+    problems = []
+    label = impact.plain(name, 120)
+    if stale:
+        problems.append("%s on disk is not the pull request's base: run prs on the base branch, up to date" % label)
+    if entries:
+        problems.append("%s adds or removes the entries of %s" % (label, shown(entries, 5)))
+    if foreign:
+        problems.append("%s changes lines outside the named packages' entries: %s" % (label, shown(foreign, 3)))
+    if wrong:
+        problems.append("%s locks a version other than the target: %s" % (label, shown(wrong, 3)))
+    if moved:
+        problems.append("%s downloads from a new place or one it cannot read: %s" % (label, shown(moved, 3)))
     return problems
 
 
@@ -241,7 +325,10 @@ def commit_problems(pull):
     others = sorted({str(c.get(k)) for c in commits if isinstance(c, dict) for k in ("author", "committer")
                      if c.get(k) != bot and not (k == "committer" and c.get(k) in COMMITTERS)}
                     | ({"?"} if any(not isinstance(c, dict) for c in commits) else set()))
-    return ["has commits by %s, not only by %s" % (shown(others, 5), impact.plain(bot, 60))] if others else []
+    problems = ["has commits by %s, not only by %s" % (shown(others, 5), impact.plain(bot, 60))] if others else []
+    if not all(isinstance(c, dict) and c.get("verified") is True for c in commits):
+        problems.append("has commits GitHub has not verified as signed")
+    return problems
 
 
 def dependency_file(path, modules):
@@ -285,13 +372,16 @@ def judge_pull(pull, modules, found, audited, transport, cache):
         reasons.append("its changed files could not be read")
         files = []
     names = [f["filename"] for f in files]
+    if pull.get("files") is not None and (len(files) >= 100 or len(files) != pull.get("changed_files")):
+        reasons.append("too many files to read them all (%d listed, %s changed): read them" % (
+            len(files), pull.get("changed_files") if isinstance(pull.get("changed_files"), int) else "?"))
     others = [n for n in names if not dependency_file(n, modules)]
     if others:
         reasons.append("changes files besides manifests and lockfiles: %s" % shown(others))
     moves = dict(sorted(updates_of(pull).items())[:MAX_UPDATES])
     if not moves:
         reasons.append("its title and body name no package and version deps-review reads")
-    reasons += commit_problems(pull) + diff_problems(files, moves, modules)
+    reasons += commit_problems(pull) + diff_problems(files, moves, modules, transport.root)
     folders = {os.path.dirname(n) for n in names if dependency_file(n, modules)}
     manifests = [(m, mod) for m, mod in found if os.path.dirname(os.path.relpath(m, transport.root)).replace(os.sep, "/") in folders]
     for name, (old, target) in moves.items():

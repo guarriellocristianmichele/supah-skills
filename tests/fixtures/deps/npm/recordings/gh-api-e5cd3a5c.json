@@ -1,0 +1,18 @@
+{
+  "request": {
+    "command": [
+      "gh",
+      "api",
+      "repos/{owner}/{repo}/pulls/23",
+      "--jq",
+      "{changed_files}"
+    ],
+    "cwd": "."
+  },
+  "response": {
+    "exit": 0,
+    "stdout": {
+      "changed_files": 2
+    }
+  }
+}

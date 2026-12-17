@@ -5,7 +5,7 @@
       "api",
       "repos/{owner}/{repo}/pulls/23/commits?per_page=100",
       "--jq",
-      "[.[] | {author: .author.login, committer: .committer.login}]"
+      "[.[] | {author: .author.login, committer: .committer.login, verified: .commit.verification.verified}]"
     ],
     "cwd": "."
   },
@@ -14,7 +14,8 @@
     "stdout": [
       {
         "author": "dependabot[bot]",
-        "committer": "web-flow"
+        "committer": "web-flow",
+        "verified": true
       }
     ]
   }

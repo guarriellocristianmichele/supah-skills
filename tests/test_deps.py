@@ -357,14 +357,15 @@ class BotPullRequests(Fixture):
 
     def edited(self, endpoint, edit, base=None):
         """A fresh copy of base (default: the recordings) with the gh api answer whose path contains endpoint
-        passed through edit."""
+        passed through edit (endpoint ending in $ matches the end of the path)."""
         copy = tempfile.mkdtemp(dir=self.tmp)
         shutil.copytree(base or self.recordings, copy, dirs_exist_ok=True)
         hits = 0
         for path in glob.glob(os.path.join(copy, "gh-api-*.json")):
             with open(path, encoding="utf-8") as f:
                 recording = json.load(f)
-            if endpoint in recording["request"]["command"][2]:
+            asked = recording["request"]["command"][2]
+            if asked.endswith(endpoint[:-1]) if endpoint.endswith("$") else endpoint in asked:
                 hits += 1
                 recording["response"]["stdout"] = edit(recording["response"]["stdout"])
                 with open(path, "w", encoding="utf-8") as f:
@@ -420,6 +421,63 @@ class BotPullRequests(Fixture):
         verdict, reasons = self.lodash_files("package-lock.json", '+      "version": "4.18.1"', '+      "version": "4.17.15"')
         self.assertEqual(verdict, "check")
         self.assertIn("4.17.15", reasons)
+
+    def test_a_download_url_is_compared_by_scheme_host_and_shape_in_any_case(self):
+        resolved = "https://registry.npmjs.org/lodash/-/lodash-4.18.1.tgz"
+        for moved in ("HTTPS://NPM.EVIL.EXAMPLE/lodash/-/lodash-4.18.1.tgz", "http://registry.npmjs.org/lodash/-/lodash-4.18.1.tgz",
+                      "https://registry.npmjs.org/evil/-/evil-4.18.1.tgz", "https://[broken/lodash/-/lodash-4.18.1.tgz"):
+            with self.subTest(url=moved):
+                verdict, reasons = self.lodash_files("package-lock.json", resolved, moved)
+                self.assertEqual(verdict, "check")
+                self.assertIn("package-lock.json", reasons)
+        verdict, _ = self.lodash_files("package-lock.json", resolved, resolved.replace("registry.npmjs.org", "Registry.NPMJS.org"))
+        self.assertEqual(verdict, "merge")
+
+    def test_an_unverified_commit_is_checked_by_hand(self):
+        def unsigned(commits):
+            commits[0]["verified"] = False
+            return commits
+        verdict, reasons = self.lodash_with("pulls/21/commits", unsigned)
+        self.assertEqual(verdict, "check")
+        self.assertIn("verified", reasons)
+
+    def test_a_file_list_that_may_be_cut_short_is_checked_by_hand(self):
+        def more(pull):
+            pull["changed_files"] = 3
+            return pull
+        verdict, reasons = self.lodash_with("pulls/21$", more)
+        self.assertEqual(verdict, "check")
+        self.assertIn("files", reasons)
+
+        def page(files):
+            return files + [dict(files[0]) for _ in range(98)]
+        copy = self.edited("pulls/21$", lambda pull: dict(pull, changed_files=100))
+        pull = self.pulls(self.prs(replay=self.edited("pulls/21/files", page, base=copy)))[21]
+        self.assertEqual(pull["verdict"], "check")
+        self.assertIn("too many files", " ".join(pull["reasons"]))
+
+    def test_an_entry_belongs_to_its_enclosing_package_only(self):
+        verdict, reasons = self.lodash_files("package-lock.json", '\n       "link": true\n',
+                                             '\n       "link": true\n+      "lodash": "^4.18.1",\n')
+        self.assertEqual(verdict, "check")  # names lodash, but sits in local-utils' entry
+        self.assertIn('"lodash": "^4.18.1"', reasons)
+
+    def test_a_checkout_that_is_not_the_base_places_nothing(self):
+        lock = os.path.join(self.project, "package-lock.json")
+        text = read(lock).replace('local-utils": {\n      "resolved"', 'local-utils": {\n      "dev": true,\n      "resolved"')
+        self.assertNotEqual(text, read(lock))
+        with open(lock, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+        git(self.project, "commit", "-qam", "the base moved on")
+        pull = self.pulls()[21]
+        self.assertEqual(pull["verdict"], "check")
+        self.assertIn("not the pull request's base", " ".join(pull["reasons"]))
+
+    def test_removing_the_entry_of_another_package_is_checked_by_hand(self):
+        verdict, reasons = self.lodash_files("package-lock.json", '\n     "node_modules/lodash": {',
+                                             '\n-    "node_modules/left-pad": {\n-      "version": "1.3.0"\n-    },\n     "node_modules/lodash": {')
+        self.assertEqual(verdict, "check")
+        self.assertIn("left-pad", reasons)
 
     def test_a_lockfile_entry_of_another_package_is_checked_by_hand(self):
         verdict, reasons = self.lodash_files("package-lock.json", '\n     "node_modules/lodash": {',

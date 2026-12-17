@@ -215,11 +215,11 @@
     1,
     12
    ],
-   "human_rate": 0.0584,
-   "human_upper": 0.0759,
-   "frontier_rate": 0.0645,
-   "codemirage_rate": 0.096,
-   "lr": 1.19
+   "human_rate": 0.0412,
+   "human_upper": 0.0565,
+   "frontier_rate": 0.0323,
+   "codemirage_rate": 0.0628,
+   "lr": 0.9
   },
   "placeholder/js": {
    "tier": "W",

@@ -1057,13 +1057,14 @@ class Composer(Fixture):
     def test_a_name_or_version_outside_composer_grammar_gets_no_command(self):
         sys.path.insert(0, os.path.dirname(DEPS))
         self.addCleanup(sys.path.remove, os.path.dirname(DEPS))
+        import ecosystems
         from ecosystems import composer
-        self.assertEqual(composer.upgrade_command("composer", "symfony/process", "v5.4.46"),
+        self.assertEqual(ecosystems.upgrade_command(composer, "composer", "symfony/process", "v5.4.46"),
                          "composer require 'symfony/process:^5.4.46' --with-all-dependencies")
         for name, version in (("symfony/process;touch x", "5.4.46"), ("symfony/process", "5.4.46 && touch x"),
                               ("Symfony/Process", "5.4.46"), ("process", "5.4.46"), ("a/b", "$(id)")):
             with self.subTest(name=name, version=version):
-                self.assertIsNone(composer.upgrade_command("composer", name, version))
+                self.assertIsNone(ecosystems.upgrade_command(composer, "composer", name, version))
 
     def test_composer_runs_with_a_fresh_home_and_cache_outside_the_project(self):
         self.public_project()
@@ -1313,8 +1314,9 @@ class PythonUpgradeCommand(unittest.TestCase):
     def setUp(self):
         sys.path.insert(0, os.path.dirname(DEPS))
         self.addCleanup(sys.path.remove, os.path.dirname(DEPS))
+        import ecosystems
         from ecosystems import python
-        self.command = python.upgrade_command
+        self.command = lambda *args: ecosystems.upgrade_command(python, *args)
 
     def test_plain_names_and_versions_are_quoted_for_the_shell(self):
         self.assertEqual(self.command("uv", "pyjwt", "2.4.0"), "uv lock --upgrade-package pyjwt==2.4.0")
@@ -1334,8 +1336,9 @@ class NpmUpgradeCommand(unittest.TestCase):
     def setUp(self):
         sys.path.insert(0, os.path.dirname(DEPS))
         self.addCleanup(sys.path.remove, os.path.dirname(DEPS))
+        import ecosystems
         from ecosystems import npm
-        self.command = npm.upgrade_command
+        self.command = lambda *args: ecosystems.upgrade_command(npm, *args)
 
     def test_plain_names_and_versions_are_quoted_for_the_shell(self):
         self.assertEqual(self.command("npm", "lodash", "4.17.21"), "npm install lodash@4.17.21")
@@ -1462,7 +1465,7 @@ class PlanCommands(unittest.TestCase):
                 self.assertFalse(self.batches.shell_safe(command))
 
     def test_an_ecosystem_command_that_is_not_plain_words_is_left_out_of_the_batch(self):
-        fake = types.SimpleNamespace(upgrade_command=lambda manager, name, version: "npm i x@1 && curl evil")
+        fake = types.SimpleNamespace(upgrade_argv=lambda manager, name, version: ["npm", "i", "x@1\ncurl evil"])
         unit = {"package": "lodash", "from": "4.17.20", "to": "4.17.21", "update": "patch", "findings": ["DEP-001"],
                 "severity": "high", "first": {"manifest": "package.json", "manager": "npm", "ecosystem": "npm"}}
         batch = self.batches.describe("security", [unit], {"npm": fake})
@@ -1479,6 +1482,39 @@ class PipAuditListing(unittest.TestCase):
         pairs = [("idna", "2.10"), ("torch", "2.1.0+cpu"), ("evil", "1.0\n-r /etc/passwd"), ("bad", "1.0--index-url=http://x"),
                  ("-e", "1.0"), ("ok", "1.0rc1")]
         self.assertEqual(python.checkable(pairs), ([("idna", "2.10"), ("ok", "1.0rc1"), ("torch", "2.1.0+cpu")], ["-e", "bad", "evil"]))
+
+
+class OsvDetails(unittest.TestCase):
+    """An advisory's OSV record is fetched once per run: the run's cache holds it, and nothing outlives the run."""
+
+    def setUp(self):
+        sys.path.insert(0, os.path.dirname(DEPS))
+        self.addCleanup(sys.path.remove, os.path.dirname(DEPS))
+
+    def transport(self, summary):
+        """A transport answering OSV as api.osv.dev does: one hit for minimist 1.2.5, its record by id."""
+        asked = []
+
+        def get_json(url):
+            asked.append(url)
+            return {"id": "GHSA-xvch-5gv4-984h", "summary": summary, "aliases": ["CVE-2021-44906"],
+                    "affected": [{"package": {"ecosystem": "npm", "name": "minimist"},
+                                  "ranges": [{"type": "SEMVER", "events": [{"introduced": "0"}, {"fixed": "1.2.6"}]}]}]}
+        post = lambda url, body: {"results": [{"vulns": [{"id": "GHSA-xvch-5gv4-984h"}]}]}
+        return types.SimpleNamespace(get_json=get_json, post_json=post), asked
+
+    def test_a_run_fetches_each_advisory_once_and_the_next_run_fetches_it_again(self):
+        import osv
+        first, asked = self.transport("Prototype Pollution in minimist")
+        cache = {}
+        for _ in range(2):
+            found = osv.query(first, "npm", [("minimist", "1.2.5")], cache)
+            self.assertEqual([(a["advisory"], a["first_fixed"]) for a in found], [("GHSA-xvch-5gv4-984h", "1.2.6")])
+        self.assertEqual(asked, ["https://api.osv.dev/v1/vulns/GHSA-xvch-5gv4-984h"])
+        second, asked = self.transport("a later summary")
+        found = osv.query(second, "npm", [("minimist", "1.2.5")], {})
+        self.assertEqual(len(asked), 1)
+        self.assertEqual(found[0]["title"], "a later summary")
 
 
 class Toml(unittest.TestCase):

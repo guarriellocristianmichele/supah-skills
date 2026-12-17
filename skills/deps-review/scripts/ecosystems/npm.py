@@ -2,15 +2,14 @@
 yarn.lock. The package manager's own outdated and audit commands come first; the npm registry fills in
 repository links (and latest versions when the manager cannot say), OSV the advisories it misses and the
 first fixed versions. Stdlib only."""
-import json
 import os
 import re
-import shlex
 import urllib.parse
 
 import osv
 import versions
 from ecosystems import report as empty_report
+from ecosystems._common import Unreadable, config_lines, json_docs, read_json, read_lines, rel
 
 NAME = "npm"
 MANIFESTS = ("package.json",)
@@ -19,7 +18,12 @@ HOSTS = ("registry.npmjs.org",)
 PURL = "npm"  # package URL type: frameworks are matched against endoflife.date's pkg:npm/ identifiers
 REGISTRY = "https://registry.npmjs.org"
 PUBLIC = ("https://registry.npmjs.org/", "https://registry.yarnpkg.com/", "https://registry.npmjs.com/")
-LOCKS = (("package-lock.json", "npm"), ("npm-shrinkwrap.json", "npm"), ("pnpm-lock.yaml", "pnpm"), ("yarn.lock", "yarn"))
+LOCKFILES = {  # in the order a folder's lockfile is chosen; each with the line that opens one package's entry
+    "package-lock.json": re.compile(r'^\s*"((?:[^"]*/)?node_modules/[^"]+|)":\s*\{\s*$'),
+    "npm-shrinkwrap.json": re.compile(r'^\s*"((?:[^"]*/)?node_modules/[^"]+|)":\s*\{\s*$'),
+    "pnpm-lock.yaml": re.compile(r"^\s{2,4}'?/?(@?[^@\s'/]+(?:/[^@\s']+)?)@[^:\s]*'?:\s*$"),
+    "yarn.lock": re.compile(r'^"?(@?[^@\s"]+)@[^\n]*:\s*$'),
+}
 SECTIONS = (("dependencies", False), ("optionalDependencies", False), ("devDependencies", True))
 VCS = ("git+", "git:", "git://", "github:", "gitlab:", "bitbucket:", "gist:")
 
@@ -28,13 +32,13 @@ NAME_RE = re.compile(r"(@[a-z0-9-~][a-z0-9-._~]*/)?[a-z0-9][a-z0-9-._~]*")  # np
 VERSION_RE = re.compile(r"\d+\.\d+\.\d+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?")  # semver
 
 
-def upgrade_command(manager, name, version):
-    """The command that moves name to version, or None when name is outside npm's grammar or version is not
-    plain semver: both come from command output and lockfiles the project controls, and the command is
-    shown to be run."""
-    if not (isinstance(name, str) and NAME_RE.fullmatch(name) and isinstance(version, str) and VERSION_RE.fullmatch(version)):
+def upgrade_argv(manager, name, version):
+    """The command that moves name to version, as an argument list, or None when name is outside npm's
+    grammar or version is not plain semver: both come from command output and lockfiles the project controls."""
+    if not (isinstance(name, str) and len(name) <= 214 and NAME_RE.fullmatch(name) and isinstance(version, str)
+            and VERSION_RE.fullmatch(version)):
         return None
-    return {"pnpm": "pnpm add %s", "yarn": "yarn add %s"}.get(manager, "npm install %s") % shlex.quote("%s@%s" % (name, version))
+    return {"pnpm": ["pnpm", "add"], "yarn": ["yarn", "add"]}.get(manager, ["npm", "install"]) + ["%s@%s" % (name, version)]
 
 
 def runtimes(manifest, root):
@@ -52,23 +56,14 @@ def runtimes(manifest, root):
     return []
 
 
-def rel(path, root):
-    return os.path.relpath(path, root).replace(os.sep, "/")
-
-
 # -- reading the project ----------------------------------------------------------------------------------
-
-def read_json(path):
-    with open(path, encoding="utf-8") as f:
-        return json.load(f)
-
 
 def find_lock(folder, stop):
     """The nearest lockfile at or above folder, up to stop (the repository root): (path, manager)."""
     while True:
-        for name, manager in LOCKS:
+        for name in LOCKFILES:
             if os.path.isfile(os.path.join(folder, name)):
-                return os.path.join(folder, name), manager
+                return os.path.join(folder, name), {"pnpm-lock.yaml": "pnpm", "yarn.lock": "yarn"}.get(name, "npm")
         if os.path.normcase(folder) == os.path.normcase(stop) or os.path.dirname(folder) == folder:
             return None, "npm"
         folder = os.path.dirname(folder)
@@ -91,10 +86,6 @@ def is_public(url):
 
 NPMRC = r"\s*(@[\w.-]+:)?registry\s*=\s*(\S+)"
 YARNRC = r'\s*"?(@[\w.-]+:)?registry"?\s+"?([^"\s]+)'
-
-
-class Unreadable(Exception):
-    """A config file that exists but cannot be read: what it says about registries is unknown."""
 
 
 def registry_config(folder, stop):
@@ -144,24 +135,6 @@ def registry_config(folder, stop):
     return scopes, private_default, all_scoped
 
 
-def config_lines(path):
-    """The lines of a config file, none when it does not exist; Unreadable when it exists but cannot be read."""
-    if not os.path.lexists(path):
-        return []
-    try:
-        with open(path, encoding="utf-8", errors="replace") as f:
-            return f.read().splitlines()
-    except OSError:
-        raise Unreadable(path)
-
-
-def read_lines(path):
-    if not os.path.isfile(path):
-        return []
-    with open(path, encoding="utf-8", errors="replace") as f:
-        return f.read().splitlines()
-
-
 PACKAGE_MANAGER = re.compile(r"(npm|pnpm|yarn)@\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+sha(1|224|256|384|512)\.[0-9a-f]+)?")
 COREPACK_VARS = ("COREPACK_NPM_REGISTRY", "COREPACK_INTEGRITY_KEYS")
 RANGE = re.compile(r"[0-9xX*^~<>=|. -]{1,60}")
@@ -176,8 +149,6 @@ def package_manager_field(path):
     try:
         package = read_json(path)
     except (OSError, ValueError):
-        return "packageManager unreadable in %s" % os.path.basename(path)
-    if not isinstance(package, dict):
         return "packageManager unreadable in %s" % os.path.basename(path)
     if "packageManager" in package and not (isinstance(package["packageManager"], str)
                                             and PACKAGE_MANAGER.fullmatch(package["packageManager"])):
@@ -211,7 +182,7 @@ def runs_project_code(manager, folder, stop):
         if manager == "pnpm":
             for name in sorted(os.listdir(here)):
                 if name.lower().startswith(".pnpmfile"):
-                    return os.path.relpath(os.path.join(here, name), stop).replace(os.sep, "/")
+                    return rel(os.path.join(here, name), stop)
             for name in (".npmrc", "pnpm-workspace.yaml", "package.json"):
                 if any("pnpmfile" in line.lower() for line in read_lines(os.path.join(here, name))):
                     return "pnpmfile in %s" % name
@@ -325,20 +296,6 @@ def locked_text(path, manager):
 
 # -- package manager output -------------------------------------------------------------------------------
 
-def json_lines(text):
-    """Parse output that is one JSON document, or one per line (yarn)."""
-    try:
-        return [json.loads(text)]
-    except ValueError:
-        out = []
-        for line in text.splitlines():
-            try:
-                out.append(json.loads(line))
-            except ValueError:
-                pass
-        return out
-
-
 def outdated_entries(manager, docs):
     """(name, current, wanted, latest) from npm, pnpm or yarn classic outdated output."""
     for doc in docs:
@@ -426,7 +383,7 @@ def registry_latest(transport, name):
 
 # -- the audit --------------------------------------------------------------------------------------------
 
-def audit(manifest, transport):
+def audit(manifest, transport, cache):
     folder = os.path.dirname(manifest)
     root = transport.root
     package = read_json(manifest)
@@ -503,7 +460,7 @@ def audit(manifest, transport):
                 from_registry = True
                 notes.append("%s is not installed: latest versions come from the registry" % manager)
             else:
-                docs = json_lines(answer[1])
+                docs = json_docs(answer[1])
                 problem = error_of(docs, answer[0])
                 if problem:
                     notes.append("%s failed: %s" % (" ".join(commands[0]), problem))
@@ -521,7 +478,7 @@ def audit(manifest, transport):
             if answer is None:
                 notes.append("%s is not installed: advisories come from OSV alone" % manager)
             else:
-                docs = json_lines(answer[1])
+                docs = json_docs(answer[1])
                 advisories = audit_entries(manager, docs, locked)
                 problem = None if advisories else error_of(docs, answer[0])
                 if problem:
@@ -551,11 +508,11 @@ def audit(manifest, transport):
             notes.append("registry.npmjs.org unreachable: %s" % e)
         try:
             pairs = [(n, v) for n, entries in locked.items() if public(n) for v, _ in entries if v]
-            from_osv = osv.query(transport, "npm", pairs)
+            from_osv = osv.query(transport, "npm", pairs, cache)
             for item in advisories:  # an advisory OSV did not return for this version still gets its fix
                 if not item["first_fixed"] and public(item["package"]) and item["advisory"].startswith("GHSA-") \
                         and not any(o["advisory"] == item["advisory"] for o in from_osv):
-                    details = osv.vuln_details(transport, item["advisory"])
+                    details = osv.vuln_details(transport, item["advisory"], cache)
                     if details:
                         item["first_fixed"] = osv.first_fixed(details, "npm", item["package"], item["installed"])
             advisories = osv.merge(advisories, from_osv)

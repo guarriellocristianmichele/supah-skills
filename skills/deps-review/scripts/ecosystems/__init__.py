@@ -5,19 +5,26 @@ A module defines:
   MANIFESTS   file names that make a folder one of its manifests, the preferred first ("package.json",)
   COMMANDS    the package manager commands it may run, as shown when the network choice is asked
   HOSTS       the hosts it calls directly besides OSV ("registry.npmjs.org",)
-  audit(manifest, transport) -> report
+  LOCKFILES   {lockfile name: regex of the line that opens one package's entry in it, group 1 the name},
+              in the order a folder's lockfile is chosen (upgrade.py, prs.py)
+  audit(manifest, transport, cache) -> report
               manifest is the absolute path of the manifest file; transport is the only way out
-              (transport.py). The report is a dict:
+              (transport.py); cache is the run's dict for answers fetched once per run (osv.query).
+              The report is a dict:
                 path, ecosystem, manager   filled in by deps.py, manager by the module
                 dependencies   [{name, declared, installed, dev}] the manifest's direct dependencies
                 outdated       [{name, installed, wanted, latest, update, dev, repository, sources}]
                 advisories     [{package, installed, advisory, aliases, title, url, severity, first_fixed, sources}]
                 not_sent       [{name, reason}] packages kept off every request, and why
                 notes          [str] anything partial: a missing tool, a failed command, an unreachable host
+                support        [{product, kind, version, cycle, eol, ...}] end-of-life dates impact.py fills
+                               (report() starts it empty)
               Every outdated entry and advisory names its sources, so a claim without one never appears.
               Fill each outdated entry's `repository` (the registry's link): impact.py reads the changelog
               from it when it is on GitHub.
-  upgrade_command(manager, name, version) -> str, the command that moves one package to version
+  upgrade_argv(manager, name, version) -> [str] or None, the command that moves one package to version,
+              None when name or version falls outside the ecosystem's grammar (its NAME_RE, VERSION_RE):
+              upgrade.py runs it, upgrade_command() below shows it
 Optional, for end-of-life dates (impact.py):
   PURL        the package URL type ("npm", "composer", "pypi"): a dependency whose pkg:<PURL>/<name> is
               an endoflife.date identifier is reported as a framework, with its release cycle's dates
@@ -27,6 +34,7 @@ Optional, for end-of-life dates (impact.py):
 """
 import importlib
 import pkgutil
+import shlex
 
 
 def load():
@@ -38,3 +46,15 @@ def report(manager):
     """An empty report for a module to fill."""
     return {"manager": manager, "dependencies": [], "outdated": [], "advisories": [], "not_sent": [], "notes": [],
             "support": []}
+
+
+def command_line(argv):
+    """argv as one line for a POSIX shell, each word quoted as shlex.quote writes it."""
+    return " ".join(shlex.quote(a) for a in argv)
+
+
+def upgrade_command(module, manager, name, version):
+    """The command line that moves name to version with module's package manager, or None when module
+    refuses name or version."""
+    argv = module.upgrade_argv(manager, name, version)
+    return command_line(argv) if argv else None

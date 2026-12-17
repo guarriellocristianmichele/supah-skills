@@ -24,6 +24,7 @@ import unicodedata
 import urllib.parse
 
 import versions
+from ecosystems._common import rel
 
 EOL_API = "https://endoflife.date/api/v1"
 PAGE = 30  # releases per gh api page
@@ -338,7 +339,7 @@ def code_files(folder, module, root):
                     or os.path.getsize(path) > MAX_FILE:
                 continue
             with open(path, encoding="utf-8", errors="replace") as f:
-                yield os.path.relpath(path, root).replace(os.sep, "/"), f.read().splitlines()
+                yield rel(path, root), f.read().splitlines()
 
 
 def pattern(api):
@@ -408,7 +409,7 @@ def support(report, module, manifest, transport, cache):
             name = purl(dep["name"]) if purl else "pkg:%s/%s" % (module.PURL, urllib.parse.quote(dep["name"], safe="/"))
             if index.get(name.lower()):
                 wanted.append({"product": index[name.lower()], "kind": "framework", "version": dep["installed"],
-                               "declared_in": os.path.relpath(manifest, transport.root).replace(os.sep, "/")})
+                               "declared_in": rel(manifest, transport.root)})
     found = []
     for entry in wanted:
         data = product(transport, entry["product"], cache)

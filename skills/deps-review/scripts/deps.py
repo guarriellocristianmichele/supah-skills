@@ -63,6 +63,7 @@ import osv
 import scheduled
 import tracker
 import upgrade
+from ecosystems._common import rel
 from ledger import FOLDER, Ledger, git, render_findings
 from transport import CHOICES, PrivacyError, ReplayMiss, Transport
 
@@ -259,9 +260,9 @@ def audit(args):
     rows = {row["path"]: row for row in run["manifests"]}
     head = ledger.head()
     cache = {}  # releases, endoflife.date answers: fetched once per process
-    for rel in paths:
-        report = audit_one(os.path.join(root, rel), module[rows[rel]["ecosystem"]], transport, cache)
-        report.update(path=rel, ecosystem=rows[rel]["ecosystem"])
+    for path in paths:
+        report = audit_one(os.path.join(root, path), module[rows[path]["ecosystem"]], transport, cache)
+        report.update(path=path, ecosystem=rows[path]["ecosystem"])
         status = "failed:%s" % report["failed"].split(":")[0] if report.get("failed") else "audited@%s" % head
         run = checkpoint(ledger, root, modules, report, status, choice)
     if args.manifest:
@@ -333,7 +334,7 @@ def start_run(ledger, root, start, modules):
     """The run this audit continues: the unfinished one over the same path, else a new one. Either way the
     manifests are the ones found under start; an unfinished run lends only the status and report of each
     manifest it already audited. Without git confirming the ledger is untracked, nothing is resumed."""
-    scope = os.path.relpath(start, root).replace(os.sep, "/")
+    scope = rel(start, root)
     with ledger.lock():
         stored = load_run(ledger, root, modules) if ledger.verified() else None
         resumed = stored is not None and not stored["complete"] and stored["scope"] == scope
@@ -341,13 +342,13 @@ def start_run(ledger, root, start, modules):
         found, skipped = discover(start, modules)
         rows = []
         for manifest, module in found:
-            rel = os.path.relpath(manifest, root).replace(os.sep, "/")
-            old = done.get(rel)
+            path = rel(manifest, root)
+            old = done.get(path)
             rows.append(old if old and old["ecosystem"] == module.NAME else
-                        {"path": rel, "ecosystem": module.NAME, "manager": "-", "status": "pending", "report": None})
+                        {"path": path, "ecosystem": module.NAME, "manager": "-", "status": "pending", "report": None})
         run = {"scope": scope, "complete": False,
                "started": stored["started"] if resumed else datetime.datetime.now().isoformat(timespec="seconds"),
-               "skipped": [{"folder": os.path.relpath(f, root).replace(os.sep, "/"), "manifests": n} for f, n in skipped],
+               "skipped": [{"folder": rel(f, root), "manifests": n} for f, n in skipped],
                "manifests": rows}
         ledger.write_json("run.json", run)
         ledger.write_inventory([(r["path"], r["ecosystem"], r["manager"], r["status"]) for r in run["manifests"]])
@@ -358,7 +359,7 @@ def audit_one(manifest, module, transport, cache):
     """One manifest's report, in a context of its own: its own package manager run in its folder, its own
     lockfile and code. A broken manifest gives a failed report instead of stopping the others."""
     try:
-        report = module.audit(manifest, transport)
+        report = module.audit(manifest, transport, cache)
     except (ReplayMiss, PrivacyError):
         raise
     except Exception as e:

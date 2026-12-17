@@ -14,12 +14,12 @@ import glob
 import json
 import os
 import re
-import shlex
 
 import minitoml
 import osv
 import versions
 from ecosystems import report as empty_report
+from ecosystems._common import Unreadable, config_lines, json_doc, read_lines, rel
 from ledger import FOLDER
 
 NAME = "python"
@@ -27,6 +27,8 @@ MANIFESTS = ("pyproject.toml", "requirements.txt", "requirements-dev.txt", "dev-
              "requirements-test.txt", "requirements.in")
 COMMANDS = ("pip list --outdated --format=json", "pip-audit -f json (when installed)")
 HOSTS = ("pypi.org",)
+LOCKFILES = {"uv.lock": re.compile(r'^name\s*=\s*"([^"]+)"'),  # with the line that opens one package's entry
+             "poetry.lock": re.compile(r'^name\s*=\s*"([^"]+)"')}
 PURL = "pypi"  # package URL type: frameworks are matched against endoflife.date's pkg:pypi/ identifiers
 
 
@@ -45,17 +47,16 @@ VERSION_RE = re.compile(r"(?:\d+!)?\d+(?:\.\d+)*(?:(?:a|b|rc)\d+)?(?:\.post\d+)?
                         r"(?:\+[a-z0-9]+(?:\.[a-z0-9]+)*)?")  # PEP 440, normalized
 
 
-def upgrade_command(manager, name, version):
-    """The command that moves name to version, or None when either is not a plain PEP 508 name and PEP 440
-    version: both come from files and answers the review does not control, and the command is pasted
-    into a shell."""
+def upgrade_argv(manager, name, version):
+    """The command that moves name to version, as an argument list, or None when either is not a plain PEP 508
+    name and PEP 440 version: both come from files and answers the review does not control."""
     if not (isinstance(name, str) and NAME_RE.fullmatch(name) and isinstance(version, str) and VERSION_RE.fullmatch(version)):
         return None
     if manager == "uv":
-        return "uv lock --upgrade-package %s" % shlex.quote("%s==%s" % (name, version))
+        return ["uv", "lock", "--upgrade-package", "%s==%s" % (name, version)]
     if manager == "poetry":
-        return "poetry add %s" % shlex.quote("%s>=%s" % (name, version))
-    return "pip install %s" % shlex.quote("%s==%s" % (name, version))
+        return ["poetry", "add", "%s>=%s" % (name, version)]
+    return ["pip", "install", "%s==%s" % (name, version)]
 
 
 def checkable(pairs):
@@ -83,13 +84,6 @@ def url_reason(url):
     if url.startswith(("http:", "https:")):
         return "url"
     return "path"
-
-
-def read_lines(path):
-    if not os.path.isfile(path):
-        return []
-    with open(path, encoding="utf-8", errors="replace") as f:
-        return f.read().splitlines()
 
 
 # -- index configuration ----------------------------------------------------------------------------------
@@ -135,8 +129,8 @@ def pip_config(indexes, venv):
     for path in pip_config_files(venv):
         where = os.path.basename(path)
         try:
-            lines = read_lines(path)
-        except OSError:
+            lines = config_lines(path)
+        except Unreadable:
             indexes.add("default", True, "an unreadable %s" % where)
             continue
         key = None
@@ -233,7 +227,7 @@ def read_requirements(path, root, indexes, dev, found, pins, seen):
     if not real.startswith(os.path.normcase(os.path.realpath(root)) + os.sep):
         return  # an include outside the repository is not read
     seen.add(real)
-    where = os.path.relpath(path, root).replace(os.sep, "/")
+    where = rel(path, root)
     text = re.sub(r"\\\n", " ", "\n".join(read_lines(path)))
     for line in text.splitlines():
         line = re.sub(r"(^|\s)#.*$", "", line).strip()
@@ -467,13 +461,6 @@ def installed(site):
 
 # -- package manager output -------------------------------------------------------------------------------
 
-def parse_json(text):
-    try:
-        return json.loads(text)
-    except ValueError:
-        return None
-
-
 def audit_entries(doc, pinned):
     """pip-audit -f json: {"dependencies": [{name, version, vulns: [{id, fix_versions, aliases,
     description}]}]} in 2.x, the bare list in 1.x."""
@@ -507,13 +494,9 @@ def repository(info):
     return None
 
 
-def rel(path, start):
-    return os.path.relpath(path, start).replace(os.sep, "/")
-
-
 # -- the audit --------------------------------------------------------------------------------------------
 
-def audit(manifest, transport):
+def audit(manifest, transport, cache):
     folder = os.path.dirname(manifest)
     root = transport.root
     indexes = Indexes()
@@ -590,7 +573,7 @@ def audit(manifest, transport):
             argv = ["pip", "list", "--outdated", "--format=json", "--exclude-editable", "--disable-pip-version-check",
                     "--path", rel(site, folder)]
             answer = transport.run(argv, folder)
-            doc = parse_json(answer[1]) if answer else None
+            doc = json_doc(answer[1], list) if answer else None
             if answer is None:
                 notes.append("pip is not installed: latest versions come from PyPI")
             elif not isinstance(doc, list):
@@ -610,7 +593,7 @@ def audit(manifest, transport):
                 f.write("".join("%s==%s\n" % pair for pair in pairs))
             argv = ["pip-audit", "-f", "json", "--progress-spinner", "off", "--no-deps", "--disable-pip", "-r", rel(listing, folder)]
             answer = transport.run(argv, folder)
-            doc = parse_json(answer[1]) if answer else None
+            doc = json_doc(answer[1], (dict, list)) if answer else None
             if answer is None:
                 notes.append("pip-audit is not installed: advisories come from OSV alone")
             elif doc is None:
@@ -638,7 +621,7 @@ def audit(manifest, transport):
         except OSError as e:
             notes.append("pypi.org unreachable: %s" % e)
         try:
-            advisories = osv.merge(advisories, osv.query(transport, "PyPI", pairs))
+            advisories = osv.merge(advisories, osv.query(transport, "PyPI", pairs, cache))
         except OSError as e:
             notes.append("api.osv.dev unreachable: %s" % e)
             advisories = osv.merge(advisories, [])

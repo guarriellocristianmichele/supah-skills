@@ -633,6 +633,19 @@ class BotPullRequests(Fixture):
                 self.assertEqual(verdict, "check")
                 self.assertIn("package.json", reasons)
 
+    def test_an_entry_line_beyond_version_download_and_dependencies_is_checked_by_hand(self):
+        verdict, reasons = self.lodash_files("package-lock.json", '+      "version": "4.18.1",\n',
+                                             '+      "version": "4.18.1",\n+      "link": true,\n')
+        self.assertEqual(verdict, "check")  # a link entry installs a local folder in place of the download
+        self.assertIn('"link": true', reasons)
+
+    def test_a_manifest_version_that_misses_the_target_is_checked_by_hand(self):
+        for new in ('"lodash": "^5.0.0"', '"lodash": "4.18.2"', '"lodash": "~4.17.21"'):
+            with self.subTest(new=new):
+                verdict, reasons = self.lodash_files("package.json", '+    "lodash": "^4.18.1"', "+    " + new)
+                self.assertEqual(verdict, "check")
+                self.assertIn("4.18.1", reasons)
+
     def test_an_unverified_commit_is_checked_by_hand(self):
         def unsigned(commits):
             commits[0]["verified"] = False
@@ -1558,9 +1571,58 @@ class ManifestDiffs(unittest.TestCase):
                 self.assertNotEqual(self.problems(filename, old, new, {"requests": (None, "2.32.3"),
                                                                        "guzzlehttp/guzzle": (None, "7.9.2")}), [])
 
+    def test_a_version_the_target_does_not_meet_is_checked(self):
+        for filename, old, new in (("requirements.txt", "requests==2.31.0", "requests==2.32.4"),
+                                   ("pyproject.toml", 'requests = "^2.31.0"', 'requests = "^3.0.0"'),
+                                   ("pyproject.toml", '"requests~=2.31.0",', '"requests~=2.33.0",')):
+            with self.subTest(new=new):
+                self.assertNotEqual(self.problems(filename, old, new, {"requests": ("2.31.0", "2.32.3")}), [])
+
     def test_an_operator_change_is_more_than_a_version_bump(self):
         self.assertNotEqual(self.problems("package.json", '"lodash": "^4.17.20"', '"lodash": ">=4.18.1"',
                                           {"lodash": ("4.17.20", "4.18.1")}), [])
+
+
+class LockDiffs(unittest.TestCase):
+    """Inside a named package's lockfile entry, only its version, download, integrity and dependency lines may
+    change; anything that says where the package comes from is checked by hand."""
+
+    UV = ('version = 1\n\n[[package]]\nname = "requests"\nversion = "2.31.0"\n'
+          'source = { registry = "https://pypi.org/simple" }\n'
+          'sdist = { url = "https://files.pythonhosted.org/packages/9d/be/requests-2.31.0.tar.gz", hash = "sha256:%s" }\n'
+          'dependencies = [\n    { name = "idna" },\n]\n') % ("a" * 64)
+
+    def setUp(self):
+        sys.path.insert(0, os.path.dirname(DEPS))
+        self.addCleanup(sys.path.remove, os.path.dirname(DEPS))
+        import ecosystems
+        import prs
+        self.modules, self.prs = ecosystems.load(), prs
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.root, True)
+        with open(os.path.join(self.root, "uv.lock"), "w", encoding="utf-8", newline="\n") as f:
+            f.write(self.UV)
+
+    def problems(self, *changes):
+        lines = self.UV.splitlines()
+        patch = ["@@ -3,9 +3,9 @@"]
+        for line in lines[2:]:
+            new = next((n for o, n in changes if o == line), None)
+            patch += [" " + line] if new is None else ["-" + line, "+" + new]
+        return self.prs.diff_problems([{"filename": "uv.lock", "status": "modified", "patch": "\n".join(patch)}],
+                                      {"requests": ("2.31.0", "2.32.3")}, self.modules, self.root)
+
+    def bump(self):
+        return [('version = "2.31.0"', 'version = "2.32.3"'),
+                (self.UV.splitlines()[6], self.UV.splitlines()[6].replace("2.31.0", "2.32.3").replace("a" * 64, "b" * 64))]
+
+    def test_a_version_and_download_bump_passes(self):
+        self.assertEqual(self.problems(*self.bump()), [])
+
+    def test_a_changed_source_is_checked(self):
+        found = self.problems(*self.bump(), ('source = { registry = "https://pypi.org/simple" }', 'source = { path = "../requests" }'))
+        self.assertNotEqual(found, [])
+        self.assertIn("source", " ".join(found))
 
 
 class OsvDetails(unittest.TestCase):

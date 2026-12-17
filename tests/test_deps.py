@@ -355,6 +355,107 @@ class BotPullRequests(Fixture):
     def pulls(self, report=None):
         return {p["number"]: p for p in (report or self.prs())["pulls"]}
 
+    def edited(self, endpoint, edit, base=None):
+        """A fresh copy of base (default: the recordings) with the gh api answer whose path contains endpoint
+        passed through edit."""
+        copy = tempfile.mkdtemp(dir=self.tmp)
+        shutil.copytree(base or self.recordings, copy, dirs_exist_ok=True)
+        hits = 0
+        for path in glob.glob(os.path.join(copy, "gh-api-*.json")):
+            with open(path, encoding="utf-8") as f:
+                recording = json.load(f)
+            if endpoint in recording["request"]["command"][2]:
+                hits += 1
+                recording["response"]["stdout"] = edit(recording["response"]["stdout"])
+                with open(path, "w", encoding="utf-8") as f:
+                    json.dump(recording, f)
+        self.assertEqual(hits, 1, endpoint)
+        return copy
+
+    def lodash_with(self, endpoint, edit):
+        """Pull request #21 (lodash, otherwise a merge) after edit, with every reason it gets."""
+        pull = self.pulls(self.prs(replay=self.edited(endpoint, edit)))[21]
+        return pull["verdict"], " ".join(pull["reasons"])
+
+    def lodash_files(self, name, old, new):
+        def edit(files):
+            entry = next(f for f in files if f["filename"] == name)
+            self.assertIn(old, entry["patch"])
+            entry["patch"] = entry["patch"].replace(old, new)
+            return files
+        return self.lodash_with("pulls/21/files", edit)
+
+    def test_only_the_dependabot_and_renovate_apps_count_as_bots(self):
+        def rename(pulls):
+            next(p for p in pulls if p["number"] == 21)["user"] = "dependabot-helper[bot]"
+            return pulls
+        verdict, reasons = self.lodash_with("/pulls?", rename)
+        self.assertEqual(verdict, "check")
+        self.assertIn("dependabot-helper[bot]", reasons)
+
+    def test_a_pull_request_from_a_fork_is_checked_by_hand(self):
+        def fork(pulls):
+            next(p for p in pulls if p["number"] == 21)["head_repo"] = "someone/web"
+            return pulls
+        verdict, reasons = self.lodash_with("/pulls?", fork)
+        self.assertEqual(verdict, "check")
+        self.assertIn("fork", reasons)
+        self.assertEqual(self.pulls()[27]["verdict"], "check")
+
+    def test_a_commit_by_anyone_but_the_bot_is_checked_by_hand(self):
+        def human(commits):
+            commits.append({"author": "alice", "committer": "alice"})
+            return commits
+        verdict, reasons = self.lodash_with("pulls/21/commits", human)
+        self.assertEqual(verdict, "check")
+        self.assertIn("alice", reasons)
+
+    def test_a_lockfile_that_moves_the_download_elsewhere_is_checked_by_hand(self):
+        verdict, reasons = self.lodash_files("package-lock.json", "https://registry.npmjs.org/lodash/-/lodash-4.18.1.tgz",
+                                             "https://npm.evil.example/lodash/-/lodash-4.18.1.tgz")
+        self.assertEqual(verdict, "check")
+        self.assertIn("package-lock.json", reasons)
+
+    def test_a_lockfile_version_other_than_the_target_is_checked_by_hand(self):
+        verdict, reasons = self.lodash_files("package-lock.json", '+      "version": "4.18.1"', '+      "version": "4.17.15"')
+        self.assertEqual(verdict, "check")
+        self.assertIn("4.17.15", reasons)
+
+    def test_a_lockfile_entry_of_another_package_is_checked_by_hand(self):
+        verdict, reasons = self.lodash_files("package-lock.json", '\n     "node_modules/lodash": {',
+                                             '\n+    "node_modules/left-pad": {\n+      "version": "1.3.0"\n+    },\n     "node_modules/lodash": {')
+        self.assertEqual(verdict, "check")
+        self.assertIn("left-pad", reasons)
+
+    def test_a_manifest_edit_beyond_the_named_packages_is_checked_by_hand(self):
+        verdict, reasons = self.lodash_files("package.json", '+    "lodash": "^4.18.1",\n',
+                                             '+    "lodash": "^4.18.1",\n+    "left-pad": "^1.3.0",\n')
+        self.assertEqual(verdict, "check")
+        self.assertIn("package.json", reasons)
+        verdict, _ = self.lodash_files("package.json", '"minimist": "1.2.5"', '"minimist": "1.2.4"')  # a context line
+        self.assertEqual(verdict, "merge")
+
+    def test_third_party_fields_are_never_printed_raw(self):
+        def noisy(pulls):
+            pull = next(p for p in pulls if p["number"] == 25)
+            pull["title"] = "Bump \x1b]0;owned\x07actions/checkout \u202efrom 3 to 4" + " pad" * 200
+            pull["head"] = "dependabot/\x1b[2Jevil"
+            return pulls
+        def many(files):
+            return files + [{"filename": "docs/\x1b[31mfile-%d.md" % i, "status": "added", "patch": "+x"} for i in range(40)]
+        copy = self.edited("pulls/25/files", many, base=self.edited("/pulls?", noisy))
+        text = self.deps("prs", "--network", "allow", replay=copy).stdout
+        report = json.loads(self.deps("prs", "--json", "--network", "allow", replay=copy).stdout)
+        for output in (text, json.dumps(report, ensure_ascii=False)):
+            self.assertNotIn("\x1b", output)
+            self.assertNotIn("\u202e", output)
+            self.assertNotIn("dependabot/", output)  # the head branch is read, never shown
+        pull = self.pulls(report)[25]
+        self.assertLessEqual(len(pull["title"]), 240)
+        self.assertIn("more", " ".join(pull["reasons"]))
+        self.assertLess(len(" ".join(pull["reasons"])), 1500)
+        self.assertFalse({"head", "files", "commits", "body", "patch"} & set(pull))
+
     def test_every_bot_pull_request_gets_one_verdict(self):
         report = self.prs()
         self.assertEqual({n: p["verdict"] for n, p in self.pulls(report).items()},

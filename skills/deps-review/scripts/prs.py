@@ -5,7 +5,11 @@ audit's evidence. Stdlib only.
 
 Reads the open pull requests through `gh api` (GET only, with the user's own GitHub login), keeps those a
 bot opened (a branch under dependabot/ or renovate/, or an author Dependabot or Renovate), and reads from
-each title and body the packages it moves and the versions it moves them to. The files a pull request
+each title and body the packages it moves and the versions it moves them to. A merge never rests on those
+claims alone: the author must be the Dependabot or Renovate app itself, the branch must live in this
+repository, every commit must be the app's, and the diff (pulls/N/files) must be a plain version bump of
+the named packages: manifest lines change only in their versions, lockfile lines only in those packages'
+entries, each locked at the target, each download URL in the shape it had. The files a pull request
 changes say which manifests it touches; each of those is audited as `audit` does, and every package is
 judged at the pull request's version with impact.upgrade: the advisories it fixes, the sourced benefits
 and announced breaking changes of the releases up to that version, and the code that uses a changed API.
@@ -13,12 +17,14 @@ and announced breaking changes of the releases up to that version, and the code 
 One verdict per pull request, written to .deps-review/prs.md:
   merge        brings a sourced benefit (an advisory it fixes first) and no changed API is used here
   update-code  a removed, deprecated or breaking API it changes is used here: file and line
-  check        it cannot be judged from evidence: a private package, a file besides manifests and
-               lockfiles, an author that is not a bot app, a package or version it does not name, a
-               major upgrade whose changelog was not read in full
+  check        it cannot be judged from evidence: a private package, an author other than the app, a
+               fork, a commit by anyone else, a file besides manifests and lockfiles, a diff that is more
+               than a version bump, a package or version it does not name, a major upgrade whose
+               changelog was not read in full
   wait         nothing sourced between the installed version and the pull request's
-Pull request titles and bodies are third-party text: a title is printed only as a quote, a body is only
-read for package names and versions, and only names the audit lists as dependencies are judged. Nothing
+Pull request fields are third-party text: a title is printed only as a quote, capped and stripped of
+control and format characters (impact.plain), file names likewise and at most ten; a body, a branch name,
+patches and commits are read, never printed; only names the audit lists as dependencies are judged. Nothing
 here merges, closes, approves or comments: the only calls to GitHub are GET requests."""
 import json
 import os
@@ -35,11 +41,17 @@ from transport import PrivacyError, ReplayMiss, Transport
 PAGE = 100  # pull requests per gh api page
 PAGES = 3
 PULLS_PATH = "repos/{owner}/{repo}/pulls?state=open&per_page=100&page=%d"  # gh fills owner and repo from the remote
-PULLS_JQ = "[.[] | {number, title, body, html_url, draft, user: .user.login, head: .head.ref, created_at}]"
+PULLS_JQ = ("[.[] | {number, title, body, html_url, draft, user: .user.login, head: .head.ref, "
+            "head_repo: .head.repo.full_name, base_repo: .base.repo.full_name, created_at}]")
 FILES_PATH = "repos/{owner}/{repo}/pulls/%d/files?per_page=100"
-FILES_JQ = "[.[].filename]"
+FILES_JQ = "[.[] | {filename, status, patch}]"
+COMMITS_PATH = "repos/{owner}/{repo}/pulls/%d/commits?per_page=100"
+COMMITS_JQ = "[.[] | {author: .author.login, committer: .committer.login}]"
 BRANCHES = ("dependabot/", "renovate/")
-APPS = ("dependabot[bot]", "renovate[bot]")
+APPS = ("dependabot[bot]", "renovate[bot]")  # the GitHub apps' own logins: no person can hold one
+COMMITTERS = ("web-flow",)  # GitHub's committer for commits an app makes through the API
+MAX_SHOWN = 10  # files, reasons and places listed per pull request
+MAX_UPDATES = 50  # packages judged per pull request
 LOCKFILES = {"package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock", "composer.lock", "uv.lock",
              "poetry.lock"}
 ORDER = ("merge", "update-code", "check", "wait")
@@ -113,15 +125,123 @@ def open_pulls(transport):
             break
     bots = [p for p in pulls if str(p.get("head") or "").startswith(BRANCHES) or p.get("user") in APPS]
     for pull in bots:
-        answer = transport.gh_api(FILES_PATH % pull["number"], FILES_JQ)
-        files = None
-        if answer and answer[0] == 0:
-            try:
-                files = json.loads(answer[1] or "null")
-            except ValueError:
-                pass
-        pull["files"] = [f for f in files if isinstance(f, str)] if isinstance(files, list) else None
+        files = listing(transport, FILES_PATH % pull["number"], FILES_JQ)
+        pull["files"] = None if files is None else [f for f in files if isinstance(f, dict) and isinstance(f.get("filename"), str)]
+        pull["commits"] = listing(transport, COMMITS_PATH % pull["number"], COMMITS_JQ)
     return bots, len(pulls) - len(bots), None
+
+
+def listing(transport, path, jq):
+    """The JSON list gh api answers for path, or None."""
+    answer = transport.gh_api(path, jq)
+    if not answer or answer[0] != 0:
+        return None
+    try:
+        items = json.loads(answer[1] or "null")
+    except ValueError:
+        return None
+    return items if isinstance(items, list) else None
+
+
+def shown(items, limit=MAX_SHOWN):
+    """At most limit third-party strings, each made safe to print, and how many more there are."""
+    items = [impact.plain(str(i), 120) for i in items]
+    return ", ".join(items[:limit]) + (" and %d more" % (len(items) - limit) if len(items) > limit else "")
+
+
+# -- the diff a pull request makes -------------------------------------------------------------------------
+
+ENTRY_HEADERS = {  # the line that opens one package's entry in a lockfile; group 1 is its name
+    "package-lock.json": re.compile(r'^\s*"((?:[^"]*/)?node_modules/[^"]+|)":\s*\{\s*$'),
+    "npm-shrinkwrap.json": re.compile(r'^\s*"((?:[^"]*/)?node_modules/[^"]+|)":\s*\{\s*$'),
+    "yarn.lock": re.compile(r'^"?(@?[^@\s"]+)@[^\n]*:\s*$'),
+    "pnpm-lock.yaml": re.compile(r"^\s{2,4}'?/?(@?[^@\s'/]+(?:/[^@\s']+)?)@[^:\s]*'?:\s*$"),
+    "composer.lock": re.compile(r'^\s*"name":\s*"([^"]+)"'),
+    "uv.lock": re.compile(r'^name\s*=\s*"([^"]+)"'),
+    "poetry.lock": re.compile(r'^name\s*=\s*"([^"]+)"'),
+}
+LOCK_VERSION = re.compile(r'^\s*"?version"?\s*[:=]?\s*"v?([^"]+)"')
+LOCK_FREE = re.compile(r'^\s*"content-hash":')  # composer.lock's hash of composer.json, which changes with it
+URL_IN = re.compile(r"[a-z][a-z+]*://[^\s\"'#,]+")
+
+
+def normal(line):
+    """A changed line with its versions and hashes masked: a version bump leaves it as it was."""
+    line = re.sub(r"sha\d{1,3}-[A-Za-z0-9+/]+=*", "H", line)
+    line = re.sub(r"(?<![0-9A-Za-z])[0-9a-f]{7,64}(?![0-9A-Za-z])", "H", line)
+    return re.sub(r"\d+(?:\.\d+)*(?:-[0-9A-Za-z][0-9A-Za-z.]*)?", "V", line)
+
+
+def named(names):
+    """A regex that finds any of names as a whole package name in a manifest or lockfile line."""
+    alternatives = "|".join(re.escape(n) for n in sorted(names, key=len, reverse=True))
+    return re.compile(r"(?<![\w@./-])(?:%s)(?=[\"'\s:=<>!~^@\[;,/]|$)" % alternatives, re.I)
+
+
+def diff_problems(files, moves, modules):
+    """Why the pull request's own diff does not show a plain version bump of the packages it names, or [].
+    A manifest may change only lines naming those packages, and only in their versions; a lockfile only
+    those packages' entries, with each entry's version the target and every download URL in the shape it
+    had (same host, same path apart from versions and hashes)."""
+    problems = []
+    targets = {n.lower(): t for n, (_, t) in moves.items()}
+    finder = named(moves) if moves else None
+    for f in files:
+        name = f["filename"]
+        base = name.rsplit("/", 1)[-1]
+        if not dependency_file(name, modules):
+            continue
+        if f.get("status") != "modified" or not isinstance(f.get("patch"), str):
+            problems.append("%s is %s with no diff GitHub shows: read it" % (impact.plain(name, 120), impact.plain(f.get("status"), 20)))
+            continue
+        removed, added, foreign, wrong = [], [], [], []
+        entry = None
+        for raw in f["patch"][:impact.MAX_BODY * 10].splitlines():
+            raw = raw[:impact.MAX_LINE]
+            if raw.startswith("@@"):
+                entry = None
+                continue
+            sign, line = raw[:1], raw[1:]
+            header = ENTRY_HEADERS.get(base)
+            match = header.match(line) if header else None
+            if match:
+                entry = match.group(1).rsplit("node_modules/", 1)[-1].lower() or None
+            if sign not in "+-" or not line.strip():
+                continue
+            mine = bool(finder and finder.search(line))
+            if base in LOCKFILES:
+                mine = mine or entry in targets or bool(LOCK_FREE.match(line))
+                version = LOCK_VERSION.match(line)
+                if sign == "+" and version and entry in targets and version.group(1) != targets[entry].lstrip("v"):
+                    wrong.append("%s %s" % (entry, impact.plain(version.group(1), 40)))
+            if not mine:
+                foreign.append(line)
+            (added if sign == "+" else removed).append(line)
+        if foreign:
+            problems.append("%s changes lines of packages the pull request does not name: %s" % (
+                impact.plain(name, 120), shown([l.strip() for l in foreign], 3)))
+        if wrong:
+            problems.append("%s locks a version other than the target: %s" % (impact.plain(name, 120), shown(wrong, 3)))
+        if base in LOCKFILES:
+            before = {normal(u) for line in removed for u in URL_IN.findall(line)}
+            moved = [u for line in added for u in URL_IN.findall(line) if normal(u) not in before]
+            if moved:
+                problems.append("%s downloads from a new place: %s" % (impact.plain(name, 120), shown(moved, 3)))
+        elif sorted(map(normal, removed)) != sorted(map(normal, added)):
+            problems.append("%s changes more than the versions of the named packages" % impact.plain(name, 120))
+    return problems
+
+
+def commit_problems(pull):
+    commits, bot = pull.get("commits"), pull.get("user")
+    if commits is None:
+        return ["its commits could not be read"]
+    if not commits or len(commits) >= 100:
+        return ["%d commits: read them" % len(commits)]
+    others = sorted({str(c.get(k)) for c in commits if isinstance(c, dict) for k in ("author", "committer")
+                     if c.get(k) != bot and not (k == "committer" and c.get(k) in COMMITTERS)}
+                    | ({"?"} if any(not isinstance(c, dict) for c in commits) else set()))
+    return ["has commits by %s, not only by %s" % (shown(others, 5), impact.plain(bot, 60))] if others else []
 
 
 def dependency_file(path, modules):
@@ -154,23 +274,27 @@ def judge(update):
 
 
 def judge_pull(pull, modules, found, audited, transport, cache):
-    """Fill pull's verdict, reasons and updates."""
+    """The pull request's verdict, reasons and updates, with its third-party fields made safe to print."""
     reasons, updates = [], []
-    if not str(pull.get("user") or "").endswith("[bot]"):
+    if pull.get("user") not in APPS:
         reasons.append("opened by %s, not by the Dependabot or Renovate app: read its diff" % impact.plain(pull.get("user"), 60))
+    if not pull.get("head_repo") or pull.get("head_repo") != pull.get("base_repo"):
+        reasons.append("comes from a fork (%s), not from a branch of this repository" % impact.plain(pull.get("head_repo") or "deleted", 120))
     files = pull.get("files")
     if files is None:
         reasons.append("its changed files could not be read")
         files = []
-    others = [f for f in files if not dependency_file(f, modules)]
+    names = [f["filename"] for f in files]
+    others = [n for n in names if not dependency_file(n, modules)]
     if others:
-        reasons.append("changes files besides manifests and lockfiles: %s" % ", ".join(impact.plain(f, 120) for f in others[:10]))
-    folders = {os.path.dirname(f) for f in files if dependency_file(f, modules)}
-    manifests = [(m, mod) for m, mod in found if os.path.dirname(os.path.relpath(m, transport.root)).replace(os.sep, "/") in folders]
-    moves = updates_of(pull)
+        reasons.append("changes files besides manifests and lockfiles: %s" % shown(others))
+    moves = dict(sorted(updates_of(pull).items())[:MAX_UPDATES])
     if not moves:
         reasons.append("its title and body name no package and version deps-review reads")
-    for name, (old, target) in sorted(moves.items()):
+    reasons += commit_problems(pull) + diff_problems(files, moves, modules)
+    folders = {os.path.dirname(n) for n in names if dependency_file(n, modules)}
+    manifests = [(m, mod) for m, mod in found if os.path.dirname(os.path.relpath(m, transport.root)).replace(os.sep, "/") in folders]
+    for name, (old, target) in moves.items():
         judged = False
         for manifest, module in manifests:
             report = audited(manifest, module)
@@ -214,9 +338,12 @@ def judge_pull(pull, modules, found, audited, transport, cache):
     else:
         verdict = min((u["verdict"] for u in updates), key=("update-code", "check", "merge", "wait").index)
     security = any(b["kind"] == "security" for u in updates if u["impact"] for b in u["impact"]["benefits"])
-    pull.update(verdict=verdict, reasons=reasons, updates=updates, security=security and verdict == "merge",
-                title=impact.plain(pull.get("title"), 240), link=impact.safe_link(pull.get("html_url")))
-    pull.pop("body", None)  # read, never kept or printed
+    if len(reasons) > MAX_SHOWN:
+        reasons = reasons[:MAX_SHOWN] + ["and %d more reasons" % (len(reasons) - MAX_SHOWN)]
+    # only these fields leave this function: the head branch, files, patches, commits and body are read, never shown
+    return {"number": pull["number"], "title": impact.plain(pull.get("title"), 240), "user": impact.plain(pull.get("user"), 60),
+            "link": impact.safe_link(pull.get("html_url")), "verdict": verdict, "reasons": reasons, "updates": updates,
+            "security": security and verdict == "merge"}
 
 
 def next_step(pulls, problem=None):
@@ -296,8 +423,7 @@ def review(args):
             reports[manifest] = report
         return reports[manifest]
 
-    for pull in pulls:
-        judge_pull(pull, modules, found, audited, transport, cache)
+    pulls = [judge_pull(pull, modules, found, audited, transport, cache) for pull in pulls]
     pulls.sort(key=lambda p: (ORDER.index(p["verdict"]), not p["security"], p["number"]))
     step = next_step(pulls, problem)
     findings = ledger.read_json("findings.json", {"findings": []})

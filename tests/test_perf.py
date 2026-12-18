@@ -385,10 +385,16 @@ class Tools(Scratch):
 
     @unittest.skipUnless(shutil.which("node"), "node is not installed")
     def test_real_node_points_at_the_slow_function(self):
-        out = bench(self.work, "profile", "--json", "--", "bench.js")
+        # V8 gives the time to common() when it inlines the filter callback and to the callback (common.js:3)
+        # when it does not, so the claim is about the file: the slow code leads the list and holds most samples.
+        # The workload runs for some 0.4 s, so the sampler sees it well past Node's startup on any runner.
+        out = bench(self.work, "profile", "--json", "--top", "1000", "--", "bench.js")
         self.assertEqual(out.returncode, 0, out.stderr)
-        functions = [r["function"] for r in json.loads(out.stdout)["rows"][:3]]
-        self.assertTrue(any(f.startswith("common.js:2(common)") for f in functions), functions)
+        rows = json.loads(out.stdout)["rows"]
+        top = [(r["function"], r["own"]) for r in rows[:5]]
+        self.assertTrue(rows[0]["function"].startswith("common.js:"), top)
+        slow = sum(r["own"] for r in rows if r["function"].startswith("common.js:"))
+        self.assertGreater(slow, 0.5 * sum(r["own"] for r in rows), top)
 
     def test_xdebug_profiles_a_php_benchmark_when_loaded(self):
         install(self.tools, "php", FAKE_PHP)

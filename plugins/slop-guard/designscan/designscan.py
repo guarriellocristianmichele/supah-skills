@@ -69,7 +69,6 @@ import posixpath
 import re
 import subprocess
 import sys
-import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -955,10 +954,6 @@ def css_role_props(selector, body):
         prop = CSS_PROPS.get(name) or ("focus" if ":focus" in selector and name in ("outline", "box-shadow") else None)
         if prop:
             yield prop, "%s: %s" % (name, value)
-
-
-def pascal(stem):
-    return "".join(part.capitalize() for part in re.split(r"[-_]", stem) if part)
 
 
 def system_dir(folder):

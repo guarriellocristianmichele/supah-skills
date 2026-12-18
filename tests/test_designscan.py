@@ -1452,6 +1452,22 @@ class DesignSystem(unittest.TestCase):
         self.assertEqual(data["roles"]["action"]["classes"]["button"]["height"], ["h-10", "h-11", "h-9", "py-2"])
         self.assertEqual(run("system", os.path.join(SYSTEMS, "none")).returncode, 1)
 
+    def test_a_pascal_case_file_name_keeps_its_capitals_as_the_component_name(self):
+        # TextField.tsx exports <TextField>, not <Textfield>; a page using <TextField> must match it
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "components", "ui"))
+            os.makedirs(os.path.join(d, "app"))
+            write(d, "package.json", "{}")
+            write(d, os.path.join("components", "ui", "TextField.tsx"),
+                  'export function TextField(p) { return <input className="h-10 rounded-md border" {...p} /> }\n')
+            page = write(d, os.path.join("app", "page.tsx"),
+                         'export default function P() { return <TextField className="rounded-full" /> }\n')
+            out = run("system", d)
+            hits = json.loads(run("--json", page).stdout)[0]["hits"]
+        self.assertIn("text field: TextField (components/ui/TextField.tsx)", out.stdout)
+        self.assertEqual([h["match"] for h in hits if h["rule"] == "role-drift"],
+                         ["TextField radius rounded-full (system: rounded-md)"])
+
 class TrackerWrites(unittest.TestCase):
     """Tracker writes happen in publish only; on the local route sweep, craft and fix also close a
     batch's issue file with `State: done`, since no pull request closes a file. Every place that

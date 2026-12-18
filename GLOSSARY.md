@@ -47,7 +47,7 @@ The hidden comment that ends a published issue and names the skill, the batch an
 _Avoid_: tag, label (labels are the tracker's)
 
 **Report issue**:
-The one issue a scheduled run keeps (`<!-- ai-slop-audit: report -->`, `<!-- deps-review report -->`): its body holds the open findings outside the batches and the commit of the run that last wrote it, the state the next run reads from a fresh clone; each run that changes something adds one comment with the new and gone findings.
+The one issue a scheduled run keeps (`<!-- ai-slop-audit: report -->`, `<!-- deps-review report -->`): its body holds the open findings outside the batches and the commit of the run that last wrote it, with what that run left when it ended PARTIAL, the state the next run reads from a fresh clone; each run that changes something adds one comment with the new and gone findings.
 _Avoid_: weekly issue, digest
 
 **Fallout**:

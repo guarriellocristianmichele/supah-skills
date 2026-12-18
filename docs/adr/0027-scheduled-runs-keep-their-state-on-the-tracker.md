@@ -7,7 +7,9 @@ The tracker already holds most of that state: `publish` writes each batch's find
 ## Decisions
 
 - One report issue per repository, found by the marker `<!-- ai-slop-audit: report -->` at the end of its body, as `publish` finds its own issues by theirs. Its body is the state the next run reads: the last audited commit (`Last run: @<sha>`) and the open findings outside the batches, in the ledger's finding schema. Each run that changes something adds one comment with the new and gone findings, so the issue's history is the audit's history.
-- A run with no code change since the last commit (`git diff --quiet <last> HEAD`) writes nothing. Silence on the report issue means nothing changed.
+- A run whose last run was complete (`COMPLETE: N/N modules`) and with no code change since its commit (`git diff --quiet <last> HEAD`) writes nothing. Silence on the report issue means nothing changed and nothing is left.
+- A PARTIAL run is never unchanged. `Last run` names the commit it audited, its status names the budget that stopped it (time, turns or context), and a `Left:` line names the rows and categories still owed, plus the whole-repository passes. The next run resumes from that line, fanning out through `orchestrate` past three units, and writes PARTIAL again only with what is still left. `scripts/schedule.py decide` reads the two lines and makes the stop or resume decision, so `tests/test_audit_schedule.py` covers it; any status it cannot read resumes. Report issue #87 is why: a first run wrote PARTIAL after a scanner pass alone, named HEAD, and the next run read that as unchanged and stopped.
+- A complete run checks every category against every row it owes, then the cross-module pass, falsification and record. The scanner pass alone is evidence for those categories, so a run that stops there is PARTIAL.
 - A run in a fresh clone rebuilds `.slop-audit/` from the issues: every inventory row starts at the last audited commit, so the audit's own rule (a row whose paths are unchanged moves to HEAD without a rescan) limits the scan to what changed. Batched findings come from the batch issues and take their status from the issue's state; the rest come from the report body. A finding already on the tracker is never judged again, and a person rejects one by editing its status in the body.
 - The run is audit-only. It writes the ledger and the report issue; code, commits, branches, pull requests, batch issues, labels and closing issues stay with a person, who runs `plan`, `publish` and `fix` from the report. `plan` in a fresh clone rebuilds the ledger the same way, so the report can be worked from any clone.
 - Nobody answers a scheduled run, so a question goes into the report with its options and the item waits.
@@ -23,7 +25,7 @@ The tracker already holds most of that state: `publish` writes each batch's find
 
 ## Consequences
 
-- The run itself has no automated test: acceptance is one real scheduled run that opens or updates a single report issue, and a second run with no code change that adds nothing. `tests/test_audit_schedule.py` checks the instructions the agent follows.
+- The run itself has no automated test: acceptance is one real scheduled run that opens or updates a single report issue, repeated while it ends PARTIAL until `Last run` names HEAD complete, and then a run with no code change that adds nothing. `tests/test_audit_schedule.py` checks the stop or resume decision and the instructions the agent follows.
 - Finding IDs on the tracker continue from the highest one seen there. A local ledger with unpublished findings numbers apart from it, so a person working from the report plans in a clone without `.slop-audit/`.
 - A report body past GitHub's 65,536 characters keeps each finding's header and location, and its full block stays in the comment that first reported it.
 - A history rewrite that drops the last audited commit turns the next run into a first run, and its comment says so.

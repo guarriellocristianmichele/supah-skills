@@ -59,7 +59,6 @@ from collections import Counter
 import batches
 import ecosystems
 import impact
-import osv
 import scheduled
 import tracker
 import upgrade

@@ -7,10 +7,9 @@ Run: python -m unittest discover -s tests"""
 import json
 import os
 import shutil
-import subprocess
 import sys
 
-from test_deps import DEPS, FIXTURES, Fixture, git, read
+from test_deps import FIXTURES, Fixture, git, read
 
 FAKE_GH = r'''
 import json, os, re, sys

@@ -170,6 +170,20 @@ class OwnIssues(unittest.TestCase):
         self.assertIn("own issue", rebuild.split("- **Map.**", 1)[1].split("\n- ", 1)[0])
 
 
+class BodyFiles(unittest.TestCase):
+    """Report text quotes code and issues: a body reaches gh only as a file, never through a shell string, where
+    its backtick spans would run (the cloud run of 2026-12-18 ran `release.py --sync` from a finding that way)."""
+
+    def test_every_body_goes_to_gh_as_a_file(self):
+        for name in ("SCHEDULED.md", "PUBLISH.md"):
+            text = doc("skills", "ai-slop-audit", name)
+            with self.subTest(name):
+                self.assertIn("<<'EOF'", text)
+                self.assertEqual(re.findall(r"body=(?!@)", text), [])
+                # schedule.py decide --body takes a file too
+                self.assertEqual(re.findall(r"(?<!decide )--body(?!-file)", text), [])
+
+
 SCHEDULE = os.path.join(SKILL_DIR, "scripts", "schedule.py")
 
 

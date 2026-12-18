@@ -395,7 +395,6 @@ def approve(ledger, plan, data, args, status):
         print("deps.py: no drafts to approve: run `deps.py publish` first and show them to the user.", file=sys.stderr)
         return 2
     route = route_for(ledger, drafts["route"])
-    by_batch = {b["id"]: b for b in plan["batches"]}
     names = [d["name"] for d in drafts["drafts"] if d["name"] != "map"]
     chosen = [n for n in (args.batches or names) if n in names]
     refs = {b["id"]: b["issue"] for b in plan["batches"] if b["issue"]}

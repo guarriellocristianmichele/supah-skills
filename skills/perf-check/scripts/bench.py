@@ -70,7 +70,10 @@ def refuse(message, code=2):
 
 
 def secs(value):
-    return f"{value:.4g} s"
+    text = f"{value:.4g}"
+    if "e" in text:  # four significant digits, written out
+        text = f"{value:.{max(0, 3 - math.floor(math.log10(abs(value))))}f}"
+    return text + " s"
 
 
 # ---------- run ----------

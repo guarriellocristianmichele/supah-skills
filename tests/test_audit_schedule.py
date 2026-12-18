@@ -184,6 +184,13 @@ class BodyFiles(unittest.TestCase):
                 self.assertEqual(re.findall(r"(?<!decide )--body(?!-file)", text), [])
 
 
+    def test_every_pull_request_body_goes_to_gh_as_a_file(self):
+        for path in (("ai-slop-audit", "FIX.md"), ("ai-slop-design", "SWEEP.md"), ("deps-review", "UPGRADE.md")):
+            text = doc("skills", *path)
+            with self.subTest(path[1]):
+                self.assertNotIn("`gh pr create`", text)
+                self.assertIn("gh pr create --body-file", text)
+
 SCHEDULE = os.path.join(SKILL_DIR, "scripts", "schedule.py")
 
 

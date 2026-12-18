@@ -23,7 +23,7 @@ Measured 2026-12-17 for ADR 0024. Each of the five model-judged categories of ai
 
 | repository | category | judged | real |
 |---|---|---|---|
-| pallets/flask | naming-drift | 4 | 2 |
+| pallets/flask | naming-drift | 4 | 1 |
 | pallets/flask | inconsistent-errors | 5 | 3 |
 | pallets/flask | shallow-module | 1 | 0 |
 | pallets/flask | unguarded-behaviour | 8 | 5 |
@@ -43,7 +43,7 @@ Measured 2026-12-17 for ADR 0024. Each of the five model-judged categories of ai
 
 | category | judged | real | precision | status |
 |---|---|---|---|---|
-| naming-drift | 13 | 4 | 31% | report-only |
+| naming-drift | 13 | 3 | 23% | report-only |
 | inconsistent-errors | 17 | 12 | 71% | ships |
 | shallow-module | 7 | 3 | 43% | report-only |
 | unguarded-behaviour | 18 | 6 | 33% | report-only |
@@ -69,5 +69,5 @@ Measured 2026-12-17 for ADR 0024. Each of the five model-judged categories of ai
 
 ## Limits
 
-- Three repositories, one judge per finding (the main session), and candidates from one scan worker per repository. A second judge would show how far the verdicts agree.
+- Three repositories and candidates from one scan worker per repository. A second judge re-read every finding blind on 2026-12-18 and agreed on 52 of the 55 model-judged findings and on 237 of the 238 analyzer errors; the counts above are the resolved ones, and one flask `naming-drift` finding fewer held ([the second judge](2026-12-second-judge.md)).
 - The sampled libraries are mature and well tested; an application written quickly, by people or models, would give more candidates per category and may give a different precision.

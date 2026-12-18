@@ -1,0 +1,27 @@
+{
+  "request": {
+    "command": [
+      "gh",
+      "api",
+      "repos/{owner}/{repo}/pulls/23/files?per_page=100",
+      "--jq",
+      "[.[] | {filename, status, patch}]"
+    ],
+    "cwd": "."
+  },
+  "response": {
+    "exit": 0,
+    "stdout": [
+      {
+        "filename": "package.json",
+        "status": "modified",
+        "patch": "@@ -12,7 +12,7 @@\n     \"legacy-charts\": \"github:shopfront/legacy-charts#v2.0.1\",\n     \"local-utils\": \"file:./packages/local-utils\",\n     \"lodash\": \"^4.17.20\",\n-    \"minimist\": \"1.2.5\",\n+    \"minimist\": \"1.2.6\",\n     \"vue\": \"2.7.16\"\n   },\n   \"devDependencies\": {"
+      },
+      {
+        "filename": "package-lock.json",
+        "status": "modified",
+        "patch": "@@ -14,7 +14,7 @@\n         \"legacy-charts\": \"github:shopfront/legacy-charts#v2.0.1\",\n         \"local-utils\": \"file:./packages/local-utils\",\n         \"lodash\": \"^4.17.20\",\n-        \"minimist\": \"1.2.5\",\n+        \"minimist\": \"1.2.6\",\n         \"vue\": \"2.7.16\"\n       },\n       \"devDependencies\": {\n@@ -197,9 +197,9 @@\n       }\n     },\n     \"node_modules/minimist\": {\n-      \"version\": \"1.2.5\",\n-      \"resolved\": \"https://registry.npmjs.org/minimist/-/minimist-1.2.5.tgz\",\n-      \"integrity\": \"sha512-FM9nNUYrRBAELZQT3xeZQ7fmMOBg6nWNmJKTcgsJeaLstP/UODVpGsr5OhXhhXg6f+qtJ8uiZ+PUxkDWcgIXLw==\",\n+      \"version\": \"1.2.6\",\n+      \"resolved\": \"https://registry.npmjs.org/minimist/-/minimist-1.2.6.tgz\",\n+      \"integrity\": \"sha512-IGV1xH+6UOdQvKW2g5TThgV287def0uYxGq/zmBHvk3uSWIf3ikN9JPGdADys6AEkSgPfjIkRnvqKjshOl5e9A==\",\n       \"license\": \"MIT\"\n     },\n     \"node_modules/nanoid\": {\n@@ -271,9 +271,9 @@\n       }\n     },\n     \"node_modules/semver\": {\n-      \"version\": \"7.5.1\",\n-      \"resolved\": \"https://registry.npmjs.org/semver/-/semver-7.5.1.tgz\",\n-      \"integrity\": \"sha512-Wvss5ivl8TMRZXXESstBA4uR5iXgEN/VC5/sOcuXdVLzcdkz4HWetIoRfG5gb5X+ij/G9rw9YoGn3QoQ8OCSpw==\",\n+      \"version\": \"7.5.2\",\n+      \"resolved\": \"https://registry.npmjs.org/semver/-/semver-7.5.2.tgz\",\n+      \"integrity\": \"sha512-+6Sy+ygAfwqmMIILn5PBVzoPh9vgJpl0Rs/BadTyhBRcqyWYV+QqQ+p6a4F+rE17+nFRdgOvZFPvkH+EEfI3dg==\",\n       \"dev\": true,\n       \"license\": \"ISC\",\n       \"dependencies\": {"
+      }
+    ]
+  }
+}

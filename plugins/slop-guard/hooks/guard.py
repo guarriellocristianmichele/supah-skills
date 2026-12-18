@@ -3,7 +3,7 @@
 
   guard.py session   print rules.md; SessionStart adds stdout to Claude's context
   guard.py post      PostToolUse on Write/Edit/MultiEdit: scan only what was just written
-                     (prose: the new text; Python/JS/TS and frontend files: the saved file, keeping
+                     (prose: the new text; Python/JS/TS/PHP and frontend files: the saved file, keeping
                      hits on the new lines; frontend files are compared with the project's design
                      system); unresolved S/M hits go to stderr in one line with exit 2 (Claude
                      reads it), anything else exits 0 with no output
@@ -19,7 +19,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLUGIN = os.path.dirname(HERE)
 PROSE = (".md", ".mdx", ".markdown", ".txt", ".rst")
-CODE = (".py", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts")
+CODE = (".py", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts", ".php")
 DESIGN = (".html", ".htm", ".css", ".scss", ".less", ".jsx", ".tsx", ".vue", ".svelte", ".astro")
 AGENT_DOCS = {"skill.md", "agents.md", "claude.md", "gemini.md", "memory.md"}
 SHOWN = 6
@@ -71,13 +71,16 @@ def prose_items(path, texts):
 
 
 def new_lines(source, texts):
-    """Line numbers of the saved file that hold the text just written."""
+    """Line numbers of the saved file that hold the text just written, at every place it appears (an edit
+    may write text the file already held above it). The file is read with newlines as \\n, so the text is too."""
     lines = set()
     for text in texts:
+        text = text.replace("\r\n", "\n").replace("\r", "\n")
         at = source.find(text) if text else -1
-        if at >= 0:
+        while at >= 0:
             first = source.count("\n", 0, at) + 1
             lines.update(range(first, first + text.count("\n") + 1))
+            at = source.find(text, at + 1)
     return lines
 
 

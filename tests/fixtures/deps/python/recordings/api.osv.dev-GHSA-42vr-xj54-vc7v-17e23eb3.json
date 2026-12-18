@@ -1,0 +1,71 @@
+{
+  "request": {
+    "method": "GET",
+    "url": "https://api.osv.dev/v1/vulns/GHSA-42vr-xj54-vc7v"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": "GHSA-42vr-xj54-vc7v",
+      "summary": "PyJWT: Unauthenticated RecursionError DoS in pre-verification payload parse (PyJWKClient.get_signing_key_from_jwt / verify_signature=False)",
+      "aliases": [
+        "CVE-2026-101918",
+        "PYSEC-2026-4141"
+      ],
+      "modified": "2026-10-01T17:56:09.538835697Z",
+      "published": "2026-09-30T15:41:05Z",
+      "database_specific": {
+        "severity": "MODERATE",
+        "github_reviewed": true,
+        "github_reviewed_at": "2026-09-30T15:41:05Z",
+        "nvd_published_at": "2026-09-28T21:17:13Z",
+        "cwe_ids": [
+          "CWE-248"
+        ]
+      },
+      "references": [
+        {
+          "type": "WEB",
+          "url": "https://github.com/jpadilla/pyjwt/security/advisories/GHSA-42vr-xj54-vc7v"
+        },
+        {
+          "type": "ADVISORY",
+          "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-101918"
+        },
+        {
+          "type": "WEB",
+          "url": "https://github.com/jpadilla/pyjwt/commit/5fde08a6cf906aa7698de2d6391d88b73006b17b"
+        }
+      ],
+      "affected": [
+        {
+          "package": {
+            "name": "pyjwt",
+            "ecosystem": "PyPI",
+            "purl": "pkg:pypi/pyjwt"
+          },
+          "ranges": [
+            {
+              "type": "ECOSYSTEM",
+              "events": [
+                {
+                  "introduced": "2.0.0a1"
+                },
+                {
+                  "fixed": "2.15.0"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "schema_version": "1.9.0",
+      "severity": [
+        {
+          "type": "CVSS_V3",
+          "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L"
+        }
+      ]
+    }
+  }
+}

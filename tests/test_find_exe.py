@@ -1,11 +1,12 @@
-"""A git planted in the scanned repository never runs. On Windows, CreateProcess and shutil.which (3.10)
-look in the current folder before PATH, so every script that runs git resolves it on PATH's absolute
-entries only. Run: python -m unittest discover -s tests"""
+"""A git or php planted in the scanned repository never runs. On Windows, CreateProcess and shutil.which (3.10)
+look in the current folder before PATH, so every script that runs or looks up a tool (git, php, node, hyperfine...)
+resolves it on PATH's absolute entries only, never through shutil.which. Run: python -m unittest discover -s tests"""
 import glob
 import importlib.util
 import os
 import re
 import shutil
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -13,14 +14,22 @@ from unittest import mock
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPTS = {name: os.path.join(ROOT, "skills", skill, "scripts", name + ".py")
            for skill, name in (("mutation-check", "mutate"), ("doc-truth", "doctruth"),
-                               ("ai-slop-design", "designscan"))}
+                               ("ai-slop-design", "designscan"), ("ai-slop-audit", "codescan"),
+                               ("deps-review", "transport"), ("perf-check", "bench"))}
 EXE = "git.exe" if os.name == "nt" else "git"
 
 
 def load(name):
+    """The script as a module, its own folder on sys.path while it loads (transport imports ecosystems), so
+    the test passes alone as well as after the tests that put that folder there."""
     spec = importlib.util.spec_from_file_location("planting_" + name, SCRIPTS[name])
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    folder = os.path.dirname(SCRIPTS[name])
+    sys.path.insert(0, folder)
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.path.remove(folder)
     return module
 
 
@@ -62,12 +71,19 @@ class FindExe(unittest.TestCase):
 
 
 class EveryCall(unittest.TestCase):
-    def test_no_script_runs_git_or_taskkill_by_bare_name(self):
-        for path in glob.glob(os.path.join(ROOT, "skills", "*", "scripts", "*.py")):
+    def test_no_script_runs_git_php_or_taskkill_by_bare_name(self):
+        for path in glob.glob(os.path.join(ROOT, "skills", "*", "scripts", "**", "*.py"), recursive=True):
             with open(path, encoding="utf-8") as f:
                 text = f.read()
             with self.subTest(script=os.path.relpath(path, ROOT)):
-                self.assertEqual(re.findall(r"""\[\s*["'](?:git|taskkill)["']""", text), [])
+                self.assertEqual(re.findall(r"""\[\s*["'](?:git|php|taskkill)["']""", text), [])
+
+    def test_no_script_looks_a_tool_up_with_shutil_which(self):
+        for path in glob.glob(os.path.join(ROOT, "skills", "*", "scripts", "**", "*.py"), recursive=True):
+            with open(path, encoding="utf-8") as f:
+                text = f.read()
+            with self.subTest(script=os.path.relpath(path, ROOT)):
+                self.assertEqual(re.findall(r"shutil\.which\(|from shutil import which", text), [])
         with open(SCRIPTS["mutate"], encoding="utf-8") as f:
             self.assertRegex(f.read(), r"""["']System32["'],\s*["']taskkill\.exe["']""")
 

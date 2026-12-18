@@ -9,7 +9,7 @@
 Checks: every skill folder is listed in plugin.json and has its own marketplace entry;
 every plugins/<name> folder has one too; all versions agree; the slop-guard scanner copies
 equal their sources; the test suite passes; every README passes the prose
-scanner (exceptions in docs/readme-keep.tsv); READMEs, AGENTS.md and ADRs pass doc-truth; `claude plugin validate` (errors only) when
+scanner, its English part with English rules and its Italiano part with Italian ones (exceptions in docs/readme-keep.tsv); READMEs, AGENTS.md and ADRs pass doc-truth; `claude plugin validate` (errors only) when
 the claude CLI is installed.
 """
 import filecmp
@@ -20,6 +20,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLUGIN = os.path.join(ROOT, ".claude-plugin", "plugin.json")
@@ -159,15 +160,52 @@ def run(label, cmd):
     print(f"\n== {label}: {' '.join(cmd)}")
     env = dict(os.environ, PYTHONIOENCODING="utf-8")
     result = subprocess.run(cmd, cwd=ROOT, env=env, capture_output=True, text=True, encoding="utf-8")
-    tail = (result.stdout + result.stderr).strip().splitlines()[-6:]
-    print("\n".join(tail))
+    lines = (result.stdout + result.stderr).strip().splitlines()
+    blocks = failed_tests(lines) if result.returncode else []
+    ran = [i for i, line in enumerate(lines) if line.startswith("Ran ")]
+    # with the blocks printed, the summary from `Ran N tests` on; the last lines would repeat the last block
+    print("\n".join(blocks + lines[ran[-1]:] if blocks and ran else lines[-6:]))
     return result.returncode == 0
 
 
-def readme_sweep(readmes):
+def failed_tests(lines):
+    """unittest's FAIL: and ERROR: blocks, each with its traceback, so a CI log names what broke."""
+    rule, blocks, block = "=" * 70, [], None
+    for i, line in enumerate(lines):
+        if line == rule and i + 1 < len(lines) and lines[i + 1].startswith(("FAIL: ", "ERROR: ")):
+            block = [line]
+            blocks.append(block)
+        elif line == rule or (line == "-" * 70 and i + 1 < len(lines) and lines[i + 1].startswith("Ran ")):
+            block = None
+        elif block is not None:
+            block.append(line)
+    return [line for b in blocks for line in b]
+
+
+def readme_sweep(readmes, lang=None):
     """The prose scanner over the READMEs: exceptions come from docs/readme-keep.tsv only, never from a
     .slop-prose-keep.tsv at the repository root (AGENTS.md)."""
-    return [sys.executable, SCAN, "--no-learn", "--no-repo-keep", "--keep", KEEP, *readmes]
+    return [sys.executable, SCAN, "--no-learn", "--no-repo-keep", "--keep", KEEP, *(["--lang", lang] if lang else []), *readmes]
+
+
+def split_readmes(readmes, folder):
+    """Each README's English part and its Italiano part as two files under folder/en and folder/it, the
+    other part blanked so line numbers stay the README's: the scanner picks one language per file, so a
+    bilingual README is swept twice, each part with its own language's rules."""
+    parts = {"en": [], "it": []}
+    for rel in readmes:
+        with open(os.path.join(ROOT, rel), encoding="utf-8") as f:
+            text = f.read()
+        cut = text.find("\n## Italiano")
+        cut = len(text) if cut < 0 else cut
+        halves = {"en": text[:cut] + "\n" * text[cut:].count("\n"), "it": "\n" * text[:cut].count("\n") + text[cut:]}
+        for lang, body in halves.items():
+            path = os.path.join(folder, lang, rel)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8", newline="\n") as f:
+                f.write(body)
+            parts[lang].append(path)
+    return parts
 
 
 def checks():
@@ -179,7 +217,9 @@ def checks():
     readmes = [os.path.relpath(p, ROOT) for p in
                [os.path.join(ROOT, "README.md")] + sorted(glob.glob(os.path.join(ROOT, "skills", "*", "README.md")))
                + sorted(glob.glob(os.path.join(ROOT, "plugins", "*", "README.md")))]
-    ok &= run("readme sweep", readme_sweep(readmes))
+    with tempfile.TemporaryDirectory() as folder:
+        for lang, paths in split_readmes(readmes, folder).items():
+            ok &= run("readme sweep (%s)" % lang, readme_sweep(paths, lang))
     docs = readmes + ["AGENTS.md", "GLOSSARY.md"] + sorted(os.path.relpath(p, ROOT) for p in glob.glob(os.path.join(ROOT, "docs", "adr", "*.md")))
     ok &= run("doc truth", [sys.executable, os.path.join(ROOT, "skills", "doc-truth", "scripts", "doctruth.py"), "--root", ROOT, *docs])
     if shutil.which("claude"):

@@ -1,0 +1,233 @@
+{
+  "request": {
+    "method": "GET",
+    "url": "https://endoflife.date/api/v1/identifiers/purl/"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "schema_version": "1.2.1",
+      "generated_at": "2026-12-17T06:45:40+00:00",
+      "total": 31,
+      "result": [
+        {
+          "identifier": "pkg:npm/%40adonisjs/core",
+          "product": {
+            "name": "adonisjs",
+            "uri": "https://endoflife.date/api/v1/products/adonisjs"
+          }
+        },
+        {
+          "identifier": "pkg:npm/aws-cdk",
+          "product": {
+            "name": "amazon-cdk",
+            "uri": "https://endoflife.date/api/v1/products/amazon-cdk"
+          }
+        },
+        {
+          "identifier": "pkg:npm/%40angular/core",
+          "product": {
+            "name": "angular",
+            "uri": "https://endoflife.date/api/v1/products/angular"
+          }
+        },
+        {
+          "identifier": "pkg:npm/angular",
+          "product": {
+            "name": "angularjs",
+            "uri": "https://endoflife.date/api/v1/products/angularjs"
+          }
+        },
+        {
+          "identifier": "pkg:npm/bootstrap",
+          "product": {
+            "name": "bootstrap",
+            "uri": "https://endoflife.date/api/v1/products/bootstrap"
+          }
+        },
+        {
+          "identifier": "pkg:npm/bun",
+          "product": {
+            "name": "bun",
+            "uri": "https://endoflife.date/api/v1/products/bun"
+          }
+        },
+        {
+          "identifier": "pkg:npm/deno",
+          "product": {
+            "name": "deno",
+            "uri": "https://endoflife.date/api/v1/products/deno"
+          }
+        },
+        {
+          "identifier": "pkg:npm/ember-source",
+          "product": {
+            "name": "emberjs",
+            "uri": "https://endoflife.date/api/v1/products/emberjs"
+          }
+        },
+        {
+          "identifier": "pkg:npm/eslint",
+          "product": {
+            "name": "eslint",
+            "uri": "https://endoflife.date/api/v1/products/eslint"
+          }
+        },
+        {
+          "identifier": "pkg:npm/express",
+          "product": {
+            "name": "express",
+            "uri": "https://endoflife.date/api/v1/products/express"
+          }
+        },
+        {
+          "identifier": "pkg:npm/%40fortawesome/fontawesome-svg-core",
+          "product": {
+            "name": "font-awesome",
+            "uri": "https://endoflife.date/api/v1/products/font-awesome"
+          }
+        },
+        {
+          "identifier": "pkg:npm/grunt",
+          "product": {
+            "name": "grunt",
+            "uri": "https://endoflife.date/api/v1/products/grunt"
+          }
+        },
+        {
+          "identifier": "pkg:npm/%40ionic/core",
+          "product": {
+            "name": "ionic",
+            "uri": "https://endoflife.date/api/v1/products/ionic"
+          }
+        },
+        {
+          "identifier": "pkg:npm/jquery-ui",
+          "product": {
+            "name": "jquery-ui",
+            "uri": "https://endoflife.date/api/v1/products/jquery-ui"
+          }
+        },
+        {
+          "identifier": "pkg:npm/jquery",
+          "product": {
+            "name": "jquery",
+            "uri": "https://endoflife.date/api/v1/products/jquery"
+          }
+        },
+        {
+          "identifier": "pkg:npm/%40nestjs/core",
+          "product": {
+            "name": "nestjs",
+            "uri": "https://endoflife.date/api/v1/products/nestjs"
+          }
+        },
+        {
+          "identifier": "pkg:npm/next",
+          "product": {
+            "name": "nextjs",
+            "uri": "https://endoflife.date/api/v1/products/nextjs"
+          }
+        },
+        {
+          "identifier": "pkg:npm/nuxt",
+          "product": {
+            "name": "nuxt",
+            "uri": "https://endoflife.date/api/v1/products/nuxt"
+          }
+        },
+        {
+          "identifier": "pkg:npm/pnpm",
+          "product": {
+            "name": "pnpm",
+            "uri": "https://endoflife.date/api/v1/products/pnpm"
+          }
+        },
+        {
+          "identifier": "pkg:npm/protractor",
+          "product": {
+            "name": "protractor",
+            "uri": "https://endoflife.date/api/v1/products/protractor"
+          }
+        },
+        {
+          "identifier": "pkg:npm/quasar",
+          "product": {
+            "name": "quasar",
+            "uri": "https://endoflife.date/api/v1/products/quasar"
+          }
+        },
+        {
+          "identifier": "pkg:npm/react-native",
+          "product": {
+            "name": "react-native",
+            "uri": "https://endoflife.date/api/v1/products/react-native"
+          }
+        },
+        {
+          "identifier": "pkg:npm/react",
+          "product": {
+            "name": "react",
+            "uri": "https://endoflife.date/api/v1/products/react"
+          }
+        },
+        {
+          "identifier": "pkg:npm/renovate",
+          "product": {
+            "name": "renovate",
+            "uri": "https://endoflife.date/api/v1/products/renovate"
+          }
+        },
+        {
+          "identifier": "pkg:npm/%40strapi/strapi",
+          "product": {
+            "name": "strapi",
+            "uri": "https://endoflife.date/api/v1/products/strapi"
+          }
+        },
+        {
+          "identifier": "pkg:npm/svelte",
+          "product": {
+            "name": "svelte",
+            "uri": "https://endoflife.date/api/v1/products/svelte"
+          }
+        },
+        {
+          "identifier": "pkg:npm/tailwindcss",
+          "product": {
+            "name": "tailwind-css",
+            "uri": "https://endoflife.date/api/v1/products/tailwind-css"
+          }
+        },
+        {
+          "identifier": "pkg:npm/tarteaucitronjs",
+          "product": {
+            "name": "tarteaucitron",
+            "uri": "https://endoflife.date/api/v1/products/tarteaucitron"
+          }
+        },
+        {
+          "identifier": "pkg:npm/vue",
+          "product": {
+            "name": "vue",
+            "uri": "https://endoflife.date/api/v1/products/vue"
+          }
+        },
+        {
+          "identifier": "pkg:npm/vuetify",
+          "product": {
+            "name": "vuetify",
+            "uri": "https://endoflife.date/api/v1/products/vuetify"
+          }
+        },
+        {
+          "identifier": "pkg:npm/yarn",
+          "product": {
+            "name": "yarn",
+            "uri": "https://endoflife.date/api/v1/products/yarn"
+          }
+        }
+      ]
+    }
+  }
+}

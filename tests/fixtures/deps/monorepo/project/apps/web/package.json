@@ -1,0 +1,9 @@
+{
+  "name": "@mono/web",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "@mono/ui": "file:../../packages/ui",
+    "minimist": "1.2.5"
+  }
+}

@@ -1,0 +1,33 @@
+version: 1
+creator: xdebug 3.3.2 (PHP 8.3.7)
+cmd: /project/bench.php
+part: 1
+positions: line
+
+events: Time_(10ns) Memory_(bytes)
+
+fl=(1) php:internal
+fn=(1) php::in_array
+4 2000000 0
+
+fl=(1)
+fn=(1)
+4 3000000 0
+
+fl=(2) /project/common.php
+fn=(2) common
+3 1000000 4096
+cfl=(1)
+cfn=(1)
+calls=2 0 0
+4 5000000 0
+
+fl=(3) /project/bench.php
+fn=(3) {main}
+1 200000 8192
+cfl=(2)
+cfn=(2)
+calls=1 0 0
+6 6000000 4096
+
+summary: 6200000 12288

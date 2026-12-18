@@ -1,0 +1,22 @@
+{
+  "name": "@shopfront/web",
+  "version": "1.0.0",
+  "private": true,
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "@acme-internal/logger": "^1.2.0",
+    "@shopfront/design-tokens": "^2.3.0",
+    "chart-kit": "^1.4.0",
+    "legacy-charts": "github:shopfront/legacy-charts#v2.0.1",
+    "local-utils": "file:./packages/local-utils",
+    "lodash": "^4.17.20",
+    "minimist": "1.2.5",
+    "vue": "2.7.16"
+  },
+  "devDependencies": {
+    "chalk": "^4.1.2",
+    "semver": "~7.5.1"
+  }
+}

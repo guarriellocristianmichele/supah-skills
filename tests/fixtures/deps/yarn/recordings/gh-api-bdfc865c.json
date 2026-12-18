@@ -1,0 +1,227 @@
+{
+  "request": {
+    "command": [
+      "gh",
+      "api",
+      "repos/chalk/chalk/releases?per_page=30&page=1",
+      "--jq",
+      "[.[] | {tag_name, html_url, body, prerelease, draft}]"
+    ],
+    "cwd": "."
+  },
+  "response": {
+    "exit": 0,
+    "stdout": [
+      {
+        "body": "- Fix inconsistent coercion of two arguments  9c93a04\r\n\r\n---\r\n\r\nhttps://github.com/chalk/chalk/compare/v6.0.0...v6.0.1",
+        "draft": false,
+        "html_url": "https://github.com/chalk/chalk/releases/tag/v6.0.1",
+        "prerelease": false,
+        "tag_name": "v6.0.1"
+      },
+      {
+        "body": "### Breaking\r\n\r\n- Require Node.js 22  8a94e0e\r\n\r\n### Improvements\r\n\r\n- Add underline styles and underline colors (#689)  4c304dd\r\n- Improve performance  5729845 fa5cff2\r\n\r\n### Fixes\r\n\r\n- Treat a numeric `FORCE_COLOR` as an exact level (#688)  e912931\r\n- Downsample `ansi256()` and `bgAnsi256()` to 16 colors at level 1 (#687)  ff549c5\r\n\r\n---\r\n\r\nhttps://github.com/chalk/chalk/compare/v5.6.2...v6.0.0",
+        "draft": false,
+        "html_url": "https://github.com/chalk/chalk/releases/tag/v6.0.0",
+        "prerelease": false,
+        "tag_name": "v6.0.0"
+      },
+      {
+        "body": "- Fix vulnerability in 5.6.1, see: https://github.com/chalk/chalk/issues/656",
+        "draft": false,
+        "html_url": "https://github.com/chalk/chalk/releases/tag/v5.6.2",
+        "prerelease": false,
+        "tag_name": "v5.6.2"
+      },
+      {
+        "body": "- Make WezTerm terminal use true color  a8f5bf7\r\n\r\n---\r\n\r\nhttps://github.com/chalk/chalk/compare/v5.5.0...v5.6.0",
+        "draft": false,
+        "html_url": "https://github.com/chalk/chalk/releases/tag/v5.6.0",
+        "prerelease": false,
+        "tag_name": "v5.6.0"
+      },
+      {
+        "body": "- Make Ghostty terminal use true color (#653)  79ee2d3\r\n\r\n---\r\n\r\nhttps://github.com/chalk/chalk/compare/v5.4.1...v5.5.0",
+        "draft": false,
+        "html_url": "https://github.com/chalk/chalk/releases/tag/v5.5.0",
+        "prerelease": false,
+        "tag_name": "v5.5.0"
+      },
+      {
+        "body": "- Fix `navigator` not defined `ReferenceError` (#642)  4ebb62d\r\n\r\nhttps://github.com/chalk/chalk/compare/v5.4.0...v5.4.1",
+        "draft": false,
+        "html_url": "https://github.com/chalk/chalk/releases/tag/v5.4.1",
+        "prerelease": false,
+        "tag_name": "v5.4.1"
+      },
+      {
+        "body": "- Update `CIRCLECI` environments to return level 3 color support  f838120\r\n\r\nhttps://github.com/chalk/chalk/compare/v5.3.0...v5.4.0",
+        "draft": false,
+        "html_url": "https://github.com/chalk/chalk/releases/tag/v5.4.0",
+        "prerelease": false,
+        "tag_name": "v5.4.0"
+      },
+      {
+        "body": "- Add `sideEffects` field to package.json  5aafc0a\r\n- Add support for Gitea Actions (#603)  29b8569\r\n\r\nhttps://github.com/chalk/chalk/compare/v5.2.0...v5.3.0",
+        "draft": false,
+        "html_url": "https://github.com/chalk/chalk/releases/tag/v5.3.0",
+        "prerelease": false,
+        "tag_name": "v5.3.0"
+      },
+      {
+        "body": "- Improve Deno compatibility (#579)  7443e9f\r\n- Detect true-color support for GitHub Actions (#579)  7443e9f\r\n- Detect true-color support for Kitty terminal (#579)  7443e9f\r\n- Fix test for Azure DevOps environment (#579)  7443e9f\r\n\r\nhttps://github.com/chalk/chalk/compare/v5.1.2...v5.2.0",
+        "draft": false,
+        "html_url": "https://github.com/chalk/chalk/releases/tag/v5.2.0",
+        "prerelease": false,
+        "tag_name": "v5.2.0"
+      },
+      {
+        "body": "- Fix exported styles names (#569)  a34bcf6\r\n\r\nhttps://github.com/chalk/chalk/compare/v5.1.1...v5.1.2",
+        "draft": false,
+        "html_url": "https://github.com/chalk/chalk/releases/tag/v5.1.2",
+        "prerelease": false,
+        "tag_name": "v5.1.2"
+      },
+      {
+        "body": "- Improved the names of exports introduced in 5.1.0 (#567)  6e0df05\r\n  - We of course preserved the old names.\r\n\r\nhttps://github.com/chalk/chalk/compare/v5.1.0...v5.1.1",
+        "draft": false,
+        "html_url": "https://github.com/chalk/chalk/releases/tag/v5.1.1",
+        "prerelease": false,
+        "tag_name": "v5.1.1"
+      },
+      {
+        "body": "- Expose style names (#566)  d7d7571\r\n\r\nhttps://github.com/chalk/chalk/compare/v5.0.1...v5.1.0",
+        "draft": false,
+        "html_url": "https://github.com/chalk/chalk/releases/tag/v5.1.0",
+        "prerelease": false,
+        "tag_name": "v5.1.0"
+      },
+      {
+        "body": "- Add `main` field to package.json for backwards compatibility with some developer tools  85f7e96\r\n\r\nhttps://github.com/chalk/chalk/compare/v5.0.0...v5.0.1",
+        "draft": false,
+        "html_url": "https://github.com/chalk/chalk/releases/tag/v5.0.1",
+        "prerelease": false,
+        "tag_name": "v5.0.1"
+      },
+      {
+        "body": "### Breaking\r\n\r\n- **This package is now pure ESM. Please [read this](https://gist.github.com/sindresorhus/a39789f98801d908bbc7ff3ecc99d99c).**\r\n\t- If you use TypeScript, you need to use TypeScript 4.7 or later. [Why.](https://github.com/microsoft/TypeScript/issues/46452)\r\n\t- If you use a bundler, make sure it supports ESM and that you have correctly configured it for ESM.\r\n\t- The Chalk issue tracker is not a support channel for your favorite build/bundler tool.\r\n\t- It's totally fine to stay on Chalk v4. It's been stable for years.\r\n- Require Node.js 12.20  fa16f4e\r\n- Move some properties off the default export to individual named exports:\r\n\t- `chalk.Instance` → `Chalk`\r\n\t- `chalk.supportsColor` → `supportsColor`\r\n\t- `chalk.stderr` → `chalkStderr`\r\n\t- `chalk.stderr.supportsColor` → `supportsColorStderr`\r\n- Remove `.keyword()`, `.hsl()`, `.hsv()`, `.hwb()`, and `.ansi()` coloring methods (#433)  4cf2e40\r\n\t- These were not commonly used and added a lot of bloat to Chalk. You can achieve the same by using the [`color-convert` package](https://github.com/Qix-/color-convert).\r\n\t- [How to migrate from `.keyword()`](https://github.com/chalk/chalk/issues/659)\r\n- The tagged template literal support moved into a separate package: [`chalk-template`](https://github.com/chalk/chalk-template) (#524)  c987c61\r\n```diff\r\n-import chalk from 'chalk';\r\n+import chalkTemplate from 'chalk-template';\r\n\r\n-chalk`2 + 3 = {bold ${2 + 3}}`;\r\n+chalkTemplate`2 + 3 = {bold ${2 + 3}}`;\r\n```\r\n\r\n### Improvements\r\n\r\n- Bundle dependencies  04fdbd6\r\n\t- This means Chalk no longer has any dependencies 🎉\r\n- [The install size is less than half of v4.](https://packagephobia.com/result?p=chalk)\r\n- Add `overline` style  (#433)  4cf2e40\r\n- Preserve function prototype methods (#434)  0fba91b\r\n\r\nhttps://github.com/chalk/chalk/compare/v4.1.0...v5.0.0",
+        "draft": false,
+        "html_url": "https://github.com/chalk/chalk/releases/tag/v5.0.0",
+        "prerelease": false,
+        "tag_name": "v5.0.0"
+      },
+      {
+        "body": "- Readme updates",
+        "draft": false,
+        "html_url": "https://github.com/chalk/chalk/releases/tag/v4.1.2",
+        "prerelease": false,
+        "tag_name": "v4.1.2"
+      },
+      {
+        "body": "- Readme updates https://github.com/chalk/chalk/commit/89e9e3a5b0601f4eda4c3a92acd887ec836d0175",
+        "draft": false,
+        "html_url": "https://github.com/chalk/chalk/releases/tag/v4.1.1",
+        "prerelease": false,
+        "tag_name": "v4.1.1"
+      },
+      {
+        "body": "- Support template literals for nested calls (#392)  09ddbad\r\n\r\nhttps://github.com/chalk/chalk/compare/v4.0.0...v4.1.0",
+        "draft": false,
+        "html_url": "https://github.com/chalk/chalk/releases/tag/v4.1.0",
+        "prerelease": false,
+        "tag_name": "v4.1.0"
+      },
+      {
+        "body": "### Breaking\r\n\r\n- Require Node.js 10  61999a4\r\n- Change the `Level` TypeScript type to be a union instead of enum  f0f4638\r\n```diff\r\n-if (chalk.level > Level.None) {}\r\n+if (chalk.level > 0) {}\r\n```\r\n\r\n### Improvements\r\n\r\n- Use `Object.setPrototypeOf` as `__proto__` could potentially be disabled (#387)  63469d3\r\n\r\nhttps://github.com/chalk/chalk/compare/v3.0.0...v4.0.0",
+        "draft": false,
+        "html_url": "https://github.com/chalk/chalk/releases/tag/v4.0.0",
+        "prerelease": false,
+        "tag_name": "v4.0.0"
+      },
+      {
+        "body": "<img src=\"https://user-images.githubusercontent.com/170270/68524554-0d375b80-02fb-11ea-97a9-27e15fc8ccc6.gif\" width=\"250\" height=\"250\" align=\"right\"> **This release has been in development for more than a year and [massively improves performance](https://github.com/chalk/chalk/pull/337) and [the time it takes to import Chalk](https://github.com/chalk/chalk/pull/358).**\r\n\r\nThanks to @stroncium for his hard work on this. 🙌\r\n\r\n### Breaking\r\n\r\n- Require Node.js 8  3ef170b\r\n- Remove the `.enabled` property in favor of [`.level`](https://github.com/chalk/chalk#chalklevel) (#356)  1f77953\r\n\t- Why: It was confusing to users to have two properties for detecting color support.\r\n\t- Migrate:\r\n```diff\r\n-if (chalk.enabled) {}\r\n+if (chalk.level > 0) {}\r\n```\r\n- Remove `chalk.constructor()` in favor of `chalk.Instance()` (#322)  de2f4cd\r\n\t- Migrate:\r\n```diff\r\n-new chalk.constructor({level: 1});\r\n+new chalk.Instance({level: 1})\r\n```\r\n\r\n### Minor breaking\r\n\r\n- Use CommonJS-compatible export in TypeScript definition (#344)  98628d9\r\n\t- Why: Faking default export for TypeScript [broke IntelliSense for JavaScript](https://github.com/sindresorhus/mem/issues/31).\r\n\t- Migrate:\r\n```diff\r\n-import chalk from 'chalk';\r\n+import chalk = require('chalk');\r\n```\r\n- Drop built-in Flow type definition  d3be9c6\r\n\t- Why: None of us use Flow and we were not good at maintaining the type definition. You can get the types at [flow-typed](https://github.com/flow-typed/flow-typed) *(needs to be updated to Chalk v3, open an issue on `flow-typed`)*.\r\n- Rename the `ChalkOptions` TypeScript type to `Options` cf66156\r\n- Remove `dim` style workaround for Windows (#331)  cd5de7a\r\n\t- Why: The issue was fixed in newer Windows 10 builds.\r\n- Remove the `blue` color workaround for Windows (#330)  2ca015c\r\n\t- Why: The issue was fixed in newer Windows 10 builds.\r\n\r\n### Enhancements\r\n\r\n- Massively improve performance! (#337)  c08417e\r\n- Improve require speed (#358)  61aca7c\r\n- Add [`chalk.stderr`](https://github.com/chalk/chalk#chalkstderr-and-chalkstderrsupportscolor) for printing to stderr (#359)  2a53389\r\n- Add `blackBright` color. It's the same as the `gray` color, but added for consistency. c25c32a\r\n- Fix support for bracketed Unicode escapes in template literals (#350)  9830948\r\n- Export TypeScript types for colors and modifiers (#357)  6b4d206\r\n- Add `ansi256` and `bgAnsi256` to TypeScript declaration (#368)  fb8e85a\r\n- Add `ansi` and `bgAnsi` to TypeScript declaration (#369)  18c280d\r\n\r\n### Color detection\r\n\r\n- The `FORCE_COLOR` environment variable can now be used to force a certain color level (#315)  af4a078\r\n- Add support for GitHub Actions in the color detection https://github.com/chalk/supports-color/commit/79d13032e2aa7a011f1c8badc866bcf4bc500f7a\r\n- Give `TERM=dumb` higher priority in the color detection https://github.com/chalk/supports-color/commit/8d6a7b5830a96858a95ce9cfee1840dc30a3e837\r\n- Add support for VT220 in the color detection https://github.com/chalk/supports-color/commit/ed0fe39d600ff1c286b3948abbef88eaef4f8f27\r\n\r\n### Fixes\r\n\r\n- Fix support for nested styles (#335)  87156ce\r\n- Fix const enum for TypeScript (#364)  4e65299\r\n- Fix TypeScript type for `supportsColor` which is top‑level only (#342)  b3e9b91\r\n- Fix TypeScript type for `chalk.supportsColor` (#347)  d82b2a6\r\n- Fix TypeScript type for tagged template literal argument to accept `unknown` instead of just `string` (#316)  7f6e563\r\n\r\nhttps://github.com/chalk/chalk/compare/v2.4.1...v3.0.0\r\n",
+        "draft": false,
+        "html_url": "https://github.com/chalk/chalk/releases/tag/v3.0.0",
+        "prerelease": false,
+        "tag_name": "v3.0.0"
+      },
+      {
+        "body": "**While this is a beta release, the code is well-tested and fairly stable.<br>We encourage you to test it out and [report any issues](https://github.com/chalk/chalk/issues/366).**\r\n\r\n```\r\n$ npm install chalk@3.0.0-beta.2\r\n```\r\n\r\nSee the [beta 1](https://github.com/chalk/chalk/releases/tag/v3.0.0-beta.1) release notes for more.\r\n\r\n---\r\n\r\n- Add `ansi256` and `bgAnsi256` to TypeScript declarations (#368)  fb8e85a\r\n\r\nhttps://github.com/chalk/chalk/compare/v3.0.0-beta.1...v3.0.0-beta.2\r\n",
+        "draft": false,
+        "html_url": "https://github.com/chalk/chalk/releases/tag/v3.0.0-beta.2",
+        "prerelease": true,
+        "tag_name": "v3.0.0-beta.2"
+      },
+      {
+        "body": "This release has been in development for more than a year and [massively improves performance](https://github.com/chalk/chalk/pull/337) and [the time it takes to import Chalk](https://github.com/chalk/chalk/pull/358). Thanks to @stroncium for his hard work on this.\r\n\r\n---\r\n\r\n**While this is a beta release, the code is well-tested and fairly stable.<br>We encourage you to test it out and [report any issues](https://github.com/chalk/chalk/issues/366).**\r\n\r\n```\r\n$ npm install chalk@3.0.0-beta.1\r\n```\r\n\r\n---\r\n\r\n### Breaking\r\n\r\n- Require Node.js 8  3ef170b\r\n- Remove the `.enabled` property in favor of [`.level`](https://github.com/chalk/chalk#chalklevel) (#356)  1f77953\r\n\t- Why: It was confusing to users to have two properties for this.\r\n\t- Migrate:\r\n```diff\r\n-if (chalk.enabled) {}\r\n+if (chalk.level > 0) {}\r\n```\r\n- Remove `chalk.constructor()` in favor of `chalk.Instance()` (#322)  de2f4cd\r\n\t- Migrate:\r\n```diff\r\n-new chalk.constructor({level: 1});\r\n+new chalk.Instance({level: 1})\r\n```\r\n\r\n### Minor breaking\r\n\r\n- Use CommonJS-compatible export in TypeScript definition (#344)  98628d9\r\n\t- Why: Faking default export for TypeScript [broke IntelliSense for JavaScript](https://github.com/sindresorhus/mem/issues/31).\r\n\t- Migrate:\r\n```diff\r\n-import chalk from 'chalk';\r\n+import chalk = require('chalk');\r\n```\r\n- Drop built-in Flow type definition  d3be9c6\r\n\t- Why: None of us use Flow and we were not good at maintaining the type definition. You can get the types at [flow-typed](https://github.com/flow-typed/flow-typed) *(needs to be updated to Chalk v3)*.\r\n- Rename the `ChalkOptions` TypeScript type to `Options` cf66156\r\n- Remove `dim` style workaround for Windows (#331)  cd5de7a\r\n\t- Why: The issue was fixed in newer Windows 10 builds.\r\n- Remove the `blue` color workaround for Windows (#330)  2ca015c\r\n\t- Why: The issue was fixed in newer Windows 10 builds.\r\n\r\n### Enhancements\r\n\r\n- Massively improve performance (#337)  c08417e\r\n- Improve require speed (#358)  61aca7c\r\n- Add [`chalk.stderr`](https://github.com/chalk/chalk#chalkstderr-and-chalkstderrsupportscolor) for printing to stderr (#359)  2a53389\r\n- Add `blackBright` color. It's the same as the `gray` color, but added for consistency. c25c32a\r\n- Fix support for bracketed Unicode escapes in template literals (#350)  9830948\r\n- Export TypeScript types for colors and modifiers (#357)  6b4d206\r\n\r\n### Color detection\r\n\r\n- The `FORCE_COLOR` environment variable can now be used to force a certain color level (#315)  af4a078\r\n- Add support for GitHub Actions in the color detection https://github.com/chalk/supports-color/commit/79d13032e2aa7a011f1c8badc866bcf4bc500f7a\r\n- Give `TERM=dumb` higher priority in the color detection https://github.com/chalk/supports-color/commit/8d6a7b5830a96858a95ce9cfee1840dc30a3e837\r\n- Add support for VT220 in the color detection https://github.com/chalk/supports-color/commit/ed0fe39d600ff1c286b3948abbef88eaef4f8f27\r\n\r\n### Fixes\r\n\r\n- Fix support for nested styles (#335)  87156ce\r\n- Fix const enum for TypeScript (#364)  4e65299\r\n- Fix TypeScript type for `supportsColor` which is top‑level only (#342)  b3e9b91\r\n- Fix TypeScript type for `chalk.supportsColor` (#347)  d82b2a6\r\n- Fix TypeScript type for tagged template literal argument to accept `unknown` instead of just `string` (#316)  7f6e563\r\n\r\nhttps://github.com/chalk/chalk/compare/v2.4.1...v3.0.0-beta.1\r\n",
+        "draft": false,
+        "html_url": "https://github.com/chalk/chalk/releases/tag/v3.0.0-beta.1",
+        "prerelease": true,
+        "tag_name": "v3.0.0-beta.1"
+      },
+      {
+        "body": "- Strict mode in Flow definition (#309) https://github.com/chalk/chalk/commit/f95d9ec8c92329fd087fbd3ecb7a87d0e8345b59\r\n\r\n---\r\n\r\n*This release is done from the [`v2-release`](https://github.com/chalk/chalk/commits/v2-release) branch, as `master` branch targets the work-in-progress v3 release.*",
+        "draft": false,
+        "html_url": "https://github.com/chalk/chalk/releases/tag/v2.4.2",
+        "prerelease": false,
+        "tag_name": "v2.4.2"
+      },
+      {
+        "body": "- Improved Flow type definition for CommonJS interop.\r\n\r\nhttps://github.com/chalk/chalk/compare/v2.4.0...v2.4.1",
+        "draft": false,
+        "html_url": "https://github.com/chalk/chalk/releases/tag/v2.4.1",
+        "prerelease": false,
+        "tag_name": "v2.4.1"
+      },
+      {
+        "body": "- Added Flow type definitions. https://github.com/chalk/chalk/commit/7c6f83f719b241b7a1a1cd54b256d123e53eab4a\r\n\r\nhttps://github.com/chalk/chalk/compare/v2.3.2...v2.4.0",
+        "draft": false,
+        "html_url": "https://github.com/chalk/chalk/releases/tag/v2.4.0",
+        "prerelease": false,
+        "tag_name": "v2.4.0"
+      },
+      {
+        "body": "- Fixed detection of color support for VSCode debug console. https://github.com/chalk/supports-color/commit/b764af94766fd44e8a2ebf690c1c1b2e86d61328\r\n- Fixed detection of 24M colors in Konsole. https://github.com/chalk/supports-color/commit/d6e08c83d0e24241cb7d24206ef8753e839103eb\r\n- Fixed using `chalk.ansi256` when in a terminal with 256-color level support. https://github.com/chalk/ansi-styles/commit/1ac7472f8bb4f583299b6d5ef87a383f7b564b4b\r\n\r\nhttps://github.com/chalk/chalk/compare/v2.3.1...v2.3.2",
+        "draft": false,
+        "html_url": "https://github.com/chalk/chalk/releases/tag/v2.3.2",
+        "prerelease": false,
+        "tag_name": "v2.3.2"
+      },
+      {
+        "body": "- Calculate proper `level` when forcing color. https://github.com/chalk/supports-color/commit/b16e9a4b9f13b3930e184e2f582b55091216fe47\r\n- Detect 16m color support on Windows >=10.0.14931. https://github.com/chalk/supports-color/commit/cf7bd05b814246e76c7f09bdb8e14a2ee581a2dd\r\n\r\nhttps://github.com/chalk/chalk/compare/v2.3.0...v2.3.1",
+        "draft": false,
+        "html_url": "https://github.com/chalk/chalk/releases/tag/v2.3.1",
+        "prerelease": false,
+        "tag_name": "v2.3.1"
+      },
+      {
+        "body": "- Added a `.visible()` method for emitting text only when Chalk is enabled. This can be useful for purely cosmetic content that shouldn't be shown when there are no colors, like when piping the output. https://github.com/chalk/chalk/commit/dc092b4a5f5ca77dd1e22607cdf2fdd388803064\r\n- TypeScript type definitions improvements. https://github.com/chalk/chalk/commit/7be154c074026f77b99e7d854b3a4cdd5e4ae502\r\n\r\nhttps://github.com/chalk/chalk/compare/v2.2.0...v2.3.0",
+        "draft": false,
+        "html_url": "https://github.com/chalk/chalk/releases/tag/v2.3.0",
+        "prerelease": false,
+        "tag_name": "v2.3.0"
+      },
+      {
+        "body": "Chalk now comes with TypeScript type definitions built-in. https://github.com/chalk/chalk/commit/f653b061d6fbdb1c7224f7d80476391202c47877\r\nNote: It's incompatible with `@types/chalk` if you're currently using that: https://github.com/chalk/chalk/issues/215\r\n\r\nhttps://github.com/chalk/chalk/compare/v2.1.0...v2.2.0",
+        "draft": false,
+        "html_url": "https://github.com/chalk/chalk/releases/tag/v2.2.0",
+        "prerelease": false,
+        "tag_name": "v2.2.0"
+      },
+      {
+        "body": "\r\n![version 2](https://user-images.githubusercontent.com/170270/27715287-7c5b1b0e-5d36-11e7-8536-b5cd061d5caf.gif)\r\n\r\n\r\n> Chalk is a [Node.js](https://nodejs.org) module for styling and colorizing terminal output.\r\n\r\nTwo years ago, @qix- [asked me about adding 256/Truecolor support to Chalk](https://twitter.com/IAmQix/status/613445958777507840). He soon after joined the Chalk team. And now we’re finally able to ship Truecolor support in Chalk!\r\n\r\nChalk has had an immense growth since the [1.0.0 release](https://github.com/chalk/chalk/releases/tag/v1.0.0) in 2015. It's now trusted by more than 17.000 packages, up from 3000, and it's the 5th most depended upon package on npm.\r\n\r\n## Highlights\r\n\r\n### Breaking changes\r\n\r\n- Requires Node.js 4 or later.\r\n- Removed `chalk.hasColor()`. Use the [`has-ansi`](https://github.com/chalk/has-ansi) package directly instead. https://github.com/chalk/chalk/commit/04cae226cc0fc11fd7898f3fa91fdc4a3b3e496b\r\n- Removed `chalk.stripColor()`. Use the [`strip-ansi`](https://github.com/chalk/strip-ansi) package directly instead. https://github.com/chalk/chalk/commit/04cae226cc0fc11fd7898f3fa91fdc4a3b3e496b\r\n- Removed `chalk.styles`. Use the [`ansi-styles`](https://github.com/chalk/ansi-styles) package directly instead. https://github.com/chalk/chalk/commit/870249689acc6b04e81e96d2c09c39b76c640a94\r\n\r\n### 256/Truecolor support\r\n\r\n![chalk rainbow](https://user-images.githubusercontent.com/170270/27715291-8106fa38-5d36-11e7-9623-47bfc5e9cca3.gif)\r\n\r\n\r\nChalk now supports [256 colors and Truecolor (16 million colors)](https://github.com/chalk/chalk#256-and-truecolor-color-support). Terminal apps like [Hyper](https://hyper.is) and [iTerm](https://www.iterm2.com/) supports Truecolor, enabling you to create really immersive CLI experiences. Chalk is smart enough to downsample the colors to whatever the terminal supports, so you can use any colors without having to think whether it's supported or not.\r\n\r\n[Read more in the docs.](https://github.com/chalk/chalk#256-and-truecolor-color-support)\r\n\r\nhttps://github.com/chalk/chalk/commit/cb3f2308e17cd2878d2722db7762bdc725e9ff48\r\n\r\n### Tagged template literal\r\n\r\nChalk now ships with a [tagged template literal](http://exploringjs.com/es6/ch_template-literals.html#_tagged-template-literals) that makes it much nicer to create long strings with lots of different styling.\r\n\r\n```js\r\nconst name = 'Sindre';\r\nconsole.log(chalk`{bold Hello ${name}}`);\r\n```\r\n\r\n[Read more in the docs.](https://github.com/chalk/chalk#tagged-template-literal)\r\n\r\nhttps://github.com/chalk/chalk/commit/f66271e01a901470a3d5afcb3feae552848ccf0c\r\n\r\n### Other\r\n\r\n- Added bright color variants. https://github.com/chalk/ansi-styles/commit/d1d855e75b9178700312d4076a42b510c9e0c289\r\n- Fixed a bleed issue on macOS. https://github.com/chalk/chalk/commit/05f87e25e108726ee469aa56cc88fcc160a911ed\r\n- Added support for 256 color output on Windows 10 build 10586 or newer. https://github.com/chalk/supports-color/commit/340588ef8225d294d72aea7dd3343287220ed093\r\n\r\n\r\n## All changes\r\n\r\nhttps://github.com/chalk/chalk/compare/v1.1.3...v2.0.0\r\n\r\n\r\n---\r\n\r\nMade with ♥ by [Josh](https://github.com/Qix-), [Sindre](https://github.com/sindresorhus), and all our wonderful [contributors](https://github.com/sindresorhus/chalk/graphs/contributors).\r\n",
+        "draft": false,
+        "html_url": "https://github.com/chalk/chalk/releases/tag/v2.0.0",
+        "prerelease": false,
+        "tag_name": "v2.0.0"
+      },
+      {
+        "body": "Fixes a very strange issue with using the same name for a variable and its assigned function. https://github.com/chalk/chalk/issues/81\r\n\r\nProbably a V8 bug.\r\n",
+        "draft": false,
+        "html_url": "https://github.com/chalk/chalk/releases/tag/v1.1.1",
+        "prerelease": false,
+        "tag_name": "v1.1.1"
+      }
+    ]
+  }
+}

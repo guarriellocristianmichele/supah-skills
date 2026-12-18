@@ -19,12 +19,24 @@ Any way code gets used: static or dynamic import, string reference, entrypoint, 
 _Avoid_: usage, caller (a caller is one kind of reach path)
 
 **Ledger**:
-The directory that holds an audit's state across sessions (`.slop-audit/` for code, `.slop-design/` for design); the single source of truth for findings and batches.
+The directory that holds an audit's state across sessions (`.slop-audit/` for code, `.slop-design/` for design, `.deps-review/` for dependencies); the single source of truth for findings and batches.
 _Avoid_: cache, report, state file
 
+**Infrastructure row**:
+An inventory row of the code audit for one kind of infrastructure file (`infra:ci`, `infra:docker`, `infra:compose`, `infra:env`), judged by `dead-config`, `duplicate-config` and `unpinned-input` while its files stay reach paths for the source rows.
+_Avoid_: config module, ops module
+
 **Batch**:
-A small group of findings fixed and reverted together, and published as one issue: in a code plan, one category in one area; in a design plan, a token/component, surface or handoff batch, worked by `sweep B<n>` (a handoff batch by `craft <surface>`).
+A small group of findings fixed and reverted together, and published as one issue: in a code plan, one category in one area; in a design plan, a token/component, surface or handoff batch, worked by `sweep B<n>` (a handoff batch by `craft <surface>`); in a dependency plan, upgrades applied and tested together by `upgrade B<n>`: a manifest's security fixes, its patch and minor upgrades, or one major upgrade (with the packages released alongside it or required by its target version).
 _Avoid_: ticket (the tracker's word), PR, chunk
+
+**Report-only**:
+A finding that is falsified, reported and kept in the ledger while `plan` puts it in no batch: every finding of a new model-judged category until a judged sample measures its precision at 70% or more, an `inconsistent-errors` finding with no written convention, and every `unpinned-input` finding for good.
+_Avoid_: advisory, warning-only
+
+**Configured analyzer**:
+A type checker or linter the project's own configuration sets up (PHPStan, Psalm, tsc, ruff, eslint); the code audit runs it at the configured level only, and each error it reports in an audited file is an `analyzer-debt` finding whose verdict the audit leaves standing.
+_Avoid_: linter pass, extra analyzer
 
 **Map issue**:
 The one issue per plan that lists every published batch in order with its blockers, under the plan's coverage and finding counts; each batch's issue links to it.
@@ -33,6 +45,10 @@ _Avoid_: epic, tracking issue
 **Issue marker**:
 The hidden comment that ends a published issue and names the skill, the batch and its findings (`<!-- ai-slop-design batch B4 · DS-021 -->`), by which a re-run publish finds the issue again instead of opening a second.
 _Avoid_: tag, label (labels are the tracker's)
+
+**Report issue**:
+The one issue a scheduled run keeps (`<!-- ai-slop-audit: report -->`, `<!-- deps-review report -->`): its body holds the open findings outside the batches and the commit of the run that last wrote it, the state the next run reads from a fresh clone; each run that changes something adds one comment with the new and gone findings.
+_Avoid_: weekly issue, digest
 
 **Fallout**:
 Imports, types and exports that become unused because of a fix, removed with it.
@@ -44,7 +60,7 @@ _Avoid_: edge, input layer
 
 **Handoff**:
 Work passed to whoever owns its cure instead of being patched where it was found. Three senses, told apart by where the word sits:
-- _Status_ (`handoff:<skill>` on a code audit finding): the cure is a new interface rather than a removal, so the finding goes to design work (`handoff:improve-codebase-architecture`, `handoff:design`); or another skill owns it, as frontend duplication is marked `handoff:ai-slop-design` once the design audit's ledger exists and its inventory holds every file of the group.
+- _Status_ (`handoff:<skill>` on a code audit finding): the cure is a new interface rather than a removal, so the finding goes to design work (`handoff:codebase-design` when that skill is installed, `handoff:design` otherwise; every `shallow-module` finding starts there); or another skill owns it, as frontend duplication is marked `handoff:ai-slop-design` once the design audit's ledger exists and its inventory holds every file of the group.
 - _Keep reason_ (`handoff` after a `chosen` verdict in a design keep file): the whole page sits in a lane and needs a new direction from `craft <surface>`, not a patch.
 - _Batch kind_ (`handoff` in a design plan's batch heading): one lane and every surface in it, worked by a restyle; see **Handoff batch**.
 _Avoid_: rejection, deferral
@@ -143,6 +159,58 @@ _Avoid_: rating, score label, Likert point
 Comparing what real people did (interviews, a smoke test, pre-sales) with what the panel predicted for the same offer, and storing the ratio in the project's `.buyer-panel/grounding.jsonl` so later rounds of every panel show a corrected figure.
 _Avoid_: validation, calibration (calibration means the scanners' corpora here)
 
+**Reason-giver**:
+A buyer whose base answer was PASS for the reason a `fix` round targets; only they see the changed offer in its screening rounds.
+_Avoid_: objector, detractor
+
+### Dependencies
+
+**Network choice**:
+What deps-review may send, asked once before the first call and kept in its ledger: `allow` (package manager commands, plus OSV, the public registry, GitHub releases through `gh api` and endoflife.date), `package-manager` (the commands only) or `offline` (nothing).
+_Avoid_: consent, opt-in, online mode
+
+**Private package**:
+A dependency whose name must not leave the machine: the project's own scope, a scope or registry configured elsewhere than the public registry, a path, workspace, VCS, URL or alias dependency. Listed in the report as `not sent`, with its reason.
+_Avoid_: internal package, secret
+
+**Recording**:
+One saved call (a package manager command, a `gh api` call or an HTTP request) and its answer, replayed in place of the real call when `DEPS_REVIEW_REPLAY` names its folder. With `DEPS_REVIEW_RECORD` naming the same folder, only the calls missing a recording run for real and are saved.
+_Avoid_: mock, stub, cassette
+
+**Upgrade impact**:
+What one upgrade brings and costs, attached to its outdated finding: benefits quoted from the release notes or advisories with their link, the breaking changes the releases announce, and the evidence, each changed API found in the code with file and line.
+_Avoid_: changelog summary, risk score
+
+**Pull request verdict**:
+deps-review's judgement on one open Dependabot or Renovate pull request, from the upgrade impact at the pull request's version: `merge`, `update-code`, `check` or `wait`, with its reasons. A verdict advises; the developer merges.
+_Avoid_: approval, auto-merge
+
+**Advisory**:
+A published vulnerability record for a package version (from the package manager's audit or OSV), with its id, severity, link and first fixed version; deps-review reports each one it finds in an installed version.
+_Avoid_: CVE (one kind of id), vulnerability alert, warning
+
+**Test baseline**:
+The project's test results recorded before the first change (`checks.json` in `.deps-review/`, `checks.md` in `.slop-audit/`, `base.json` for perf-check's timings): the commit, the commands and every failing test by name, so a change is judged against what already failed.
+_Avoid_: snapshot, golden run
+
+**Scheduled run**:
+A run started by a timer instead of a person (a cloud scheduled task, cron or Task Scheduler), from a fresh clone; it asks nobody, writes only its ledger and one report issue, and changes no code.
+_Avoid_: cron job (one way to start it), background run
+
+### Docs and tests
+
+**Claim**:
+Anything a doc says the repository has (a linked file, a heading, a script, a flag, an npm script, a make target, an environment variable the code reads), which doc-truth checks against the repository.
+_Avoid_: statement, assertion (a test's word)
+
+**Mutant**:
+The code with one small change (`<` to `<=`, a return value dropped, a call removed), run against the project's tests by mutation-check.
+_Avoid_: variant, fault
+
+**Survivor**:
+A mutant every test still passes on: either equivalent (no input tells it from the code) or a gap, a behaviour no test checks.
+_Avoid_: escaped bug, miss
+
 ### Orchestration
 
 **Job**:
@@ -172,6 +240,24 @@ _Avoid_: savepoint, progress flag
 **Watchdog**:
 The background script that measures free memory and writes stop flags when it falls below the reserve.
 _Avoid_: monitor, supervisor
+
+### Performance
+
+**Benchmark**:
+One command that runs a slow path on the same input every run, with an assert on the result, so `bench.py run` can time it again after every change.
+_Avoid_: test (it passes or fails; a benchmark gives a time), load test
+
+**Noise**:
+The spread of repeated runs of one benchmark: the interquartile range, q1 to q3, the middle half of the timings. A change beats it when, timed in pairs against the code before it, it wins enough pairs for a sign test at p <= 0.01 and the median pair gains at least 5%.
+_Avoid_: variance, error margin, jitter
+
+**Pair**:
+One run of the code before a change and one of the code after it, back to back in alternating order, so both see the same machine load; `bench.py ab` times 20.
+_Avoid_: trial, sample (one timing)
+
+**Hot spot**:
+A profile row with a large own time in the project's code; every change perf-check tries names the one it targets.
+_Avoid_: bottleneck (a guess until the profile shows it), slow code
 
 ### Learning
 

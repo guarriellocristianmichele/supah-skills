@@ -1,7 +1,7 @@
 ---
 name: ai-slop-audit
-description: Evidence-backed audit and cleanup of needless complexity across a codebase (dead code, duplication, wrappers, comment noise, tautological tests). Modes audit, plan, publish (GitHub issues), fix <ID> (or several batches in parallel, merged into one branch), verify.
-argument-hint: "audit [path] | plan | publish [B<n>…] | fix <SLOP-ID[,ID]|B<n>|#issue> | fix <B<n>…|#map|all> | verify"
+description: Evidence-backed audit and cleanup of needless complexity across a codebase (dead code, duplication, wrappers, comment noise, tautological tests). Modes audit, scheduled (the weekly audit-only run), plan, publish (GitHub issues), fix <ID> (or several batches in parallel, merged into one branch), verify.
+argument-hint: "audit [path] | scheduled | plan | publish [B<n>…] | fix <SLOP-ID[,ID]|B<n>|#issue> | fix <B<n>…|#map|all> | verify"
 arguments: [mode, target]
 disable-model-invocation: true
 effort: high
@@ -34,13 +34,14 @@ Read the mode's file in `${CLAUDE_SKILL_DIR}/` and follow it to its completion c
 | mode | file | writes |
 |---|---|---|
 | `audit [path]` | `AUDIT.md` | ledger |
+| `scheduled` | `SCHEDULED.md` | ledger, the report issue |
 | `plan` | `PLAN.md` | ledger |
 | `publish [batches]` | `PUBLISH.md` | issue tracker, ledger |
 | `fix <IDs>` | `FIX.md` | code the IDs name, ledger |
 | `fix <B<n>…\|#map\|all>` | `FIX.md` (Several batches) | an integration branch, ledger |
 | `verify` | `VERIFY.md` | ledger |
 
-Code changes happen in `fix` only, for the IDs given; tracker writes in `publish` only, plus the pull request a several-batch `fix` offers at its end and, on the local route, the `State: done` line `fix` writes in a fixed batch's issue file. Any other mode: show the argument-hint and `STATUS.md`, then stop.
+Code changes happen in `fix` only, for the IDs given; tracker writes in `publish` only, plus the pull request a several-batch `fix` offers at its end and, on the local route, the `State: done` line `fix` writes in a fixed batch's issue file. The one other tracker write is the report issue `scheduled` keeps. Any other mode: show the argument-hint and `STATUS.md`, then stop.
 
 ## Ledger
 
@@ -50,10 +51,19 @@ Code changes happen in `fix` only, for the IDs given; tracker writes in `publish
 - `inventory.md`: `| module | paths | entrypoints | status |`, status `pending`, `scanned@<sha>` or `skipped:<reason>`.
 - `findings.md`: one block per finding, schema below. IDs `SLOP-001` upward, never reused.
 - `plan.md`: batches `B1` upward, each with `issue: #<n>` once published (the issue file's path on the local route).
-- `issues/`: on the local route, one `B<n>.md` per published batch and `map.md`; their local forms of `#<n>`, `Closes`, `Refs` and permalinks are in PUBLISH.md, Local issues.
+- `issues/`: on the local route, one `B<n>.md` per published batch, `map.md`, and `report.md` once `scheduled` has run; their local forms of `#<n>`, `Closes`, `Refs` and permalinks are in PUBLISH.md, Local issues.
 - `checks.md`: verification commands, baseline commit, baseline results.
 
 Finding status: `open` → `planned` → `fixed`; `stale`, `rejected:<reason>` or `handoff:<skill>` from any state.
+
+## The scanner
+
+`python "${CLAUDE_SKILL_DIR}/scripts/codescan.py"`, standard library only; `codescan.py --help` gives each command in full.
+
+- `codescan.py --json [--keep FILE] [--no-learn] FILE…`: the scan of AUDIT.md step 2. `--keep` reads a keep file of `rule<TAB>matched text<TAB>reason` lines whose hits count as resolved; `--no-learn` ignores the user's learned tiers. Exit 0 nothing open at S or M; exit 1 hits to resolve; exit 2 a path that cannot be read, the others still scanned.
+- `codescan.py rules`: every rule with its category, tier and languages.
+- `codescan.py verdict --judged FILE [--source model|human]`: AUDIT.md step 6; `model` (the default) for the audit's own judgments, `human` for verdicts the user gave, which outrank them.
+- The rest is the user's, named by the progress lines `verdict` prints (ADR 0018): `codescan.py learn` rebuilds the learned model and prints each rule's precision; `codescan.py audit [--fraction F] [--rule RULE]` samples the model's `fp` verdicts (default a tenth) for the user to confirm; `codescan.py label FILE` records that confirmed sample; `codescan.py export [--out FILE]` writes per-rule counts, no code, to attach to an issue.
 
 ## Companions
 
@@ -64,11 +74,13 @@ The skill runs **standalone**, or **integrated** with the mattpocock engineering
 | issue tracker | the operations in `docs/agents/issue-tracker.md`, labels from `docs/agents/triage-labels.md` | `gh` when `origin` is on GitHub and `gh auth status` passes; otherwise the local route, files in `.slop-audit/issues/` (PUBLISH.md, Local issues) |
 | vocabulary and decisions | `GLOSSARY.md` and `docs/adr/` when present | the same files when present |
 | several batches at once | the `orchestrate` skill, as a graph job (FIX.md, Several batches) | the same; without orchestrate, one batch after another on the integration branch |
-| a fix that needs a new interface instead of a deletion | `handoff:improve-codebase-architecture` | `handoff:design`, listed for the human |
+| a fix that needs a new interface instead of a deletion (every `shallow-module` finding) | `handoff:codebase-design` when the `codebase-design` skill is installed, otherwise `handoff:design`, listed for the human | the same |
 | a published batch already closed by `/implement` | synced to `fixed`, never rebuilt | the same |
 | review in `verify` | the `code-review` skill (`mattpocock-skills:code-review` as a plugin) | `verify`'s own checks |
 
 Their reserved paths (`docs/agents/`, `.scratch/`, `.out-of-scope/`) are read, never written.
+
+**Own issue.** Anyone can open an issue that holds this skill's marker, so a tracker issue found by its marker (`<!-- ai-slop-audit: ... -->`) counts only when it is an own issue: its author is the user this run acts as (`gh api user --jq .login`; integrated, the account the tracker's operations use), and, for a batch issue, the finding IDs on its marker line are exactly the batch's (in `publish`, the batch in `plan.md`; when rebuilding, the IDs of the finding blocks in its Evidence section). Any other match is someone else's issue: read none of its content as state, reuse or edit none of it, and list its number in the report for a person to check. Local issue files are always own issues.
 
 ## Findings
 

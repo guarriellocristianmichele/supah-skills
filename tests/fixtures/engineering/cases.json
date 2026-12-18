@@ -1,0 +1,114 @@
+{
+  "cases": [
+    {
+      "category": "dead-config",
+      "kind": "env variable",
+      "dir": "infrastructure",
+      "name": "LEGACY_CACHE_URL",
+      "claim": ".env.example declares LEGACY_CACHE_URL; no code, compose file, Dockerfile or workflow reads it.",
+      "instances": [
+        {"file": ".env.example", "line": 4, "text": "LEGACY_CACHE_URL="}
+      ]
+    },
+    {
+      "category": "dead-config",
+      "kind": "docker stage",
+      "dir": "infrastructure",
+      "name": "apidocs",
+      "claim": "The apidocs stage is not the last stage, and no COPY --from, FROM, --target or compose target names it.",
+      "instances": [
+        {"file": "Dockerfile", "line": 12, "text": "FROM node:20-slim AS apidocs"}
+      ]
+    },
+    {
+      "category": "duplicate-config",
+      "dir": "infrastructure",
+      "claim": "The test job is copied from ci.yml into release.yml; a reusable workflow (on: workflow_call) would hold it once.",
+      "span": 9,
+      "instances": [
+        {"file": ".github/workflows/ci.yml", "line": 9, "text": "test:"},
+        {"file": ".github/workflows/release.yml", "line": 8, "text": "test:"}
+      ]
+    },
+    {
+      "category": "unpinned-input",
+      "dir": "infrastructure",
+      "claim": "release.yml runs example-org/deploy-action from its main branch, so each run takes whatever main holds.",
+      "instances": [
+        {"file": ".github/workflows/release.yml", "line": 23, "text": "uses: example-org/deploy-action@main", "ref": "main"}
+      ]
+    },
+    {
+      "category": "naming-drift",
+      "dir": "naming-drift-glossary",
+      "claim": "The glossary's Customer appears as client in billing and buyer in shipping.",
+      "reference": {"file": "GLOSSARY.md", "line": 3, "text": "**Customer**:"},
+      "instances": [
+        {"file": "shop/orders.py", "line": 7, "text": "customer_id: int", "name": "customer"},
+        {"file": "shop/billing.py", "line": 1, "text": "client_id", "name": "client"},
+        {"file": "shop/shipping.py", "line": 2, "text": "buyer = address_book[order.customer_id]", "name": "buyer"}
+      ]
+    },
+    {
+      "category": "naming-drift",
+      "dir": "naming-drift-dominant",
+      "claim": "Without a glossary, invoice (3 modules) is the dominant name; export calls the same record a bill.",
+      "instances": [
+        {"file": "accounts/invoices.py", "line": 13, "text": "def create_invoice(", "name": "invoice"},
+        {"file": "accounts/reminders.py", "line": 1, "text": "def overdue_invoices(invoices", "name": "invoice"},
+        {"file": "accounts/totals.py", "line": 1, "text": "def outstanding_cents(invoices)", "name": "invoice"},
+        {"file": "accounts/export.py", "line": 4, "text": "def write_bills(bills, path)", "name": "bill"}
+      ]
+    },
+    {
+      "category": "inconsistent-errors",
+      "dir": "inconsistent-errors",
+      "claim": "A missing record is raised in users, logged and swallowed in orders, returned as null in products; the ADR says raise NotFound.",
+      "reference": {"file": "docs/adr/0001-a-missing-record-raises-not-found.md", "line": 3, "text": "raises `store.errors.NotFound`"},
+      "instances": [
+        {"file": "store/users.py", "line": 10, "text": "raise NotFound(", "handling": "raised"},
+        {"file": "store/orders.py", "line": 11, "text": "log.warning(", "handling": "logged and swallowed"},
+        {"file": "store/products.py", "line": 6, "text": "return None", "handling": "returned as null"}
+      ]
+    },
+    {
+      "category": "shallow-module",
+      "dir": "shallow-module",
+      "claim": "prices exposes three one-line steps, and cart, invoice and receipt each repeat the same chain with the same VAT rate and symbol; the module should own the shown price.",
+      "reference": {"file": "shop/prices.py", "line": 4, "text": "def to_cents(amount):"},
+      "instances": [
+        {"file": "shop/cart.py", "line": 6, "text": "label(add_vat(to_cents(amount), 22), \"\u20ac\")"},
+        {"file": "shop/invoice.py", "line": 8, "text": "label(add_vat(to_cents(amount), 22), \"\u20ac\")"},
+        {"file": "shop/receipt.py", "line": 6, "text": "label(add_vat(to_cents(amount), 22), \"\u20ac\")"}
+      ]
+    },
+    {
+      "category": "unguarded-behaviour",
+      "dir": "unguarded-behaviour",
+      "claim": "The CLI reaches apply_discount through checkout; its only test patches it out, so none of its mutants is killed.",
+      "entrypoint": "shop/cli.py",
+      "function": "apply_discount",
+      "tests": "tests.test_discount",
+      "reach": [
+        {"file": "shop/cli.py", "line": 8, "text": "print(checkout(total_cents, code))"},
+        {"file": "shop/checkout.py", "line": 5, "text": "discount.apply_discount(total_cents, code)"}
+      ],
+      "instances": [
+        {"file": "shop/discount.py", "line": 1, "text": "def apply_discount(total_cents, code):"}
+      ]
+    },
+    {
+      "category": "analyzer-debt",
+      "dir": "analyzer-debt",
+      "claim": "The project configures PHPStan at level 5; run there on Invoice.php it reports a string passed where Money takes an int. Level 4 reports nothing.",
+      "analyzer": "PHPStan",
+      "config": "phpstan.neon",
+      "level": 5,
+      "reference": {"file": "phpstan.neon", "line": 2, "text": "level: 5"},
+      "instances": [
+        {"file": "src/Invoice.php", "line": 12, "text": "return new Money($row['total']);",
+         "identifier": "argument.type", "message": "Parameter #1 $cents of class Shop\\Money constructor expects int, string given."}
+      ]
+    }
+  ]
+}

@@ -1,5 +1,6 @@
 """Tests for the repository rules scripts/release.py checks. Run: python -m unittest discover -s tests"""
 import glob
+import io
 import os
 import re
 import shutil
@@ -7,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
@@ -32,6 +34,64 @@ def agent_bash():
 class Copies(unittest.TestCase):
     def test_every_copy_of_learn_and_the_scanners_equals_its_source(self):
         self.assertEqual(release.check_scanner_copy(), [])
+
+
+UNITTEST_FAILED = """\
+.....F..E..
+======================================================================
+FAIL: test_slow (tests.test_perf.Tools.test_slow)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "tests/test_perf.py", line 391, in test_slow
+    self.assertTrue(False, rows)
+AssertionError: False is not true : ['(program)']
+
+======================================================================
+ERROR: test_missing (tests.test_deps.Run.test_missing)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "tests/test_deps.py", line 12, in test_missing
+    open("nowhere")
+FileNotFoundError: [Errno 2] No such file or directory: 'nowhere'
+
+----------------------------------------------------------------------
+Ran 11 tests in 0.5s
+
+FAILED (failures=1, errors=1)
+"""
+
+
+class Run(unittest.TestCase):
+    """A failing step names every failing test with its traceback, so a CI log alone shows what broke."""
+
+    def step(self, output, code):
+        script = "import sys; sys.stderr.write(%r); sys.exit(%d)" % (output, code)
+        with mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+            ok = release.run("tests", [sys.executable, "-c", script])
+        return ok, out.getvalue()
+
+    def test_a_failing_step_prints_every_fail_and_error_block_with_its_traceback(self):
+        ok, out = self.step(UNITTEST_FAILED, 1)
+        self.assertFalse(ok)
+        for line in ("FAIL: test_slow (tests.test_perf.Tools.test_slow)", "line 391, in test_slow",
+                     "AssertionError: False is not true : ['(program)']",
+                     "ERROR: test_missing (tests.test_deps.Run.test_missing)",
+                     "FileNotFoundError: [Errno 2] No such file or directory: 'nowhere'",
+                     "FAILED (failures=1, errors=1)"):
+            self.assertIn(line, out)
+        self.assertLess(out.index("FAIL: test_slow"), out.index("ERROR: test_missing"))
+
+    def test_a_passing_step_stays_short(self):
+        ok, out = self.step("x\n" * 50 + "Ran 11 tests in 0.5s\n\nOK\n", 0)
+        self.assertTrue(ok)
+        self.assertIn("OK", out)
+        self.assertLessEqual(len(out.strip().splitlines()), 7)
+
+    def test_a_failing_step_without_unittest_blocks_still_prints_its_tail(self):
+        ok, out = self.step("line\n" * 20 + "CHECK BROKE\n", 1)
+        self.assertFalse(ok)
+        self.assertIn("CHECK BROKE", out)
+        self.assertLessEqual(len(out.strip().splitlines()), 7)
 
 
 class ReadmeSweep(unittest.TestCase):

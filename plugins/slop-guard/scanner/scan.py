@@ -21,7 +21,9 @@
       hit gone from FINAL -> tell) and rebuild the learned model. A hit gone from FINAL is a tell
       whatever the keep file says, and a keep entry is recorded once, however many sweeps read it.
   scan.py learn              rebuild the model and print each rule's measured precision
-  scan.py audit [--fraction F]   sample the model's fp verdicts as TSV for a human to confirm
+  scan.py audit [--fraction F] [--rule RULE]
+                             sample the model's fp verdicts (one rule's with --rule) as TSV
+                             for a human to confirm
   scan.py label FILE         record the confirmed audit file as human verdicts
   scan.py export [--out FILE]  write per-rule counts and tiers (no text) to attach to an issue
 
@@ -64,7 +66,7 @@ M = re.MULTILINE
 # (rule id, category, tier, lang, pattern, flags). lang: en | it | any
 RULES = [
     # residue: chat leftovers, placeholders, leaked tokens
-    ("chat-residue", "residue", "S", "en", r"\b(I hope (this|that|it) helps|Certainly!|Of course!|Great question|Absolutely!|Would you like me to|Let me know (?:if|whether)\b|Feel free to (ask|reach out)|Happy to help|I'd be happy to|I hope you found)", I),
+    ("chat-residue", "residue", "S", "en", r"\b(I hope (this|that|it) helps|Certainly!|Of course!|Great question|Absolutely!|Would you like me to|Let me know (?:if|whether)\b|Feel free to (ask|reach out)|Happy to help|I'd be happy to|I hope you found|Want me to (?:go deeper|dig deeper|expand|elaborate|write|draft)\b)", I),
     ("ai-disclaimer", "residue", "S", "en", r"\b(as of my (last|latest) (knowledge|training)|my knowledge cutoff|as an AI( language model)?\b|I (don't|do not|cannot|can't) browse)", I),
     ("chat-residue", "residue", "S", "it", r"(\bCerto!|\bCertamente!|\bEcco (a te|qui|una versione|il testo|la versione)\b|\bSpero (?:che )?(?:quest[oa](?: \w+)?|ti|vi)(?: ti| vi)? (?:sia|siano|possa(?:no)? essere) (?:utile|utili|d['’]aiuto|di aiuto)|\bSe vuoi,? posso\b|\bVuoi che (ti|io)\b|\bFammi sapere se\b|\bSarei felice di\b|\bSono qui per aiutarti\b|\bHai (pienamente |perfettamente |assolutamente )?ragione\b|\bOttima domanda\b)", I),
     # mined 2026-11 from WildChat-1M and Claude Italian answers against 1,145 human documents (0 human hits each)
@@ -83,7 +85,8 @@ RULES = [
     # removed 2026-11: a generic "not X, but Y" hit human concessions as often as AI text (119 vs 101 documents)
     ("not-x-but-y", "contrast", "S", "en", r"\b(?:(?:it|this|that)(?:['’]s not| is not| was not| isn['’]t| wasn['’]t)|(?:they|these|those)(?: are not| were not| aren['’]t| weren['’]t)) (?:about |just |only )?[^.?!\n]{1,60}\.\s+(?:(?:it|this|that)(?:['’]s| is| was)|(?:they|these|those)(?:['’]re| are| were))\b", I),
     ("not-x-but-y", "contrast", "S", "en", r"\bnot because [^.?!\n]{1,60}, but because\b", I),
-    ("rather-than-merely", "contrast", "M", "en", r"\brather than (merely|simply|just)\b|\bless (like )?an? \w+ (and|than) more (like )?an?\b", I),
+    ("rather-than-merely", "contrast", "M", "en", r"\brather than (merely|simply|just)\b|\bless (like )?an? \w+ (and|than) more (like )?an?\b|\b[Ll]ess \w+, more \w+\b", 0),
+    ("rather-than-merely", "contrast", "M", "it", r"\b[Mm]eno \w+, più \w+\b", 0),
     ("countdown", "contrast", "M", "any", r"\b(Not|Non) (an? |the |un |una |il |la )?\w+\.\s+(Not|Non) (an? |the |un |una |il |la )?\w+\.", 0),
     # calibrated 2026-11: "non è X, ma Y" is an ordinary concession in Italian news (Il Post, DICE);
     # the trope repeats the verb ("non è X, è Y") or the preposition ("non si tratta di X, ma di Y")
@@ -93,8 +96,8 @@ RULES = [
     ("non-solo-ma-anche", "contrast", "W", "it", r"\bnon solo\b[^.?!\n]{1,80}\bma anche\b", I),
 
     # suspense: staged reveals and false drama
-    ("staged-opener", "suspense", "S", "en", r"\b(Here's the (thing|kicker|catch|twist)|Let's (dive|delve) in(to)?|Let's break (it|this) down|Let's unpack|Buckle up)\b", I),
-    ("staged-opener", "suspense", "S", "it", r"\b(Diamo un'occhiata( più da vicino)?|Scopriamo insieme|Vediamo insieme|Immergiamoci|Analizziamo (insieme|nel dettaglio))\b", I),
+    ("staged-opener", "suspense", "S", "en", r"\b(Here's the (thing|kicker|catch|twist)|Let's (dive|delve) in(to)?|Let's break (it|this) down|Let's unpack|Buckle up|Here's what (?:you need to know|nobody tells you)|the part (?:nobody|no one) (?:tells you|talks about)|(?:I'm|I am|we're|we are) (?:thrilled|excited|delighted) to (?:announce|share|unveil|introduce))\b", I),
+    ("staged-opener", "suspense", "S", "it", r"\b(Diamo un'occhiata( più da vicino)?|Scopriamo insieme|Vediamo insieme|Immergiamoci|Analizziamo (insieme|nel dettaglio)|Ecco cosa (devi|dovete|c'è da) sapere|(Sono|Siamo) (entusiast[aie]|emozionat[aoie]) di (annunciare|presentare|condividere))\b", I),
     ("self-question", "suspense", "M", "any", r"(?:^|(?<=[.!?]\s))[A-ZÀ-Ý][^.?!\n]{0,50}\?\s+[A-ZÀ-Ý][\w'’-]*(?:\s[\w'’-]+){0,2}[.!]", M),
     ("false-candor", "suspense", "M", "en", r"\b(To be clear|Let's be (honest|real)|Make no mistake|The truth is|The reality is|Spoiler( alert)?:|And yes, )", 0),
     ("false-candor", "suspense", "M", "it", r"\b([Dd]iciamolo chiaramente|[Ll]a verità è che|[Ee]cco il punto|[Ii]l punto è (un altro|questo)|[Mm]a c'è un problema|[Uu]na cosa è certa)\b", 0),
@@ -102,19 +105,22 @@ RULES = [
     # significance: inflated importance
     ("inflated", "significance", "M", "en", r"\b(pivotal (moment|role)|marking a (pivotal|significant|key|new)|setting the stage|(ever-)?evolving landscape|indelible mark|stands as a testament|a testament to|plays? a (crucial|pivotal|vital|key|significant) role|rich tapestry|in today's (fast-paced|digital|ever-changing|modern)|navigat(e|ing) the complexities|serves as a (stark |powerful )?reminder|deeply rooted|unlock(s|ing)? (the |its |their )?(full )?potential|game[- ]chang(er|ing)|paradigm shift)\b", I),
     ("inflated", "significance", "M", "it", r"\b(nell'attuale panorama|nel panorama (attuale|odierno|digitale|contemporaneo)|in un mondo (in continua evoluzione|sempre più|frenetico)|nel mondo (frenetico|odierno)|nel contesto odierno|riveste un ruolo (fondamentale|cruciale|chiave|centrale)|gioca un ruolo (cruciale|fondamentale|chiave)|punto di svolta|un vero e proprio|nel cuore (di|del|della)|navigare (la complessità|l'incertezza)|un (vivace )?mosaico|sfide e opportunità|funge da|come potente promemoria)\b", I),
-    ("importance-flag", "significance", "M", "en", r"\b(this matters|matters because|why (this|it) matters|the distinction matters|and that matters|this is (crucial|important) because|it's (crucial|important|essential) to (note|remember|understand))\b", I),
+    ("importance-flag", "significance", "M", "en", r"\b(this matters|matters because|why (this|it) matters|the distinction matters|and that matters|this is (crucial|important) because|it's (crucial|important|essential) to (note|remember|understand)|let that sink in|that's the (real|true) (win|story|lesson)|that's the power of)\b", I),
     ("importance-flag", "significance", "M", "it", r"\b([Èè] importante (notare|sottolineare|ricordare)|[Vv]ale la pena (sottolineare|ricordare|notare)|[Èè] fondamentale (considerare|sottolineare|ricordare)|[Ee] questo conta|[Ee]d è (esattamente|proprio) questo il punto|[Ee]cco perché [^.?!\n]{0,40} è (così )?importante)\b", 0),
     ("ing-tail", "significance", "M", "en", r",\s+(highlighting|underscoring|emphasizing|reflecting|symbolizing|showcasing|fostering|ensuring|cementing|solidifying|contributing to|paving the way)\b", I),
     ("ing-tail", "significance", "M", "it", r",\s+(sottolineando|dimostrando|testimoniando|evidenziando|contribuendo a|consolidando|rafforzando|favorendo)\b", I),
     ("tradeoff-denial", "significance", "M", "en", r"\bwithout (sacrificing|compromising|losing|giving up)\b", I),
     ("copula-avoidance", "significance", "M", "en", r"\b(serves as|stands as|boasts (a|an|over|more)|functions as a)\b", I),
     ("promotional", "significance", "M", "en", r"\b(nestled|in the heart of|breathtaking|world-class|state-of-the-art|cutting-edge|diverse array|vibrant (community|culture|city|scene)|must-see|revolutionary)\b", I),
+    # sayings that sound deep: a plain claim dressed as an insight
+    ("deep-saying", "significance", "M", "en", r"(?:^|(?<=[.!?]\s))At (?:its|their) (?:core|heart)\b|\b[Tt]he (?:currency|architecture|anatomy) of\b|\b[Ww]hat (?:really|truly) matters\b|\b[Tt]he deeper (?:issue|question|truth)\b", M),
     ("promotional", "significance", "M", "it", r"\b(all'avanguardia|mozzafiato|di livello mondiale|un'ampia gamma di|imperdibile|rivoluzionari[oa])\b", I),
 
     # attribution: vague sources and hedges
     ("vague-attribution", "attribution", "M", "en", r"\b([Ee]xperts (argue|say|believe|note|agree)|[Oo]bservers have|[Ii]ndustry (reports|experts|observers)|[Cc]ritics (argue|say)|[Mm]any (experts|believe|argue)|[Ss]tudies (show|suggest)|[Rr]esearch (shows|suggests))\b", 0),
     ("vague-attribution", "attribution", "M", "it", r"\b([Gg]li esperti (sostengono|affermano|ritengono)|[Ss]econdo (molti|diversi) esperti|[Ss]tudi (dimostrano|mostrano|suggeriscono)|[Mm]olti (ritengono|sostengono))\b", 0),
-    ("source-gap", "attribution", "M", "en", r"\b(not widely documented|in the provided sources|based on (the )?available information|while specific details are limited)\b", I),
+    ("source-gap", "attribution", "M", "en", r"\b(not widely documented|in the provided sources|based on (the )?available information|while specific details are limited|(?:is|are) not (?:publicly|readily) available|(?:limited|no) publicly available information|I (?:couldn't|could not|was unable to|wasn't able to) find (?:any )?(?:information|details|sources))\b", I),
+    ("source-gap", "attribution", "M", "it", r"\b(non ho trovato (?:alcuna |nessuna )?(?:informazion[ei]|dettagli|fonti)|non dispongo di (?:informazioni|dati)|in base alle informazioni disponibili|le informazioni (?:pubblicamente )?disponibili sono limitate)\b", I),
     ("stacked-hedge", "attribution", "M", "en", r"\b(could|may|might) (potentially|possibly|arguably|perhaps)\b|\barguably (perhaps|potentially)\b", I),
     ("stacked-hedge", "attribution", "M", "it", r"\b(potrebbe|potrebbero) (potenzialmente|eventualmente|forse)\b", I),
 
@@ -125,21 +131,25 @@ RULES = [
     ("signposted-ending", "framing", "M", "it", r"(?:^|(?<=[.!?]\s))(In sintesi|In poche parole|Per riassumere|Non ci resta che)\b", M),
     ("summary-closer", "framing", "W", "it", r"(?:^|(?<=[.!?]\s))(In conclusione|In definitiva|Alla fine dei conti|Per concludere|Riassumendo)\b", M),
     ("meta-text", "framing", "M", "en", r"\b(In this (article|post|guide|section),? (we|I)('ll| will)|This (article|post|guide) (will )?(explores?|covers?|walks?)|Let's (explore|take a closer look)|the table below (shows|compares))\b", I),
-    ("meta-text", "framing", "M", "it", r"\b(In questo (articolo|post|testo|approfondimento),? (vedremo|esploreremo|analizzeremo|scopriremo))\b", I),
+    ("meta-text", "framing", "M", "it", r"\b(In questo (articolo|post|testo|approfondimento),? (vedremo|esploreremo|analizzeremo|scopriremo)|[Ll]a tabella (seguente|qui sotto) (mostra|confronta)|[Dd]i seguito (trovi|troverai|trovate))\b", 0),
+    # arguing with no one: an objection nobody raised, set up to be knocked down
+    ("strawman", "framing", "M", "en", r"\b((?:Some|Many|Critics) (?:might|may|would|will) (?:say|argue|object|think)|One (?:might|may|could) (?:argue|say|object|think)|Don't get me wrong|I'm not saying|It's tempting to (?:think|assume|believe))\b", I),
+    ("strawman", "framing", "M", "it", r"\b([Qq]ualcuno potrebbe (?:obiettare|pensare|dire|sostenere)|[Ss]i potrebbe obiettare|[Nn]on fraintender(?:mi|temi)|[Nn]on sto dicendo che)\b", 0),
     ("filler-transition", "framing", "M", "en", r"(?:^|(?<=[.!?]\s))(It's worth noting|It is worth noting|Notably|Importantly|Interestingly|It's important to note|It is important to (note|remember))\b", M),
     ("analogy-opener", "framing", "M", "en", r"\b(Think of it (as|like)|Imagine a world (where|in which)|Picture this)\b", I),
     ("analogy-opener", "framing", "M", "it", r"\b(Immagina un mondo|Pensalo come|Immagina di)\b", I),
 
-    # formatting: markdown tells
-    ("bold-lead-bullet", "formatting", "M", "any", r"^\s*(?:[-*+]|\d+\.)\s+\*\*[^*\n]{1,60}(?::\*\*|\*\*\s*[:—–-])", M),
+    # formatting: markdown tells; `[^\S\n]*`, not `\s*`, after `^`: a hit starts on its own line, and a run of
+    # blank lines is not read again from each of its line starts (quadratic)
+    ("bold-lead-bullet", "formatting", "M", "any", r"^[^\S\n]*(?:[-*+]|\d+\.)\s+\*\*[^*\n]{1,60}(?::\*\*|\*\*\s*[:—–-])", M),
     # a whole line in bold used as a heading: 48 of 80 Claude answers, 0 of 1,145 human Italian documents
-    ("bold-heading", "formatting", "M", "any", r"^\s*\*\*[^*\n]{3,60}\*\*:?\s*$", M),
-    ("emoji-marker", "formatting", "M", "any", r"^(?:#{1,6}\s*|\s*[-*+]\s+)[\U0001F300-\U0001FAFF☀-➿✅✨]", M),
+    ("bold-heading", "formatting", "M", "any", r"^[^\S\n]*\*\*[^*\n]{3,60}\*\*:?\s*$", M),
+    ("emoji-marker", "formatting", "M", "any", r"^(?:#{1,6}\s*|[^\S\n]*[-*+]\s+)[\U0001F300-\U0001FAFF☀-➿✅✨]", M),
 
     # punctuation: dashes, symbols, spacing, accents
     ("em-dash", "punctuation", "M", "any", r"\s?—\s?", 0),
     ("en-dash-as-dash", "punctuation", "M", "en", r"(?<=\w) – (?=\w)", 0),
-    ("hyphen-as-dash", "punctuation", "M", "any", r"(?<=[^\W\d_]) - (?=[^\W\d_])", 0),
+    ("hyphen-as-dash", "punctuation", "M", "any", r"(?<=[^\W\d_]) --? (?=[^\W\d_])", 0),
     ("exclamation-stack", "punctuation", "M", "any", r"[!?]{2,}", 0),
     ("symbol", "punctuation", "W", "any", r"[→⇒➜➔➤▶•✓✔★⚡](?!\s*$)", M),
     ("colon-capital", "punctuation", "W", "it", r":\s+[A-ZÀ-Ý][a-zà-ÿ]+", 0),
@@ -167,6 +177,16 @@ TRIAD = {
     "en": r"\b[\w'-]+(?: [\w'-]+){0,2}, [\w'-]+(?: [\w'-]+){0,2},? (?:and|or) [\w'-]+\b",
     "it": r"\b[\w'-]+(?: [\w'-]+){0,2}, [\w'-]+(?: [\w'-]+){0,2} (?:e|o|ed) [\w'-]+\b",
 }
+HEADING_ECHO = {  # the heading, then a verdict of importance and at most three more words
+    "en": r"(?:the\s+)?{}\s+(?:(?:is|are)\s+(?:(?:so|really|very|truly|absolutely)\s+)?(?:critical|crucial|key|"
+          r"important|essential|everything|vital|paramount|non-negotiable|fundamental)|matters|count|counts)"
+          r"(?:\s+[\w'’-]+){{0,3}}[.!]$",
+    "it": r"(?:(?:il|lo|la|i|gli|le)\s+|l['’])?{}\s+(?:(?:è|sono)\s+(?:(?:davvero|molto|assolutamente)\s+)?"
+          r"(?:fondamentale|fondamentali|cruciale|cruciali|essenziale|essenziali|importante|importanti|vitale|"
+          r"tutto|centrale)|conta|contano)(?:\s+[\w'’-]+){{0,3}}[.!]$",
+}
+HEADING_BODY = re.compile(r"\s*([^#\s][^\n]*)")  # the first line of text under a heading
+OPENER_SKIP = set("the a an il lo la i gli le l un una uno".split())  # articles: no repeated-opener
 MINOR_EN = set("a an the and or but nor for of on in at to by up as is are be vs via with from into onto over per".split())
 STOP = {
     "en": set("the and of to is that it for with as was on are be this by not".split()),
@@ -243,10 +263,19 @@ def detect_lang(text):
     return max(score, key=score.get)
 
 
+# a label line or a list marker, with the blank lines before it; the body is optional so that one match takes
+# a whole run of blank lines (an unmatched run is kept as it is) instead of a failed try from each line start
+LABEL_LINE = re.compile(r"^\s*(?:(#{1,6}\s.*|\|.*|\[[^\]]*\]\([^)]*\)\s*)$)?", M)
+LIST_MARKER = re.compile(r"^\s*(?:([-*+]|\d+\.)\s+)?", M)
+
+
+def drop_found(pattern, text):
+    return pattern.sub(lambda m: "" if m.group(1) is not None else m.group(0), text)
+
+
 def sentences(text):
     # headings, table rows and link-only lines are labels, not sentences
-    flat = re.sub(r"^\s*(#{1,6}\s.*|\|.*|\[[^\]]*\]\([^)]*\)\s*)$", "", text, flags=M)
-    flat = re.sub(r"^\s*([-*+]|\d+\.)\s+", "", flat, flags=M)
+    flat = drop_found(LIST_MARKER, drop_found(LABEL_LINE, text))
     parts = re.split(r"(?<=[.!?…])\s+(?=[\"“«(]?[A-ZÀ-Ý0-9])|\n\s*\n", flat)
     return [p.strip() for p in parts if re.search(r"\w", p)]
 
@@ -400,6 +429,17 @@ def scan_text(raw, lang_opt, keep, gates=True, model=None, path="<text>", purpos
             if len(caps) >= 2:
                 add("title-case", "formatting", "W", m.start(2), m.end(2))
 
+    # a first sentence that only says the heading matters ("## Backups" then "Backups are essential.")
+    for m in re.finditer(r"^#{1,6}[ \t]+(\S[^\n]*)", text, M):
+        title = m.group(1).rstrip(" \t#")
+        body = HEADING_BODY.match(text, m.end())
+        if not body or len(title.split()) > 4:
+            continue
+        first = (sentences(body.group(1)) or [""])[0]
+        if re.match(HEADING_ECHO[lang].format(re.escape(title)), first, I):
+            pos = body.start(1)
+            add("heading-echo", "framing", "M", pos, pos + len(first))
+
     sents = sentences(text)
     lengths = [len(re.findall(r"\w+", s)) for s in sents]
     run, cursor = 0, 0
@@ -410,6 +450,22 @@ def scan_text(raw, lang_opt, keep, gates=True, model=None, path="<text>", purpos
         run = run + 1 if is_fragment else 0
         if run == 2 and pos >= 0:
             add("fragment-run", "rhythm", "M", pos, pos + len(s))
+
+    # three sentences of one paragraph opening on the same word ("We moved... We kept... We deleted...");
+    # articles are how most sentences start, so they never count
+    breaks = [x for m in re.finditer(r"\n\s*\n", text) for x in (m.start(), m.end())]
+    bounds = [0] + breaks + [len(text)]
+    for start, end in (zip(bounds[::2], bounds[1::2]) if kind == "prose" else ()):
+        run, prev, cursor = 0, None, start
+        for s in sentences(text[start:end]):
+            pos = text.find(s, cursor)
+            cursor = pos + len(s) if pos >= 0 else cursor
+            first = re.match(r"[\W_]*([^\W\d_]+)", s)
+            word = first.group(1).lower() if first else None
+            run = run + 1 if word and word == prev and word not in OPENER_SKIP else 1
+            prev = word
+            if run == 3 and pos >= 0:
+                add("repeated-opener", "rhythm", "W", pos, pos + len(s))
 
     paragraphs = [p for p in re.split(r"\n\s*\n", text) if len(sentences(p)) >= 3
                   and not re.match(r"\s*([-*+]|\d+\.|#|\|)", p)]
@@ -634,18 +690,23 @@ def fix(path, lang_opt):
     return 0
 
 
+COMPUTED = [  # computed in scan_text rather than by a single pattern: (rule, category, tier, lang)
+    ("marked-word", "vocabulary", "M", "en, it"),
+    ("title-case", "formatting", "M (en), W (it)", "en, it"),
+    ("fragment-run", "rhythm", "M", "any"),
+    ("repeated-opener", "rhythm", "W", "any"),
+    ("heading-echo", "framing", "M", "en, it"),
+    ("quote-mix", "punctuation", "W", "any"),
+]
+
+
 def list_rules():
     rows = []
     for rule, cat, tier, lang, _, _ in RULES:
         rows.append((rule, cat, tier, lang))
     for rule, lang, _, _ in FIXES:
         rows.append((rule, "punctuation", "M, auto-fixed by `fix`", lang))
-    rows += [  # computed in scan_file rather than by a single pattern
-        ("marked-word", "vocabulary", "M", "en, it"),
-        ("title-case", "formatting", "M (en), W (it)", "en, it"),
-        ("fragment-run", "rhythm", "M", "any"),
-        ("quote-mix", "punctuation", "W", "any"),
-    ]
+    rows += COMPUTED
     print("| rule | category | tier | lang |\n|---|---|---|---|")
     for row in dict.fromkeys(rows):
         print("| " + " | ".join(row) + " |")

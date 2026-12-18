@@ -66,7 +66,7 @@ Transcripts contain your conversations. The script reads listings, usage records
 
 Ogni sessione di Claude Code parte con molto testo che non hai scritto tu: istruzioni, memorie, gli elenchi di skill e tool di ogni plugin, quello che iniettano gli hook. Questa skill lo misura dai tuoi transcript, dice chi ha messo ogni parte e trova le parti che si contraddicono o frenano lo sviluppo.
 
-Installazione: `npx skills@latest add guarriellocristianmichele/supah-skills -s context-audit`, oppure come plugin di Claude Code con `claude plugin install context-audit --marketplace guarriellocristianmichele/supah-skills --scope user`. Si avvia solo a mano (`/context-audit`), quindi non occupa contesto nelle altre sessioni.
+Installazione: `npx skills@latest add guarriellocristianmichele/supah-skills -s context-audit`, oppure come plugin di Claude Code con `claude plugin install context-audit --marketplace guarriellocristianmichele/supah-skills --scope user`. Richiede Python 3.10 o superiore nel `PATH`, solo libreria standard. Si avvia solo a mano (`/context-audit`), quindi non occupa contesto nelle altre sessioni.
 
 - I token della prima richiesta sono misurati dall'API; il resto è diviso per categoria e per plugin, con una stima a quattro caratteri per token.
 - Ogni hook ha una riga con il plugin che lo esegue, quante volte è partito e il costo di ogni esecuzione; gli hook partono anche sui messaggi tra sessioni, quindi le esecuzioni possono superare i prompt.

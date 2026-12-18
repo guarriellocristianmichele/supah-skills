@@ -1,0 +1,16 @@
+{
+  "request": {
+    "command": [
+      "gh",
+      "api",
+      "repos/minimistjs/minimist/releases?per_page=30&page=1",
+      "--jq",
+      "[.[] | {tag_name, html_url, body, prerelease, draft}]"
+    ],
+    "cwd": "."
+  },
+  "response": {
+    "exit": 0,
+    "stdout": []
+  }
+}

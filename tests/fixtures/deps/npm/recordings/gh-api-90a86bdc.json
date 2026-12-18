@@ -1,0 +1,227 @@
+{
+  "request": {
+    "command": [
+      "gh",
+      "api",
+      "repos/vuejs/core/releases?per_page=30&page=3",
+      "--jq",
+      "[.[] | {tag_name, html_url, body, prerelease, draft}]"
+    ],
+    "cwd": "."
+  },
+  "response": {
+    "exit": 0,
+    "stdout": [
+      {
+        "body": "For stable releases, please refer to [CHANGELOG.md](https://github.com/vuejs/core/blob/main/CHANGELOG.md) for details.\nFor pre-releases, please refer to [CHANGELOG.md](https://github.com/vuejs/core/blob/minor/CHANGELOG.md) of the `minor` branch.",
+        "draft": false,
+        "html_url": "https://github.com/vuejs/core/releases/tag/v3.5.25",
+        "prerelease": false,
+        "tag_name": "v3.5.25"
+      },
+      {
+        "body": "For stable releases, please refer to [CHANGELOG.md](https://github.com/vuejs/core/blob/main/CHANGELOG.md) for details.\nFor pre-releases, please refer to [CHANGELOG.md](https://github.com/vuejs/core/blob/minor/CHANGELOG.md) of the `minor` branch.",
+        "draft": false,
+        "html_url": "https://github.com/vuejs/core/releases/tag/v3.6.0-alpha.4",
+        "prerelease": true,
+        "tag_name": "v3.6.0-alpha.4"
+      },
+      {
+        "body": "For stable releases, please refer to [CHANGELOG.md](https://github.com/vuejs/core/blob/main/CHANGELOG.md) for details.\nFor pre-releases, please refer to [CHANGELOG.md](https://github.com/vuejs/core/blob/minor/CHANGELOG.md) of the `minor` branch.",
+        "draft": false,
+        "html_url": "https://github.com/vuejs/core/releases/tag/v3.5.24",
+        "prerelease": false,
+        "tag_name": "v3.5.24"
+      },
+      {
+        "body": "For stable releases, please refer to [CHANGELOG.md](https://github.com/vuejs/core/blob/main/CHANGELOG.md) for details.\nFor pre-releases, please refer to [CHANGELOG.md](https://github.com/vuejs/core/blob/minor/CHANGELOG.md) of the `minor` branch.",
+        "draft": false,
+        "html_url": "https://github.com/vuejs/core/releases/tag/v3.6.0-alpha.3",
+        "prerelease": true,
+        "tag_name": "v3.6.0-alpha.3"
+      },
+      {
+        "body": "For stable releases, please refer to [CHANGELOG.md](https://github.com/vuejs/core/blob/main/CHANGELOG.md) for details.\nFor pre-releases, please refer to [CHANGELOG.md](https://github.com/vuejs/core/blob/minor/CHANGELOG.md) of the `minor` branch.",
+        "draft": false,
+        "html_url": "https://github.com/vuejs/core/releases/tag/v3.5.23",
+        "prerelease": false,
+        "tag_name": "v3.5.23"
+      },
+      {
+        "body": "For stable releases, please refer to [CHANGELOG.md](https://github.com/vuejs/core/blob/main/CHANGELOG.md) for details.\nFor pre-releases, please refer to [CHANGELOG.md](https://github.com/vuejs/core/blob/minor/CHANGELOG.md) of the `minor` branch.",
+        "draft": false,
+        "html_url": "https://github.com/vuejs/core/releases/tag/v3.5.22",
+        "prerelease": false,
+        "tag_name": "v3.5.22"
+      },
+      {
+        "body": "For stable releases, please refer to [CHANGELOG.md](https://github.com/vuejs/core/blob/main/CHANGELOG.md) for details.\nFor pre-releases, please refer to [CHANGELOG.md](https://github.com/vuejs/core/blob/minor/CHANGELOG.md) of the `minor` branch.",
+        "draft": false,
+        "html_url": "https://github.com/vuejs/core/releases/tag/v3.5.21",
+        "prerelease": false,
+        "tag_name": "v3.5.21"
+      },
+      {
+        "body": "For stable releases, please refer to [CHANGELOG.md](https://github.com/vuejs/core/blob/main/CHANGELOG.md) for details.\nFor pre-releases, please refer to [CHANGELOG.md](https://github.com/vuejs/core/blob/minor/CHANGELOG.md) of the `minor` branch.",
+        "draft": false,
+        "html_url": "https://github.com/vuejs/core/releases/tag/v3.5.20",
+        "prerelease": false,
+        "tag_name": "v3.5.20"
+      },
+      {
+        "body": "For stable releases, please refer to [CHANGELOG.md](https://github.com/vuejs/core/blob/main/CHANGELOG.md) for details.\nFor pre-releases, please refer to [CHANGELOG.md](https://github.com/vuejs/core/blob/minor/CHANGELOG.md) of the `minor` branch.",
+        "draft": false,
+        "html_url": "https://github.com/vuejs/core/releases/tag/v3.5.19",
+        "prerelease": false,
+        "tag_name": "v3.5.19"
+      },
+      {
+        "body": "For stable releases, please refer to [CHANGELOG.md](https://github.com/vuejs/core/blob/main/CHANGELOG.md) for details.\nFor pre-releases, please refer to [CHANGELOG.md](https://github.com/vuejs/core/blob/minor/CHANGELOG.md) of the `minor` branch.",
+        "draft": false,
+        "html_url": "https://github.com/vuejs/core/releases/tag/v3.5.18",
+        "prerelease": false,
+        "tag_name": "v3.5.18"
+      },
+      {
+        "body": "For stable releases, please refer to [CHANGELOG.md](https://github.com/vuejs/core/blob/main/CHANGELOG.md) for details.\nFor pre-releases, please refer to [CHANGELOG.md](https://github.com/vuejs/core/blob/minor/CHANGELOG.md) of the `minor` branch.",
+        "draft": false,
+        "html_url": "https://github.com/vuejs/core/releases/tag/v3.6.0-alpha.2",
+        "prerelease": true,
+        "tag_name": "v3.6.0-alpha.2"
+      },
+      {
+        "body": "### Features\r\n\r\n- **vapor mode** ([#12359](https://github.com/vuejs/core/issues/12359)) ([bfe5ce3](https://github.com/vuejs/core/commit/bfe5ce309c6fc16bb49cca78e141862bc12708ac))\r\n\r\n  Please see [About Vapor Mode](#about-vapor-mode) section below for details.\r\n\r\n### Performance Improvements\r\n\r\n- **reactivity:** refactor reactivity core by porting [alien-signals](https://github.com/stackblitz/alien-signals) ([#12349](https://github.com/vuejs/core/issues/12349)) ([313dc61](https://github.com/vuejs/core/commit/313dc61bef59e6869aaec9b5ea47c0bf9044a3fc))\r\n\r\n### Bug Fixes\r\n\r\n- **css-vars:** nullish v-bind in style should not lead to unexpected inheritance ([#12461](https://github.com/vuejs/core/issues/12461)) ([c85f1b5](https://github.com/vuejs/core/commit/c85f1b5a132eb8ec25f71b250e25e65a5c20964f)), closes [#12434](https://github.com/vuejs/core/issues/12434) [#12439](https://github.com/vuejs/core/issues/12439) [#7474](https://github.com/vuejs/core/issues/7474) [#7475](https://github.com/vuejs/core/issues/7475)\r\n- **reactivity:** ensure multiple effectScope `on()` and `off()` calls maintains correct active scope ([#12641](https://github.com/vuejs/core/issues/12641)) ([679cbdf](https://github.com/vuejs/core/commit/679cbdf4806cf8c325098f2b579abab60fffb1bb))\r\n- **reactivity:** queuing effects in an array ([#13078](https://github.com/vuejs/core/issues/13078)) ([826550c](https://github.com/vuejs/core/commit/826550cd629c59dd91aeb5abdbe101a483497358))\r\n- **reactivity:** toRefs should be allowed on plain objects ([ac43b11](https://github.com/vuejs/core/commit/ac43b118975b17d7ce7d9e6886f8806af11bee55))\r\n- **scheduler:** improve error handling in job flushing ([#13587](https://github.com/vuejs/core/issues/13587)) ([94b2ddc](https://github.com/vuejs/core/commit/94b2ddc6f97170f4169d9d81b963c6bcaab08be2))\r\n- **scheduler:** recover nextTick from error in post flush cb ([2bbb6d2](https://github.com/vuejs/core/commit/2bbb6d2fc56896e64a32b4421822d12bde2bb6e8))\r\n\r\n### About Vapor Mode\r\n\r\nVapor Mode is a new compilation mode for Vue Single-File Components (SFC) with the goal of reducing baseline bundle size and improved performance. It is 100% opt-in, and supports a subset of existing Vue APIs with mostly identical behavior.\r\n\r\nVapor Mode has demonstrated the same level of performance with Solid and Svelte 5 in [3rd party benchmarks](https://github.com/krausest/js-framework-benchmark).\r\n\r\n#### General Stability Notes\r\n\r\nVapor Mode is available starting in Vue 3.6 alpha. Please note it is still incomplete and unstable during the alpha phase. The current focus is making it available for wider stability and compatibility testing. For now, we recommend using it for the following cases:\r\n\r\n- Partial usage in existing apps, e.g. implementing a perf-sensitive sub page in Vapor Mode.\r\n- Build small new apps entirely in Vapor Mode.\r\n\r\nWe do not recommend migrating eixsting components to Vapor Mode yet.\r\n\r\n#### Pending Features\r\n\r\nThings that do not work in this version yet:\r\n\r\n- SSR hydration\\* (which means it does not work with Nuxt yet)\r\n- Async Component\\*\r\n- Transition\\*\r\n- KeepAlive\\*\r\n- Suspense\r\n\r\nFeatures marked with \\* have pending PRs which will be merged during the alpha phase.\r\n\r\n#### Opting in to Vapor Mode\r\n\r\nVapor Mode only works for Single File Components using `<script setup>`. To opt-in, add the `vapor` attribute to `<script setup>`:\r\n\r\n```vue\r\n<script setup vapor>\r\n// ...\r\n</script>\r\n```\r\n\r\nVapor Mode components are usable in two scenarios:\r\n\r\n1. Inside a Vapor app instance create via `createVaporApp`. Apps created this way avoids pulling in the Virtual DOM runtime code and allows bundle baseline size to be drastically reduced.\r\n\r\n2. To use Vapor components in a VDOM app instance created via `createApp`, the `vaporInteropPlugin` must be installed:\r\n\r\n   ```js\r\n   import { createApp, vaporInteropPlugin } from 'vue'\r\n   import App from './App.vue'\r\n\r\n   createApp(App)\r\n     .use(vaporInteropPlugin) // enable vapor interop\r\n     .mount('#app')\r\n   ```\r\n\r\n   A Vapor app instance can also install `vaporInteropPlugin` to allow vdom components to be used inside, but it will pull in the vdom runtime and offset the benefits of a smaller bundle.\r\n\r\n#### VDOM Interop Limitations\r\n\r\nWhen the interop plugin is installed, Vapor and non-Vapor components can be nested inside each other. This currently covers standard props, events, and slots usage, but does not yet account for all possible edge cases. For example, there will most likely still be rough edges when using a VDOM-based component library in Vapor Mode.\r\n\r\nThis is expected to improve over time, but in general, we recommend having distinct \"regions\" in your app where it's one mode or another, and avoid mixed nesting as much as possible.\r\n\r\nIn the future, we may provide support tooling to enforce Vapor usage boundaries in codebases.\r\n\r\n#### Feature Compatibility\r\n\r\nBy design, Vapor Mode supports a **subset** of existing Vue features. For the supported subset, we aim to deliver the exact same behavior per API specifications. At the same time, this means there are some features that are explicitly not supported in Vapor Mode:\r\n\r\n- Options API\r\n- `app.config.globalProperties`\r\n- `getCurrentInstance()` returns `null` in Vapor components\r\n- Implicit instance properties like `$slots` and `$props` are not available in Vapor template expressions\r\n- `@vue:xxx` per-element lifecycle events\r\n\r\nCustom directives in Vapor also have a different interface:\r\n\r\n```ts\r\ntype VaporDirective = (\r\n  node: Element | VaporComponentInstance,\r\n  value?: () => any,\r\n  argument?: string,\r\n  modifiers?: DirectiveModifiers,\r\n) => (() => void) | void\r\n```\r\n\r\n`value` is a reactive getter that returns the binding value. The user can set up reactive effects using `watchEffect` (auto released when component unmounts), and can optionally return a cleanup function. Example:\r\n\r\n```ts\r\nconst MyDirective = (el, source) => {\r\n  watchEffect(() => {\r\n    el.textContent = source()\r\n  })\r\n  return () => console.log('cleanup')\r\n}\r\n```\r\n\r\n#### Behavior Consistency\r\n\r\nVapor Mode attempts to match VDOM Mode behavior as much as possible, but there could still be minor behavior inconsistencies in edge cases due to how fundamentally different the two rendering modes are. In general, we do not consider a minor inconsistency to be breaking change unless the behavior has previously been documented.",
+        "draft": false,
+        "html_url": "https://github.com/vuejs/core/releases/tag/v3.6.0-alpha.1",
+        "prerelease": true,
+        "tag_name": "v3.6.0-alpha.1"
+      },
+      {
+        "body": "For stable releases, please refer to [CHANGELOG.md](https://github.com/vuejs/core/blob/main/CHANGELOG.md) for details.\nFor pre-releases, please refer to [CHANGELOG.md](https://github.com/vuejs/core/blob/minor/CHANGELOG.md) of the `minor` branch.",
+        "draft": false,
+        "html_url": "https://github.com/vuejs/core/releases/tag/v3.5.17",
+        "prerelease": false,
+        "tag_name": "v3.5.17"
+      },
+      {
+        "body": "For stable releases, please refer to [CHANGELOG.md](https://github.com/vuejs/core/blob/main/CHANGELOG.md) for details.\nFor pre-releases, please refer to [CHANGELOG.md](https://github.com/vuejs/core/blob/minor/CHANGELOG.md) of the `minor` branch.",
+        "draft": false,
+        "html_url": "https://github.com/vuejs/core/releases/tag/v3.5.16",
+        "prerelease": false,
+        "tag_name": "v3.5.16"
+      },
+      {
+        "body": "For stable releases, please refer to [CHANGELOG.md](https://github.com/vuejs/core/blob/main/CHANGELOG.md) for details.\nFor pre-releases, please refer to [CHANGELOG.md](https://github.com/vuejs/core/blob/minor/CHANGELOG.md) of the `minor` branch.",
+        "draft": false,
+        "html_url": "https://github.com/vuejs/core/releases/tag/v3.5.15",
+        "prerelease": false,
+        "tag_name": "v3.5.15"
+      },
+      {
+        "body": "For stable releases, please refer to [CHANGELOG.md](https://github.com/vuejs/core/blob/main/CHANGELOG.md) for details.\nFor pre-releases, please refer to [CHANGELOG.md](https://github.com/vuejs/core/blob/minor/CHANGELOG.md) of the `minor` branch.",
+        "draft": false,
+        "html_url": "https://github.com/vuejs/core/releases/tag/v3.5.14",
+        "prerelease": false,
+        "tag_name": "v3.5.14"
+      },
+      {
+        "body": "For stable releases, please refer to [CHANGELOG.md](https://github.com/vuejs/core/blob/main/CHANGELOG.md) for details.\nFor pre-releases, please refer to [CHANGELOG.md](https://github.com/vuejs/core/blob/minor/CHANGELOG.md) of the `minor` branch.",
+        "draft": false,
+        "html_url": "https://github.com/vuejs/core/releases/tag/v3.5.13",
+        "prerelease": false,
+        "tag_name": "v3.5.13"
+      },
+      {
+        "body": "For stable releases, please refer to [CHANGELOG.md](https://github.com/vuejs/core/blob/main/CHANGELOG.md) for details.\nFor pre-releases, please refer to [CHANGELOG.md](https://github.com/vuejs/core/blob/minor/CHANGELOG.md) of the `minor` branch.",
+        "draft": false,
+        "html_url": "https://github.com/vuejs/core/releases/tag/v3.5.12",
+        "prerelease": false,
+        "tag_name": "v3.5.12"
+      },
+      {
+        "body": "For stable releases, please refer to [CHANGELOG.md](https://github.com/vuejs/core/blob/main/CHANGELOG.md) for details.\nFor pre-releases, please refer to [CHANGELOG.md](https://github.com/vuejs/core/blob/minor/CHANGELOG.md) of the `minor` branch.",
+        "draft": false,
+        "html_url": "https://github.com/vuejs/core/releases/tag/v3.5.11",
+        "prerelease": false,
+        "tag_name": "v3.5.11"
+      },
+      {
+        "body": "For stable releases, please refer to [CHANGELOG.md](https://github.com/vuejs/core/blob/main/CHANGELOG.md) for details.\nFor pre-releases, please refer to [CHANGELOG.md](https://github.com/vuejs/core/blob/minor/CHANGELOG.md) of the `minor` branch.",
+        "draft": false,
+        "html_url": "https://github.com/vuejs/core/releases/tag/v3.5.10",
+        "prerelease": false,
+        "tag_name": "v3.5.10"
+      },
+      {
+        "body": "For stable releases, please refer to [CHANGELOG.md](https://github.com/vuejs/core/blob/main/CHANGELOG.md) for details.\nFor pre-releases, please refer to [CHANGELOG.md](https://github.com/vuejs/core/blob/minor/CHANGELOG.md) of the `minor` branch.",
+        "draft": false,
+        "html_url": "https://github.com/vuejs/core/releases/tag/v3.5.9",
+        "prerelease": false,
+        "tag_name": "v3.5.9"
+      },
+      {
+        "body": "For stable releases, please refer to [CHANGELOG.md](https://github.com/vuejs/core/blob/main/CHANGELOG.md) for details.\nFor pre-releases, please refer to [CHANGELOG.md](https://github.com/vuejs/core/blob/minor/CHANGELOG.md) of the `minor` branch.",
+        "draft": false,
+        "html_url": "https://github.com/vuejs/core/releases/tag/v3.5.8",
+        "prerelease": false,
+        "tag_name": "v3.5.8"
+      },
+      {
+        "body": "For stable releases, please refer to [CHANGELOG.md](https://github.com/vuejs/core/blob/main/CHANGELOG.md) for details.\nFor pre-releases, please refer to [CHANGELOG.md](https://github.com/vuejs/core/blob/minor/CHANGELOG.md) of the `minor` branch.",
+        "draft": false,
+        "html_url": "https://github.com/vuejs/core/releases/tag/v3.5.7",
+        "prerelease": false,
+        "tag_name": "v3.5.7"
+      },
+      {
+        "body": "For stable releases, please refer to [CHANGELOG.md](https://github.com/vuejs/core/blob/main/CHANGELOG.md) for details.\nFor pre-releases, please refer to [CHANGELOG.md](https://github.com/vuejs/core/blob/minor/CHANGELOG.md) of the `minor` branch.",
+        "draft": false,
+        "html_url": "https://github.com/vuejs/core/releases/tag/v3.5.6",
+        "prerelease": false,
+        "tag_name": "v3.5.6"
+      },
+      {
+        "body": "For stable releases, please refer to [CHANGELOG.md](https://github.com/vuejs/core/blob/main/CHANGELOG.md) for details.\nFor pre-releases, please refer to [CHANGELOG.md](https://github.com/vuejs/core/blob/minor/CHANGELOG.md) of the `minor` branch.",
+        "draft": false,
+        "html_url": "https://github.com/vuejs/core/releases/tag/v3.5.5",
+        "prerelease": false,
+        "tag_name": "v3.5.5"
+      },
+      {
+        "body": "For stable releases, please refer to [CHANGELOG.md](https://github.com/vuejs/core/blob/main/CHANGELOG.md) for details.\nFor pre-releases, please refer to [CHANGELOG.md](https://github.com/vuejs/core/blob/minor/CHANGELOG.md) of the `minor` branch.",
+        "draft": false,
+        "html_url": "https://github.com/vuejs/core/releases/tag/v3.5.4",
+        "prerelease": false,
+        "tag_name": "v3.5.4"
+      },
+      {
+        "body": "For stable releases, please refer to [CHANGELOG.md](https://github.com/vuejs/core/blob/main/CHANGELOG.md) for details.\nFor pre-releases, please refer to [CHANGELOG.md](https://github.com/vuejs/core/blob/minor/CHANGELOG.md) of the `minor` branch.",
+        "draft": false,
+        "html_url": "https://github.com/vuejs/core/releases/tag/v3.5.3",
+        "prerelease": false,
+        "tag_name": "v3.5.3"
+      },
+      {
+        "body": "For stable releases, please refer to [CHANGELOG.md](https://github.com/vuejs/core/blob/main/CHANGELOG.md) for details.\nFor pre-releases, please refer to [CHANGELOG.md](https://github.com/vuejs/core/blob/minor/CHANGELOG.md) of the `minor` branch.",
+        "draft": false,
+        "html_url": "https://github.com/vuejs/core/releases/tag/v3.5.2",
+        "prerelease": false,
+        "tag_name": "v3.5.2"
+      },
+      {
+        "body": "For stable releases, please refer to [CHANGELOG.md](https://github.com/vuejs/core/blob/main/CHANGELOG.md) for details.\nFor pre-releases, please refer to [CHANGELOG.md](https://github.com/vuejs/core/blob/minor/CHANGELOG.md) of the `minor` branch.",
+        "draft": false,
+        "html_url": "https://github.com/vuejs/core/releases/tag/v3.5.1",
+        "prerelease": false,
+        "tag_name": "v3.5.1"
+      },
+      {
+        "body": "For stable releases, please refer to [CHANGELOG.md](https://github.com/vuejs/core/blob/main/CHANGELOG.md) for details.\nFor pre-releases, please refer to [CHANGELOG.md](https://github.com/vuejs/core/blob/minor/CHANGELOG.md) of the `minor` branch.",
+        "draft": false,
+        "html_url": "https://github.com/vuejs/core/releases/tag/v3.5.0",
+        "prerelease": false,
+        "tag_name": "v3.5.0"
+      }
+    ]
+  }
+}

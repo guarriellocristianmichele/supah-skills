@@ -1011,6 +1011,15 @@ class Publish(unittest.TestCase):
         self.assertIn("<!-- ai-slop-design map -->", template)
         self.assertIn("exactly one issue, which its marker finds", self.publish())
 
+    def test_a_marker_match_is_reused_only_when_it_is_an_own_issue(self):
+        # anyone can open an issue holding the marker (security review on #83)
+        step = self.step(6, "Publish")
+        self.assertIn("--json number,author,body", step)
+        self.assertIn("own issue", step)
+        self.assertIn("gh api user --jq .login", step)
+        self.assertIn("finding IDs on its marker line are exactly the batch's", step)
+        self.assertIn("someone else's issue", step)
+
     def test_closed_issues_set_their_findings_fixed_or_wontfix_in_the_ledger(self):
         publish = self.publish()
         self.assertLess(publish.index("3. **Sync**"), publish.index("4. **Draft**"))
@@ -1145,9 +1154,9 @@ class DuplicationOwnership(unittest.TestCase):
     def test_call_graph_has_a_one_way_edge_from_the_code_audit_to_the_design_ledger(self):
         adr = doc("docs", "adr", "0012-skills-reach-each-other-by-files-and-orchestrate.md")
         graph = adr.split("## Call graph", 1)[1].split("\n## ", 1)[0]
-        edges = {line.split(" → ", 1)[0][2:]: line for line in graph.splitlines() if " → " in line}
-        self.assertIn("ai-slop-design's ledger", edges["ai-slop-audit"])
-        self.assertNotIn("ai-slop-audit", edges["ai-slop-design"])
+        rows = [[c.strip() for c in line.strip("|").split("|")] for line in graph.splitlines() if line.startswith("| ")]
+        self.assertIn("ai-slop-design's ledger", [r[1] for r in rows if r[0] == "ai-slop-audit"])
+        self.assertFalse([r for r in rows if r[0] == "ai-slop-design" and r[1].startswith("ai-slop-audit")])
 
     def test_design_companions_keep_component_work_in_the_design_audit(self):
         skill = doc("skills", "ai-slop-design", "SKILL.md")
@@ -1182,7 +1191,7 @@ class ProseScannerEdge(unittest.TestCase):
     def test_call_graph_names_the_script_path_and_read_only_json(self):
         adr = doc("docs", "adr", "0012-skills-reach-each-other-by-files-and-orchestrate.md")
         graph = adr.split("## Call graph", 1)[1].split("\n## ", 1)[0]
-        edge = [line for line in graph.splitlines() if line.startswith("- ai-slop-design → ")][0]
+        edge = [line for line in graph.splitlines() if line.startswith("| ai-slop-design | ai-slop-prose |")][0]
         self.assertIn("`scripts/scan.py --json`", edge)
         self.assertIn("read-only JSON", edge)
 

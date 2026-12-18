@@ -27,6 +27,14 @@ Write prose for humans to the fixes in TELLS.md from the first sentence. Save th
 
 When another writing skill builds the article block by block and preserves the user's edits (mattpocock `writing-shape`, `writing-beats`, `writing-fragments`), it owns the rhythm: draft each block to the fixes, sweep once when the user calls the article done, and leave the raw-material file and every block the user wrote untouched.
 
+## Rewrite
+
+1. **Point first.** Before the first edit, name who writes to whom and what the reader must know or do; each rewrite serves that point. Text that already does its job stays as written.
+2. **Protect.** Quotations character for character; names, numbers, dates, rankings and ties; the strength of the author's conclusion, every hedge that marks a real doubt, and the line between cause and correlation, plan and promise; requests, deadlines and exceptions. `compare` checks numbers, names, links and quotes; read the conclusion, the hedges and any arithmetic side by side with the snapshot yourself.
+3. **Register.** In chat messages, comments and rants, lowercase, slang, fragments and emphatic stops are the author's voice: rewrite the residue and leave the rest.
+4. **Edit the passage.** Merge, split or reorder sentences; give a vague pointer ("the part") the thing it points at. A cut moral or closer stays cut. Add a concrete detail only when it is true and known; otherwise simplify, or ask the user.
+5. **Read it back** as this writer to this reader. A run of short dramatic sentences the edit created goes back into one sentence; a turn of phrase the edit lost comes back.
+
 ## Sweep
 
 `$ARGUMENTS` names the files; text pasted in chat goes to a scratchpad file first. In source files (components, templates, locale files) only what users read is scanned: strings, template text, translations. Each hit carries a `purpose` (button, error, heading...); when the user states what a document is for, pass it as `--purpose`. Rewrites follow `${CLAUDE_SKILL_DIR}/PURPOSES.md` for that purpose.
@@ -36,7 +44,7 @@ When another writing skill builds the article block by block and preserves the u
 3. **Scan**: `scan.py --json [--purpose "<what it is for>"] <file>`; each hit carries its `context` (five tokens either side) and `purpose`. Exit 2 means a file could not be read (missing, a directory or not UTF-8): its stderr line names it and the other files are still in the output.
 4. **Voice.** From the passages with no hits, note person, sentence-length range, contractions, humour, punctuation habits and recurring idioms; a sample the user supplies overrides them. Every rewrite matches this voice.
 5. **Judge and sweep** TELLS.md category by category. Read each hit in its context, then give it one verdict:
-   - **tell**: rewrite it;
+   - **tell**: rewrite it by the rules under Rewrite;
    - **kept**: a real tell the text needs; append `rule<TAB>match<TAB>reason` to `.slop-prose-keep.tsv` at the repository root (create it, commit it with the rewrite) with reason `quote`, `voice`, `literal`, `term` or `dialogue`;
    - **fp**: the text is not doing what the rule names (a contrast the argument genuinely draws, a literal `_`, a product called Delve); keep it with reason `fp`.
 
@@ -48,4 +56,15 @@ When another writing skill builds the article block by block and preserves the u
 8. **Learn**: `scan.py verdict <orig> <file>` (same `--keep` rule) records every verdict and prints one progress line per rule it touched: its verdicts toward the 30 that let them move its tier, the precision so far, the tier.
 9. **Report** one line per TELLS.md category (hits, rewritten, kept with reasons, fp, model-only finds; zeros included), the metrics before and after, the diff against the snapshot, the `fp` verdicts and the progress lines. When there are `fp` verdicts, or a progress line asks for it, offer the user `scan.py audit`: a model reviewer tends to excuse text that sounds like its own, so a human check keeps the learning honest.
 
+When the user asks for a review only, run steps 3 and 5 without editing and report each hit with its verdict and reason; the file stays as it was, and the review ends at the report.
+
 **Completion.** The rescan exits 0, compare reports nothing missing, the verdicts are recorded, and the report has all eleven category lines. A clean report is a claim about the text, never about who wrote it.
+
+## The scanner
+
+The Sweep steps give each command in use; `scan.py --help` gives every command in full.
+
+- `scan.py [--lang auto|en|it] [--keep FILE] [--no-repo-keep] [--json] [--no-gates] [--no-learn] [--purpose TEXT] FILE...`: exit 0 nothing open; exit 1 an open S or M hit or a flagged metric; exit 2 a FILE that cannot be read (2 wins over 1). `--lang` sets the rule language when `auto` guesses wrong; `--no-repo-keep` reads only `--keep` (the release check sweeps READMEs this way); `--no-gates` also reports the `auto:*` hits; `--no-learn` scans at the shipped tiers.
+- `scan.py fix [--lang auto|en|it] FILE...`; `scan.py compare ORIGINAL REWRITE` (exit 0 nothing missing, exit 1 something is); `scan.py rules` prints every rule with its tier and language, the metric thresholds and the lexicon sizes.
+- `scan.py verdict ORIGINAL FINAL [--keep FILE] [--lang auto|en|it] [--source model|human]`: `model` (the default) for your own verdicts, `human` for verdicts the user gave, which outrank them.
+- The rest is the user's, named by the progress lines `verdict` prints (ADR 0018): `scan.py learn` rebuilds the learned model and prints each rule's precision; `scan.py audit [--fraction F] [--rule RULE]` samples the model's `fp` verdicts (default a tenth) for the user to confirm; `scan.py label FILE` records that confirmed sample; `scan.py export [--out FILE]` writes per-rule counts, no text, to attach to an issue.

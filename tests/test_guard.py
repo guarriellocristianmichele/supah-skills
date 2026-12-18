@@ -88,6 +88,52 @@ class Post(unittest.TestCase):
         out = run("post", write(path, text))
         self.assertEqual((out.returncode, out.stderr), (0, ""))
 
+    def test_php_placeholder_is_reported_in_one_line(self):
+        path = os.path.join(HOME, "Importer.php")
+        text = "<?php\n\nfunction import(array $rows): void\n{\n    // TODO: implement the import\n}\n"
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+        out = run("post", write(path, text))
+        self.assertEqual(out.returncode, 2)
+        self.assertEqual(len(out.stderr.strip().splitlines()), 1)
+        self.assertIn('placeholder "TODO: implement the import"', out.stderr)
+
+    def test_clean_php_is_silent(self):
+        path = os.path.join(HOME, "Area.php")
+        text = "<?php\n\nfunction area(int $w, int $h): int\n{\n    return $w * $h;\n}\n"
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+        out = run("post", write(path, text))
+        self.assertEqual((out.returncode, out.stdout, out.stderr), (0, "", ""))
+
+    def test_code_written_with_crlf_is_still_matched_to_its_lines(self):
+        path = os.path.join(HOME, "crlf.py")
+        text = "def load(path):\r\n    # TODO: implement the loader\r\n    return path\r\n"
+        with open(path, "w", encoding="utf-8", newline="") as f:
+            f.write(text)
+        out = run("post", write(path, text))
+        self.assertEqual(out.returncode, 2, out.stderr)
+        self.assertIn('placeholder "TODO: implement the loader"', out.stderr)
+
+    def test_an_edit_whose_text_also_appears_earlier_is_still_scanned(self):
+        path = os.path.join(HOME, "twice.py")
+        new = "    # TODO: implement the loader\n"
+        with open(path, "w", encoding="utf-8") as f:  # the same text sits in the docstring above
+            f.write('"""Loaders.\n\n' + new + '"""\n\n\ndef load(path):\n' + new + "    return path\n")
+        event = {"tool_name": "Edit", "tool_input": {"file_path": path, "old_string": "    pass\n", "new_string": new}}
+        out = run("post", event)
+        self.assertEqual(out.returncode, 2, out.stderr)
+        self.assertIn('placeholder "TODO: implement the loader"', out.stderr)
+
+    def test_a_file_with_a_byte_order_mark_is_scanned(self):
+        path = os.path.join(HOME, "bom.py")
+        text = "def load(path):\n    # TODO: implement the loader\n    return path\n"
+        with open(path, "w", encoding="utf-8-sig") as f:
+            f.write(text)
+        out = run("post", write(path, text))
+        self.assertEqual(out.returncode, 2, out.stderr)
+        self.assertIn('placeholder "TODO: implement the loader"', out.stderr)
+
     def test_readme_next_to_skill_is_scanned(self):
         os.makedirs(os.path.join(HOME, "skill"), exist_ok=True)
         open(os.path.join(HOME, "skill", "SKILL.md"), "w").close()

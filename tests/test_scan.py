@@ -528,6 +528,27 @@ class WhitespaceRuns(unittest.TestCase):
                 with self.subTest(name=name, lang=lang):
                     self.assertLess(self.elapsed(text, lang), 5.0)
 
+    def test_unclosed_link_brackets_scan_in_linear_time(self):
+        # "[\n" * 20000 took about 4 s and the trailing-space case below about 38 s: the link-only label
+        # (`[label](url)` alone on a line, which may span lines) looked for its `]` and `)` from every line start
+        cases = {"open-bracket": "[\n" * 20000, "open-paren": "[a](\n" * 20000,
+                 "closed-late": "[\n" * 20000 + "](x)" + " " * 20000 + "y",
+                 "blank-after-link": "[\n" * 20000 + "](x)" + " \n" * 20000 + "y"}
+        for name, text in cases.items():
+            with self.subTest(name=name):
+                self.assertLess(self.elapsed(text, "en"), 2.0)
+
+    def test_link_only_lines_are_still_labels(self):
+        # a link alone on its lines, with the blank lines before and the space after it, is not a sentence
+        cases = {"Intro.\n\n[label](https://x)\n\nNext one.": ["Intro.", "Next one."],
+                 "Intro.\n[two\nlines](x\ny)  \nNext one.": ["Intro.", "Next one."],
+                 "Intro.\n[label](x) trailing words.": ["Intro.\n[label](x) trailing words."],
+                 "Intro.\n[label] (x)\n": ["Intro.\n[label] (x)"],
+                 "Intro.\n[label](x)\n \n": ["Intro."]}
+        for text, expected in cases.items():
+            with self.subTest(text=text):
+                self.assertEqual(self.scan.sentences(text), expected)
+
     def test_a_bullet_after_a_blank_line_is_reported_on_its_own_line(self):
         text = "Intro text here.\n\n- **Foo:** bar\n- **Baz:** qux\n\n## 🎉 Party\n\n \n- 🎉 cake\n"
         hits = self.scan.scan_text(text, "en", {})["hits"]

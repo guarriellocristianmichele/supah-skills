@@ -3,6 +3,9 @@ issue found by a marker, silence when nothing changed, and no write outside the 
 accepted by hand (ADR 0027); these tests read what the agent follows. Run: python -m unittest discover -s tests"""
 import os
 import re
+import subprocess
+import sys
+import tempfile
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -54,10 +57,14 @@ class Report(unittest.TestCase):
         self.assertIn("Last run: @<sha>", text)
         self.assertIn("## Open findings outside the batches", text)
 
-    def test_a_run_with_no_code_changes_writes_nothing(self):
-        body = step("Unchanged")
-        self.assertIn("git diff --quiet <last> HEAD", body)
-        self.assertIn("writes nothing", body)
+    def test_only_a_complete_run_with_no_code_change_writes_nothing(self):
+        body = step("Decide")
+        self.assertIn("schedule.py\" decide --body", body)
+        stop = body.split("- `stop`:", 1)[1].split("\n", 1)[0]
+        self.assertIn("`COMPLETE`", stop)
+        self.assertIn("git diff --quiet <last> HEAD", stop)
+        self.assertIn("writes nothing", stop)
+        self.assertIn("the only decision that ends the run", stop)
 
     def test_each_run_adds_only_what_changed(self):
         body = step("Report")
@@ -65,9 +72,19 @@ class Report(unittest.TestCase):
         for part in ("new", "gone"):
             self.assertIn(part, body)
 
-    def test_a_partial_run_keeps_the_last_complete_commit(self):
-        self.assertIn("PARTIAL", step("Report"))
-        self.assertIn("keeps the previous commit", step("Report"))
+    def test_a_partial_run_names_head_the_budget_and_what_is_left(self):
+        report = step("Report")
+        self.assertIn("`Last run` names HEAD", report)
+        for part in ("PARTIAL: k/N modules", "the budget that stopped it", "`Left:` line"):
+            self.assertIn(part, report)
+        self.assertIn("Left: <row>; <row> (<category>, <category>); cross-module pass", scheduled())
+
+    def test_a_complete_run_covers_every_category_over_every_owed_row(self):
+        coverage = scheduled().split("**Coverage.**", 1)[1].split("\n\n", 1)[0]
+        for part in ("every category in AUDIT.md", "every row", "cross-module pass", "since the last complete run",
+                     "budget"):
+            self.assertIn(part, coverage)
+        self.assertIn("`orchestrate` past three", step("Audit"))
 
 
 class AuditOnly(unittest.TestCase):
@@ -151,6 +168,91 @@ class OwnIssues(unittest.TestCase):
         rebuild = scheduled().split("## Ledger from the tracker", 1)[1].split("\n## ", 1)[0]
         self.assertIn("own issue", rebuild.split("- **Batches.**", 1)[1].split("\n- ", 1)[0])
         self.assertIn("own issue", rebuild.split("- **Map.**", 1)[1].split("\n- ", 1)[0])
+
+
+SCHEDULE = os.path.join(SKILL_DIR, "scripts", "schedule.py")
+
+
+class Decide(unittest.TestCase):
+    """`schedule.py decide` reads the report body's `Last run` line and the repository, and says whether the run
+    stops, resumes a PARTIAL audit or audits the change. Report issue #87: a PARTIAL first run at HEAD was taken for
+    an unchanged one, and the second run stopped with the audit unfinished."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.repo = self.tmp.name
+        self.git("init", "-q")
+        self.commit("a.py", "x = 1\n")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def git(self, *args):
+        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false",
+                               *args], cwd=self.repo, capture_output=True, text=True, check=True).stdout.strip()
+
+    def commit(self, name, text):
+        with open(os.path.join(self.repo, name), "w", encoding="utf-8") as f:
+            f.write(text)
+        self.git("add", name)
+        self.git("commit", "-q", "-m", name)
+        return self.git("rev-parse", "HEAD")
+
+    def decide(self, body):
+        path = os.path.join(self.repo, "body.md")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(body)
+        run = subprocess.run([sys.executable, SCHEDULE, "decide", "--body", path], cwd=self.repo,
+                             capture_output=True, text=True)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        return run.stdout.strip()
+
+    def test_a_partial_run_at_head_resumes_instead_of_stopping(self):
+        head = self.git("rev-parse", "HEAD")
+        out = self.decide("Last run: @%s · 2026-12-18 · PARTIAL: scanner pass over 81 Python files; no "
+                          "cross-module review yet\n\n<!-- ai-slop-audit: report -->\n" % head)
+        self.assertTrue(out.startswith("resume @%s" % head), out)
+
+    def test_only_a_complete_run_at_head_stops(self):
+        head = self.git("rev-parse", "HEAD")
+        out = self.decide("Last run: @%s · 2026-12-18 · COMPLETE: 4/4 modules\n" % head)
+        self.assertEqual(out, "stop @%s: No change since @%s" % (head, head))
+
+    def test_a_complete_count_short_of_its_total_resumes(self):
+        head = self.git("rev-parse", "HEAD")
+        out = self.decide("Last run: @%s · 2026-12-18 · COMPLETE: 3/4 modules\n" % head)
+        self.assertTrue(out.startswith("resume @%s" % head), out)
+
+    def test_a_complete_run_before_a_code_change_audits_the_change(self):
+        last = self.git("rev-parse", "HEAD")
+        self.commit("b.py", "y = 2\n")
+        out = self.decide("Last run: @%s · 2026-12-18 · COMPLETE: 4/4 modules\n" % last)
+        self.assertTrue(out.startswith("audit @%s" % last), out)
+
+    def test_a_partial_run_names_what_its_left_line_holds(self):
+        last = self.git("rev-parse", "HEAD")
+        self.commit("b.py", "y = 2\n")
+        out = self.decide("Last run: @%s · 2026-12-18 · PARTIAL: 1/3 modules · stopped by: turn budget\n"
+                          "Left: src/api; src/db (tautological-test); cross-module pass\n" % last)
+        self.assertEqual(out, "resume @%s: left src/api; src/db (tautological-test); cross-module pass; "
+                              "code changed since" % last)
+
+    def test_a_body_without_a_last_run_line_is_a_first_run(self):
+        self.assertTrue(self.decide("no state here\n<!-- ai-slop-audit: report -->\n").startswith("first"))
+
+    def test_a_last_commit_a_full_clone_lacks_was_rewritten_away(self):
+        out = self.decide("Last run: @%s · 2026-12-18 · COMPLETE: 4/4 modules\n" % ("ab" * 20))
+        self.assertTrue(out.startswith("rewritten @"), out)
+
+    def test_a_last_commit_a_shallow_clone_lacks_asks_to_deepen_first(self):
+        last = self.git("rev-parse", "HEAD")
+        self.commit("b.py", "y = 2\n")
+        clone = os.path.join(self.repo, "shallow")
+        subprocess.run(["git", "clone", "-q", "--depth", "1", "file://" + self.repo.replace("\\", "/"), clone],
+                       capture_output=True, check=True)
+        self.repo = clone
+        out = self.decide("Last run: @%s · 2026-12-18 · COMPLETE: 4/4 modules\n" % last)
+        self.assertTrue(out.startswith("unresolved @%s" % last), out)
 
 
 if __name__ == "__main__":

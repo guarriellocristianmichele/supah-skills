@@ -5,7 +5,7 @@ argument-hint: "audit [path] | scheduled | plan | publish [B<n>…] | fix <SLOP-
 arguments: [mode, target]
 disable-model-invocation: true
 effort: high
-allowed-tools: Read Grep Glob Bash(python *codescan.py*) Bash(python *designscan.py*) Bash(git rev-parse *) Bash(git status *) Bash(git ls-files *) Bash(git log *) Bash(git diff *)
+allowed-tools: Read Grep Glob Bash(python *codescan.py*) Bash(python *schedule.py*) Bash(python *designscan.py*) Bash(git rev-parse *) Bash(git status *) Bash(git ls-files *) Bash(git log *) Bash(git diff *)
 ---
 
 # AI slop audit

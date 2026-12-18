@@ -136,7 +136,7 @@ def claude(prompt, model, timeout=600):
     return data.get("result", ""), data.get("total_cost_usd") or 0.0
 
 
-def fenced(text, lang):
+def fenced(text):
     blocks = re.findall(r"```[\w+-]*\n(.*?)```", text, re.S)
     return max(blocks, key=len) if blocks else None
 
@@ -165,7 +165,7 @@ def generate(seed, model):
     prompt = ("Write the complete %s file described below, about %d lines long. Reply with the code in a "
               "single fenced block.\n\n%s" % (LANGS[seed["lang"]][0], lines, summary))
     text, cost = claude(prompt, model)
-    code = fenced(text, seed["lang"])
+    code = fenced(text)
     if code:
         # a model that recognises the seed recalls it instead of writing new code; such files are human
         # code on the AI side, so they are set aside (CodeMirage caps BLEU at 0.5 for the same reason)

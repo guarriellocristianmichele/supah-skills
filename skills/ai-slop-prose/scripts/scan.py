@@ -265,17 +265,73 @@ def detect_lang(text):
 
 # a label line or a list marker, with the blank lines before it; the body is optional so that one match takes
 # a whole run of blank lines (an unmatched run is kept as it is) instead of a failed try from each line start
-LABEL_LINE = re.compile(r"^\s*(?:(#{1,6}\s.*|\|.*|\[[^\]]*\]\([^)]*\)\s*)$)?", M)
 LIST_MARKER = re.compile(r"^\s*(?:([-*+]|\d+\.)\s+)?", M)
+SPACE_RUN = re.compile(r"\s*")
+HEADING_OR_ROW = re.compile(r"(?:#{1,6}\s.*|\|.*)$", M)
 
 
 def drop_found(pattern, text):
     return pattern.sub(lambda m: "" if m.group(1) is not None else m.group(0), text)
 
 
+def drop_labels(text):
+    """Remove each label (heading, table row, or `[label](url)` alone on its lines) with the blank lines before it.
+
+    The same removals as `re.sub(r"^\\s*(?:(#{1,6}\\s.*|\\|.*|\\[[^\\]]*\\]\\([^)]*\\)\\s*)$)?", ...)` keeping the
+    unmatched runs, in linear time: that pattern looked for the link's `]` and `)`, which may be lines away, from
+    every line start, so "[\\n" * 20000 cost seconds. Here the next `]`, the next `)` and the space after a `)` are
+    each found once and reused by the line starts that follow.
+    """
+    out, kept, start, n = [], 0, 0, len(text)
+    close_bracket = close_paren = (-1, -1)   # (searched from, found at): the first `]` / `)` at or after a position
+    link_end = (-1, None)                    # (`)` at, where the link's `\s*$` tail ends or None)
+
+    def first(char, pos, cache):
+        searched, found = cache
+        if searched != -1 and searched <= pos and (found == -1 or found >= pos):
+            return cache
+        return pos, text.find(char, pos)
+
+    while True:
+        body = SPACE_RUN.match(text, start).end()
+        end = None
+        if body < n and text[body] in "#|":
+            found = HEADING_OR_ROW.match(text, body)
+            end = found.end() if found else None
+        elif body < n and text[body] == "[":
+            close_bracket = first("]", body + 1, close_bracket)
+            bracket = close_bracket[1]
+            if bracket != -1 and text.startswith("(", bracket + 1):
+                close_paren = first(")", bracket + 2, close_paren)
+                paren = close_paren[1]
+                if paren != -1:
+                    if link_end[0] != paren:
+                        tail = SPACE_RUN.match(text, paren + 1).end()
+                        newline = text.rfind("\n", paren + 1, tail)
+                        link_end = (paren, n if tail == n else newline if newline != -1 else None)
+                    end = link_end[1]
+        if end is not None:
+            out.append(text[kept:start])
+            kept = end
+            if end == 0 or text[end - 1] == "\n":
+                if end == n:
+                    break
+                start = end
+                continue
+            after = end
+        else:
+            after = body
+        newline = text.find("\n", after)
+        if newline == -1:
+            break
+        start = newline + 1
+    out.append(text[kept:])
+    return "".join(out)
+
+
 def sentences(text):
     # headings, table rows and link-only lines are labels, not sentences
-    flat = drop_found(LIST_MARKER, drop_found(LABEL_LINE, text))
+    flat = drop_found(LIST_MARKER, drop_labels(text))
     parts = re.split(r"(?<=[.!?…])\s+(?=[\"“«(]?[A-ZÀ-Ý0-9])|\n\s*\n", flat)
     return [p.strip() for p in parts if re.search(r"\w", p)]
 

@@ -178,6 +178,16 @@ def satisfies(version, text, flavor):
     return any(all(_holds(version, c, b, flavor) for c, b in terms) for terms in parsed)
 
 
+_BRANCH = re.compile(r"dev-\S|[vV]?\d+(\.\d+)*\.x-dev(\s|$)", re.I)
+
+
+def branch(version):
+    """Whether version names a branch instead of a release: Composer's `dev-main` and its numbered branches
+    (`2.x-dev`), with or without the commit composer prints after them. A branch has no version to compare,
+    so it is never outdated and never upgraded."""
+    return isinstance(version, str) and bool(_BRANCH.match(version.strip()))
+
+
 def prerelease(version, flavor=None):
     """Whether version is a pre-release or a development build (`2.0.0-beta.1`, `2.0rc1`, `dev-main`).
     With flavor "npm" every label is one, `1.2.3-p1` included (SemVer)."""

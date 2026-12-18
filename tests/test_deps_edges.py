@@ -643,6 +643,82 @@ class ComposerSources(Project):
         self.assertEqual(composer.packagist_latest(Packagist(), "me/lib"), ("2.0.0", "https://github.com/me/lib"))
 
 
+def packagist_entry(name, version):
+    """A composer.lock entry Packagist served: its notification url, a GitHub zip and git source."""
+    return {"name": name, "version": version, "notification-url": "https://packagist.org/downloads/",
+            "source": {"type": "git", "url": "https://github.com/%s.git" % name, "reference": "1a2b3c4"},
+            "dist": {"type": "zip", "url": "https://api.github.com/repos/%s/zipball/1a2b3c4" % name}}
+
+
+class BranchInstalls(Project):
+    """A package installed from a branch (`dev-main`, the `2.x-dev` branch alias) has no version to compare:
+    it is reported on a branch, never as an outdated major, and no batch upgrades it."""
+
+    def composer_report(self, network="package-manager"):
+        self.make({"composer.json": {"name": "me/app", "require": {
+                       "monolog/monolog": "^2.0", "acme/widget": "dev-main", "acme/tools": "2.x-dev"}},
+                   "composer.lock": {"packages": [MONOLOG, packagist_entry("acme/widget", "dev-main"),
+                                                  packagist_entry("acme/tools", "2.x-dev")], "packages-dev": []}})
+        command = lambda verb, *extra: {"command": ["composer", verb, *extra, *COMPOSER_FLAGS], "cwd": ".",
+                                        "env": COMPOSER_ENV}
+        # composer outdated prints a branch install with its commit, and the newest release as its latest
+        locked = [{"name": "monolog/monolog", "version": "2.9.1", "latest": "3.5.0", "latest-status": "update-possible"},
+                  {"name": "acme/widget", "version": "dev-main 1a2b3c4", "latest": "v3.1.0", "latest-status": "update-possible"},
+                  {"name": "acme/tools", "version": "2.x-dev 1a2b3c4", "latest": "3.0.0", "latest-status": "update-possible"}]
+        return self.manifest(self.audit(network=network, replay={
+            "outdated": (command("outdated", "--direct"), {"exit": 0, "stdout": {"locked": locked}}),
+            "audit": (command("audit"), {"exit": 0, "stdout": {"advisories": {}}})}), "composer.json")
+
+    def test_a_composer_branch_install_is_on_a_branch_not_outdated(self):
+        report = self.composer_report()
+        self.assertEqual([(o["name"], o["update"]) for o in report["outdated"]], [("monolog/monolog", "major")])
+        self.assertEqual(report["branch"], [
+            {"name": "acme/tools", "installed": "2.x-dev 1a2b3c4", "latest": "3.0.0"},
+            {"name": "acme/widget", "installed": "dev-main 1a2b3c4", "latest": "v3.1.0"}])
+
+    def test_the_text_report_lists_branch_installs_on_their_own_line(self):
+        import deps
+        report = {"path": "composer.json", "ecosystem": "composer", "manager": "composer", "advisories": [],
+                  "outdated": [], "not_sent": [], "notes": [], "support": [],
+                  "branch": [{"name": "acme/widget", "installed": "dev-main 1a2b3c4", "latest": "v3.1.0"}]}
+        sent = type("Sent", (), {"commands": [], "requests": []})()
+        text = deps.text_report([report], sent, "package-manager", "nothing")
+        self.assertIn("  on a branch (1): acme/widget dev-main 1a2b3c4 (latest v3.1.0)", text.splitlines())
+
+    def test_a_branch_is_told_apart_from_a_pre_release(self):
+        for version in ("dev-main", "dev-feature/x 1a2b3c4", "DEV-master", "2.x-dev", "1.0.x-dev abc", "v2.x-dev"):
+            with self.subTest(version=version):
+                self.assertTrue(versions.branch(version))
+        for version in ("1.0.0", "1.0.0-dev", "2.0.dev1", "1.0.0-beta", "3.0.0-dev.1", "", None, "devtools-1.0"):
+            with self.subTest(version=version):
+                self.assertFalse(versions.branch(version))
+
+    def test_an_advisory_on_a_branch_install_is_left_out_of_every_batch(self):
+        import batches
+        findings = [{"id": "DEP-001", "finding": "advisory", "manifest": "composer.json", "package": "acme/widget",
+                     "installed": "dev-main", "first_fixed": "3.1.0", "severity": "high"},
+                    {"id": "DEP-002", "finding": "advisory", "manifest": "composer.json", "package": "monolog/monolog",
+                     "installed": "2.9.1", "first_fixed": "2.9.2", "severity": "high"}]
+        units, left_out = batches.upgrades(findings)
+        self.assertEqual([u["package"] for u in units], ["monolog/monolog"])
+        self.assertEqual(left_out, [{"id": "DEP-001",
+                                     "reason": "acme/widget: installed from a branch, no version to upgrade from"}])
+
+    def test_npm_and_python_git_installs_stay_vcs_and_never_outdated(self):
+        self.make({"package.json": {"name": "web", "dependencies": {"widget": "github:acme/widget#main"}},
+                   "package-lock.json": {"lockfileVersion": 3, "packages": {"": {"name": "web"}, "node_modules/widget": {
+                       "version": "1.0.0", "resolved": "git+ssh://git@github.com/acme/widget.git#1a2b3c4"}}},
+                   "py/requirements.txt": "widget @ git+https://github.com/acme/widget@main\n"})
+        report = self.audit(network="package-manager", replay=npm_answers(
+            {"widget": {"current": "1.0.0", "wanted": "git", "latest": "2.0.0"}}, {}))
+        for path in ("package.json", "py/requirements.txt"):
+            with self.subTest(path=path):
+                manifest = self.manifest(report, path)
+                self.assertEqual(manifest["outdated"], [])
+                self.assertEqual(manifest["not_sent"], [{"name": "widget", "reason": "vcs"}])
+                self.assertEqual(manifest.get("branch", []), [])
+
+
 class PythonIndexes(Project):
     """Index settings that make every package private: inputs the mutation check found no test using."""
     PYPROJECT = '[project]\nname = "app"\nversion = "1.0"\ndependencies = ["requests>=2.0", "rich>=13"]\n'

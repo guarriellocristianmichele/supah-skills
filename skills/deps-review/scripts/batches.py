@@ -110,7 +110,10 @@ def upgrades(findings):
     """Every upgrade the batchable findings ask for, and the advisories no version fixes yet."""
     advisories, outdated, left_out = {}, {}, []
     for f in findings:
-        if f["finding"] == "advisory":
+        if versions.branch(f.get("installed")):
+            left_out.append({"id": f["id"], "reason": "%s: installed from a branch, no version to upgrade from"
+                             % (f.get("package") or f.get("name"))})
+        elif f["finding"] == "advisory":
             if f["first_fixed"]:
                 advisories.setdefault((f["manifest"], f["package"]), []).append(f)
             else:

@@ -63,6 +63,7 @@ import osv
 import scheduled
 import tracker
 import upgrade
+import versions
 from ecosystems._common import rel
 from ledger import FOLDER, Ledger, git, render_findings
 from transport import CHOICES, PrivacyError, ReplayMiss, Transport
@@ -207,6 +208,10 @@ def text_report(reports, transport, choice, next_line, earlier=0, skipped=()):
                 s["latest"], s["link"]))
         if not r["advisories"] and not r["outdated"] and not r.get("failed"):
             out.append("  nothing outdated, no known advisory")
+        if r.get("branch"):
+            out.append("  on a branch (%d): %s" % (len(r["branch"]), ", ".join(
+                "%s %s%s" % (b["name"], b["installed"], " (latest %s)" % b["latest"] if b.get("latest") else "")
+                for b in r["branch"])))
         if r["not_sent"]:
             out.append("  not sent (%d): %s" % (len(r["not_sent"]), ", ".join("%s (%s)" % (p["name"], p["reason"]) for p in r["not_sent"])))
         for note in r["notes"]:
@@ -367,6 +372,19 @@ def start_run(ledger, root, start, modules):
         return run
 
 
+def set_aside_branches(report):
+    """Move every outdated entry installed from a branch to report["branch"]: a branch has no version to
+    compare with the latest release, so it is neither an outdated major nor a finding a batch upgrades."""
+    report["outdated"], branch = [], report["outdated"]
+    report["branch"] = report.get("branch") or []
+    for item in branch:
+        if versions.branch(item.get("installed")):
+            report["branch"].append({"name": item["name"], "installed": item["installed"], "latest": item.get("latest")})
+        else:
+            report["outdated"].append(item)
+    report["branch"].sort(key=lambda b: b["name"])
+
+
 def audit_one(manifest, module, transport, cache):
     """One manifest's report, in a context of its own: its own package manager run in its folder, its own
     lockfile and code. A broken manifest gives a failed report instead of stopping the others."""
@@ -378,6 +396,7 @@ def audit_one(manifest, module, transport, cache):
         report = ecosystems.report("?")
         report["failed"] = "%s: %s" % (type(e).__name__, e)
         return report
+    set_aside_branches(report)
     try:
         impact.annotate(report, module, manifest, transport, cache)
     except (ReplayMiss, PrivacyError):

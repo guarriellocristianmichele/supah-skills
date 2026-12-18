@@ -16,6 +16,9 @@ A module defines:
                 outdated       [{name, installed, wanted, latest, update, dev, repository, requires, sources}]
                 advisories     [{package, installed, advisory, aliases, title, url, severity, first_fixed, sources}]
                 not_sent       [{name, reason}] packages kept off every request, and why
+                branch         [{name, installed, latest}] packages installed from a branch (`dev-main`,
+                               `2.x-dev`): no version to compare, so never outdated (deps.py moves them
+                               here from outdated; a module may leave them in outdated)
                 notes          [str] anything partial: a missing tool, a failed command, an unreachable host
                 support        [{product, kind, version, cycle, eol, ...}] end-of-life dates impact.py fills
                                (report() starts it empty)
@@ -51,8 +54,8 @@ def load():
 
 def report(manager):
     """An empty report for a module to fill."""
-    return {"manager": manager, "dependencies": [], "outdated": [], "advisories": [], "not_sent": [], "notes": [],
-            "support": []}
+    return {"manager": manager, "dependencies": [], "outdated": [], "advisories": [], "not_sent": [], "branch": [],
+            "notes": [], "support": []}
 
 
 def command_line(argv):

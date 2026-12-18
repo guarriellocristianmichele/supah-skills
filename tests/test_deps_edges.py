@@ -319,8 +319,8 @@ class WindowsPaths(Project):
     def test_python_keeps_a_windows_path_requirement_home(self):
         self.make({"requirements.txt": "..\\libs\\mylib\nC:\\wheels\\tool-1.0-py3-none-any.whl\nrequests==2.0\n"})
         report = self.manifest(self.audit(), "requirements.txt")
-        self.assertEqual({n["reason"] for n in report["not_sent"]}, {"path"})
-        self.assertEqual(len(report["not_sent"]), 2)
+        # read as Windows paths on every system: on Linux os.path.basename kept the whole `..\\libs\\mylib`
+        self.assertEqual(report["not_sent"], [{"name": "mylib", "reason": "path"}, {"name": "tool", "reason": "path"}])
         self.assertIn("requests", [d["name"] for d in report["dependencies"]])
 
 

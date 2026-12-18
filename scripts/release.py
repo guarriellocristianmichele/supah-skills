@@ -160,9 +160,26 @@ def run(label, cmd):
     print(f"\n== {label}: {' '.join(cmd)}")
     env = dict(os.environ, PYTHONIOENCODING="utf-8")
     result = subprocess.run(cmd, cwd=ROOT, env=env, capture_output=True, text=True, encoding="utf-8")
-    tail = (result.stdout + result.stderr).strip().splitlines()[-6:]
-    print("\n".join(tail))
+    lines = (result.stdout + result.stderr).strip().splitlines()
+    blocks = failed_tests(lines) if result.returncode else []
+    ran = [i for i, line in enumerate(lines) if line.startswith("Ran ")]
+    # with the blocks printed, the summary from `Ran N tests` on; the last lines would repeat the last block
+    print("\n".join(blocks + lines[ran[-1]:] if blocks and ran else lines[-6:]))
     return result.returncode == 0
+
+
+def failed_tests(lines):
+    """unittest's FAIL: and ERROR: blocks, each with its traceback, so a CI log names what broke."""
+    rule, blocks, block = "=" * 70, [], None
+    for i, line in enumerate(lines):
+        if line == rule and i + 1 < len(lines) and lines[i + 1].startswith(("FAIL: ", "ERROR: ")):
+            block = [line]
+            blocks.append(block)
+        elif line == rule or (line == "-" * 70 and i + 1 < len(lines) and lines[i + 1].startswith("Ran ")):
+            block = None
+        elif block is not None:
+            block.append(line)
+    return [line for b in blocks for line in b]
 
 
 def readme_sweep(readmes, lang=None):

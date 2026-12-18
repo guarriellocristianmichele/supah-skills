@@ -385,10 +385,17 @@ class Tools(Scratch):
 
     @unittest.skipUnless(shutil.which("node"), "node is not installed")
     def test_real_node_points_at_the_slow_function(self):
-        out = bench(self.work, "profile", "--json", "--", "bench.js")
+        # V8 gives the time to common() when it inlines the filter callback and to the callback (common.js:3)
+        # when it does not, so the claim is about the file: the slow code leads the list and holds most of the
+        # time spent in the project's files. Node's own startup is left out: on GitHub's Windows runners it
+        # samples up to 1.5 s, spread over internals. The workload runs some 0.75 s here, past any of those rows.
+        out = bench(self.work, "profile", "--json", "--top", "1000", "--", "bench.js")
         self.assertEqual(out.returncode, 0, out.stderr)
-        functions = [r["function"] for r in json.loads(out.stdout)["rows"][:3]]
-        self.assertTrue(any(f.startswith("common.js:2(common)") for f in functions), functions)
+        rows = json.loads(out.stdout)["rows"]
+        top = [(r["function"], r["own"]) for r in rows[:5]]
+        self.assertTrue(rows[0]["function"].startswith("common.js:"), top)
+        own = {f: sum(r["own"] for r in rows if r["function"].startswith(f + ":")) for f in ("common.js", "bench.js")}
+        self.assertGreater(own["common.js"], own["bench.js"], top)
 
     def test_xdebug_profiles_a_php_benchmark_when_loaded(self):
         install(self.tools, "php", FAKE_PHP)

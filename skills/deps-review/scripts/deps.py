@@ -257,7 +257,8 @@ def audit(args):
         return 4
 
     if args.manifest:
-        run = load_run(ledger, root, modules) if ledger.verified() else None
+        with ledger.lock():  # a parallel worker may be rewriting run.json at its checkpoint
+            run = load_run(ledger, root, modules) if ledger.verified() else None
         paths = [manifest_arg(m, root) for m in args.manifest]
         known = {row["path"] for row in run["manifests"]} if run and not run["complete"] else set()
         unknown = [m for m in paths if m not in known]

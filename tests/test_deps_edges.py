@@ -911,3 +911,45 @@ class TransportSeam(unittest.TestCase):
         self.assertIsNone(transport.carried_private("https://registry.npmjs.org/@acmecorp/ui/latest"))
         with self.assertRaises(PrivacyError):
             transport.get_json("https://registry.npmjs.org/@acme/ui/latest")
+
+
+class LedgerLock(unittest.TestCase):
+    """Parallel audit workers take turns through .deps-review/lock (orchestrate fan-out)."""
+
+    def setUp(self):
+        import ledger
+        import tempfile
+        self.ledger_module = ledger
+        self.root = tempfile.mkdtemp()
+        os.makedirs(os.path.join(self.root, ledger.FOLDER))
+        self.ledger = ledger.Ledger(self.root)
+
+    def open_refusing(self, error, times):
+        real = os.open
+        calls = []
+
+        def fake(path, flags, *rest):
+            calls.append(path)
+            if len(calls) <= times:
+                raise error
+            return real(path, flags, *rest)
+        return fake, calls
+
+    def test_a_lock_being_deleted_on_windows_is_waited_for(self):
+        from unittest import mock
+        fake, calls = self.open_refusing(PermissionError(13, "Permission denied"), 2)
+        with mock.patch.object(self.ledger_module.os, "name", "nt"), \
+                mock.patch.object(self.ledger_module.os, "open", fake):
+            with self.ledger.lock():
+                self.assertTrue(os.path.exists(self.ledger.path("lock")))
+        self.assertEqual(len(calls), 3)
+        self.assertFalse(os.path.exists(self.ledger.path("lock")))
+
+    def test_a_denied_lock_elsewhere_is_an_error(self):
+        from unittest import mock
+        fake, _ = self.open_refusing(PermissionError(13, "Permission denied"), 1)
+        with mock.patch.object(self.ledger_module.os, "name", "posix"), \
+                mock.patch.object(self.ledger_module.os, "open", fake):
+            with self.assertRaises(PermissionError):
+                with self.ledger.lock():
+                    pass

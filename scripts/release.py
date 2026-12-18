@@ -162,9 +162,9 @@ def run(label, cmd):
     result = subprocess.run(cmd, cwd=ROOT, env=env, capture_output=True, text=True, encoding="utf-8")
     lines = (result.stdout + result.stderr).strip().splitlines()
     blocks = failed_tests(lines) if result.returncode else []
-    if blocks:
-        print("\n".join(blocks))
-    print("\n".join(lines[-6:]))
+    ran = [i for i, line in enumerate(lines) if line.startswith("Ran ")]
+    # with the blocks printed, the summary from `Ran N tests` on; the last lines would repeat the last block
+    print("\n".join(blocks + lines[ran[-1]:] if blocks and ran else lines[-6:]))
     return result.returncode == 0
 
 

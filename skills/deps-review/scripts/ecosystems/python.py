@@ -217,7 +217,9 @@ def requirement(text):
     text = text.split(";", 1)[0].strip()
     egg = re.search(r"[#&]egg=([\w.-]+)", text)
     if re.match(r"(\w+\+)?\w+://|[./~]|[A-Za-z]:[\\/]|git@", text):  # a bare URL or path
-        name = egg.group(1) if egg else os.path.basename(text.rstrip("/\\").split("#")[0]).split("-")[0]
+        # the last part split on both separators: os.path.basename on Linux keeps a Windows path whole
+        last = re.split(r"[\\/]", text.split("#")[0].rstrip("/\\"))[-1]
+        name = egg.group(1) if egg else last.split("-")[0]
         return canonical(name), text, url_reason(text)
     match = re.match(r"([A-Za-z0-9][A-Za-z0-9._-]*)(?=[\s\[(<>=!~@]|$)\s*(\[[^\]]*\])?\s*(.*)$", text)  # a whole PEP 508 name
     if not match:

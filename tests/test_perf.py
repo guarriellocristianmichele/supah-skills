@@ -449,3 +449,22 @@ class Tools(Scratch):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Seconds(unittest.TestCase):
+    """Timings print with four significant digits and never in exponent form: a tiny spread on a quiet
+    machine read `5.509e-05 s`."""
+
+    def setUp(self):
+        sys.path.insert(0, os.path.dirname(BENCH))
+        import bench
+        self.secs = bench.secs
+
+    def test_tiny_and_huge_values_have_no_exponent(self):
+        self.assertEqual(self.secs(5.509e-05), "0.00005509 s")
+        self.assertEqual(self.secs(12345.6), "12346 s")
+
+    def test_ordinary_values_keep_four_significant_digits(self):
+        self.assertEqual(self.secs(0.10463), "0.1046 s")
+        self.assertEqual(self.secs(1.5), "1.5 s")
+        self.assertEqual(self.secs(0), "0 s")

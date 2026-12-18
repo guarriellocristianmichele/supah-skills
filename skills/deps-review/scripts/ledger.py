@@ -121,13 +121,16 @@ class Ledger:
             try:
                 fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
                 break
-            except FileExistsError:
+            except (FileExistsError, PermissionError) as held:
+                # On Windows a lock another process is deleting refuses to be opened at all: also held.
+                if isinstance(held, PermissionError) and os.name != "nt":
+                    raise
                 try:
                     if time.time() - os.path.getmtime(path) > LOCK_STALE:
                         os.remove(path)
                         continue
                 except OSError:
-                    continue  # released meanwhile
+                    pass  # released meanwhile, or still being deleted: try again after the pause
                 if time.monotonic() > deadline:
                     raise TimeoutError("%s/lock held for more than %d s" % (FOLDER, LOCK_WAIT))
                 time.sleep(0.05)

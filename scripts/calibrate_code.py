@@ -327,15 +327,24 @@ def cmd_sample(args):
 # changelog-comment and emoji-output have none): they stay W until users' verdicts (ADR 0018) add more.
 # The edge-case fixes (a lexer for JavaScript and PHP line patterns, \n-only lines, no BOM) moved one corpus
 # hit: a Python file with a byte order mark now parses, adding one restating-comment/py hit.
+#
+# 2026-12-18, second judge (docs/research/2026-12-second-judge.md): a second model judge re-read, blind, every
+# judged hit of the pairs whose tier changed in #65 and of the PHP rules from #66 and #67 (171 hits, the same
+# seed-0 samples), then argued each disagreement to a resolved verdict, written here. Changed: swallowed-exception/js
+# 2 of 5 (a config loader that hides a throwing config file is real); swallowed-exception/py 8 of 15 (one fewer:
+# a broad catch with no stated reason is real, one with a comment, noqa or fallback is not); unused-parameter/php
+# 2 of 12 (a parameter a placeholder body ignores is needed once the body is written). forwarding-wrapper/php
+# keeps 30 of 39 with other hits: a method an interface declares is not real, a renaming helper nothing imposes
+# is. No tier changed.
 PRECISION = {
     "placeholder/py": (6, 8), "step-comment/py": (4, 8), "restating-comment/py": (8, 8),
-    "restating-docstring/py": (5, 8), "catch-rethrow/py": (7, 8), "swallowed-exception/py": (9, 15),
+    "restating-docstring/py": (5, 8), "catch-rethrow/py": (7, 8), "swallowed-exception/py": (8, 15),
     "annotated-isinstance/py": (3, 4), "forwarding-wrapper/py": (3, 8), "bool-return/py": (5, 5),
     "placeholder/js": (5, 5), "step-comment/js": (3, 6), "restating-comment/js": (8, 8),
-    "catch-rethrow/js": (4, 4), "swallowed-exception/js": (1, 5), "forwarding-wrapper/js": (5, 8),
+    "catch-rethrow/js": (4, 4), "swallowed-exception/js": (2, 5), "forwarding-wrapper/js": (5, 8),
     "placeholder/php": (8, 8), "step-comment/php": (8, 8), "restating-comment/php": (6, 8),
     "async-without-await/py": (2, 10), "async-without-await/js": (6, 10),
-    "unused-parameter/py": (1, 12), "unused-parameter/js": (6, 12), "unused-parameter/php": (3, 12),
+    "unused-parameter/py": (1, 12), "unused-parameter/js": (6, 12), "unused-parameter/php": (2, 12),
     "docblock-type-echo/php": (15, 16), "restating-docblock/php": (14, 16), "forwarding-wrapper/php": (30, 39),
     "swallowed-exception/php": (2, 4), "annotated-type-check/php": (1, 1), "bool-return/js": (1, 1),
     "bool-return/php": (5, 5),
@@ -344,7 +353,7 @@ PRECISION = {
 # the code users scan (ADR 0022).
 HELD_AT_W = {
     "forwarding-wrapper/php": "precision comes from AI files only; all 5 hits in human files were framework "
-                              "conventions (WordPress overrides, Laminas interface methods, a Laravel extension point)",
+                              "conventions (a WordPress column override, four Laminas methods their interface declares)",
 }
 S_PRECISION, M_PRECISION, MIN_JUDGED = 0.9, 0.7, 8
 

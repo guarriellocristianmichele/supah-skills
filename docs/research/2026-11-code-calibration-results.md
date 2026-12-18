@@ -17,7 +17,7 @@ Files the scanner could not parse are left out (223).
 | py | restating-docstring | M | 6 (0.7%) | 0 (0.0%) | 10 (0.9%) | 0.7 | 5/8 | W |
 | py | emoji-output | M | 0 (0.0%) | 0 (0.0%) | 0 (0.0%) | 9.4 | none judged | W |
 | py | catch-rethrow | M | 2 (0.2%) | 0 (0.0%) | 6 (0.5%) | 1.9 | 7/8 | M |
-| py | swallowed-exception | M | 13 (1.5%) | 1 (1.1%) | 14 (1.3%) | 1.1 | 9/15 | W |
+| py | swallowed-exception | M | 13 (1.5%) | 1 (1.1%) | 14 (1.3%) | 1.1 | 8/15 | W |
 | py | annotated-isinstance | M | 0 (0.0%) | 0 (0.0%) | 2 (0.2%) | 9.4 | 3/4 | W |
 | py | forwarding-wrapper | M | 7 (0.8%) | 0 (0.0%) | 20 (1.8%) | 0.6 | 3/8 | W |
 | py | bool-return | W | 2 (0.2%) | 0 (0.0%) | 3 (0.3%) | 1.9 | 5/5 | W |
@@ -29,7 +29,7 @@ Files the scanner could not parse are left out (223).
 | js | restating-comment | M | 15 (1.5%) | 2 (1.9%) | 70 (5.8%) | 1.5 | 8/8 | S |
 | js | emoji-output | M | 0 (0.0%) | 0 (0.0%) | 0 (0.0%) | 9.4 | none judged | W |
 | js | catch-rethrow | M | 1 (0.1%) | 0 (0.0%) | 0 (0.0%) | 3.1 | 4/4 | W |
-| js | swallowed-exception | M | 3 (0.3%) | 0 (0.0%) | 2 (0.2%) | 1.4 | 1/5 | W |
+| js | swallowed-exception | M | 3 (0.3%) | 0 (0.0%) | 2 (0.2%) | 1.4 | 2/5 | W |
 | js | forwarding-wrapper | M | 4 (0.4%) | 2 (1.9%) | 10 (0.8%) | 5.2 | 5/8 | W |
 | js | bool-return | W | 1 (0.1%) | 0 (0.0%) | 0 (0.0%) | 3.1 | 1/1 | W |
 | js | async-without-await | M | 5 (0.5%) | 0 (0.0%) | 27 (2.2%) | 0.9 | 6/10 | W |
@@ -46,6 +46,6 @@ Files the scanner could not parse are left out (223).
 | php | annotated-type-check | M | 0 (0.0%) | n/a | 1 (0.1%) | n/a | 1/1 | W |
 | php | forwarding-wrapper | M | 2 (0.2%) | n/a | 21 (2.1%) | n/a | 30/39 | W, held |
 | php | bool-return | W | 1 (0.1%) | n/a | 3 (0.3%) | n/a | 5/5 | W |
-| php | unused-parameter | W | 10 (1.0%) | n/a | 26 (2.6%) | n/a | 3/12 | W |
+| php | unused-parameter | W | 10 (1.0%) | n/a | 26 (2.6%) | n/a | 2/12 | W |
 
-Held at W whatever their precision: forwarding-wrapper/php, precision comes from AI files only; all 5 hits in human files were framework conventions (WordPress overrides, Laminas interface methods, a Laravel extension point).
+Held at W whatever their precision: forwarding-wrapper/php, precision comes from AI files only; all 5 hits in human files were framework conventions (a WordPress column override, four Laminas methods their interface declares).

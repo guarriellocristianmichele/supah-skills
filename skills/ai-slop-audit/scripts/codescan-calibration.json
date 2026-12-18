@@ -152,7 +152,7 @@
   "swallowed-exception/py": {
    "tier": "W",
    "precision": [
-    9,
+    8,
     15
    ],
    "human_rate": 0.0149,
@@ -296,7 +296,7 @@
   "swallowed-exception/js": {
    "tier": "W",
    "precision": [
-    1,
+    2,
     5
    ],
    "human_rate": 0.003,
@@ -484,7 +484,7 @@
    "frontier_rate": 0.0,
    "codemirage_rate": 0.021,
    "lr": null,
-   "held": "precision comes from AI files only; all 5 hits in human files were framework conventions (WordPress overrides, Laminas interface methods, a Laravel extension point)"
+   "held": "precision comes from AI files only; all 5 hits in human files were framework conventions (a WordPress column override, four Laminas methods their interface declares)"
   },
   "bool-return/php": {
    "tier": "W",
@@ -501,7 +501,7 @@
   "unused-parameter/php": {
    "tier": "W",
    "precision": [
-    3,
+    2,
     12
    ],
    "human_rate": 0.01,

@@ -1,6 +1,6 @@
 {
   "name": "slop-guard",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Hooks that keep AI slop out of what Claude writes: a few lines of rules at session start, and the ai-slop-prose scanner on every prose file it saves.",
   "author": {
     "name": "Cristian Michele Guarriello",

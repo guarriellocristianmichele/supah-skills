@@ -5,7 +5,8 @@ node that shows a value, a middot and a value. read() finds the nodes of a file;
 Text.shown and reports Text.source, so a hit prints what the file says.
 
 Two grammars: braces (JSX, Svelte, Astro), where `{…}` holds an expression, and mustache (HTML, Vue, Angular
-and markup inside a script's strings), where `{{ … }}` and `${ … }` do. In a script only elements and
+and markup inside a script's strings), where `{{ … }}` and `${ … }` do. A Blade template is read by the second,
+on the shape blade.py gives it. In a script only elements and
 strings with a tag in them are read, so comparisons, arrow functions and generics are never text. The code
 itself (a script, the script block of a component, the inside of an interpolation) is cut into atoms on the
 way, which builtstrings.py reads.
@@ -14,16 +15,18 @@ import html
 import re
 from collections import namedtuple
 
-MAX_DEPTH = 150  # nested expressions; each one is up to four Python frames
-VALUE = "\ufffc"  # stands for an interpolation in Text.shown: the value is unknown, its place is not
+import blade
 
-# pos: offset of source in the file. source: the node as written, without HTML comments. shown: the node as
+MAX_DEPTH = 150  # nested expressions; each one is up to four Python frames
+VALUE = blade.VALUE  # stands for an interpolation in Text.shown: the value is unknown, its place is not
+
+# pos: offset of source in the file. source: the node as written, without comments. shown: the node as
 # displayed, entities decoded and each value as VALUE. tag: the element that opens right before the node,
 # None after any other tag. plain: the (start, end) spans of literal text, values left out.
 Text = namedtuple("Text", "pos source shown tag plain")
 
-# texts: every Text, in order of position. codes: the code read, as builtstrings.Code fields (start, end, atoms),
-# each atom (start, end, pieces). unseen: spans of values no reader sees, in a <title> or in an attribute.
+# texts: every Text, in order of position. codes: the code read, as builtstrings.Code fields (start, end, atoms,
+# concat), each atom (start, end, pieces). unseen: spans of values no reader sees, in a <title> or in an attribute.
 Page = namedtuple("Page", "texts codes unseen")
 
 BRACES = {".js", ".jsx", ".ts", ".tsx", ".mjs", ".svelte", ".astro"}
@@ -53,7 +56,7 @@ ATTRIBUTE_NAME = re.compile(r"([\w:-]+)\s*=\s*\Z")
 CODE = re.compile(
     r'''"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`|/\*.*?\*/|//[^\n]*'''
     r'''|(?:(?<=[(,=:?\[!&|;])|(?<=return))\s*/(?![*/])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\[\n])+/'''  # a regex
-    r'''|[{}]|(?<![\w$)\]])<(?=[A-Za-z>])''', re.S)
+    r'''|[{}]|%s|(?<![\w$)\]])<(?=[A-Za-z>])''' % blade.START, re.S)
 IN_TEMPLATE = re.compile(r"\\.|`|\$\{", re.S)
 MARKUP = re.compile(r"</?[A-Za-z][\w:-]*(?:\s[^<>]*)?/?>")
 # a comment ends at its first */ and matches in one way only: `.*?` here is exponential in adjacent comments
@@ -63,9 +66,9 @@ ONE_STRING = re.compile(r"""\s*(?:"([^"\\]*)"|'([^'\\]*)'|`([^`\\$]*)`)\s*""")
 CONTROL = re.compile(r"~?(?:[#:^!]|/[\w.-]+\s*~?\s*\Z|else\b|@(?:const|debug)\b)")
 
 
-def read(text, ext):
-    """The Page of a file with this extension."""
-    reader = _Reader(text, ext in JSX)
+def read(text, ext, template=None):
+    """The Page of a file with this extension; template is the blade.Template of a Blade file."""
+    reader = _Reader(text, ext in JSX, template)
     if ext in SCRIPTS:
         reader.code(0, len(text), whole=True)
     else:
@@ -87,11 +90,13 @@ def shown(expression):
 
 
 class _Reader:
-    def __init__(self, text, jsx):
-        self.text = text
+    def __init__(self, text, jsx, template):
+        self.source = text  # what a hit prints; the grammar is read from text
+        self.text = text = template.shape if template else text
+        self.constructs = template.constructs if template else {}  # start -> blade.Construct
         self.jsx = jsx
         self.found = {}  # pos -> Text
-        self.codes = []  # (start, end, atoms) of each expression that closes
+        self.codes = []  # (start, end, atoms, concat) of each expression that closes
         self.unseen = []  # (start, end)
         self.ends = {}  # start of an expression or element -> its end, so nothing is read twice
         self.depth = 0
@@ -105,7 +110,7 @@ class _Reader:
         """Read text nodes from i. A document goes on to end; an element stops after its closing tag, and
         returns None, with nothing kept, when it never closes."""
         text, pieces, found, stack, tag = self.text, [], [], [], None
-        special = re.compile(r"[<{}]" if braces else r"[<{}@]")
+        special = re.compile(r"[<{}]" if braces else r"[<{}@%s]" % blade.START)
         while True:
             m = special.search(text, i, end)
             j = m.start() if m else end
@@ -140,6 +145,20 @@ class _Reader:
                     self.found.update((t.pos, t) for t in found)
                     return i
                 if skipped or opened:
+                    continue
+            elif text[j] == blade.START:
+                construct = self.constructs.get(j)
+                if construct:
+                    i = construct.end
+                    if construct.boundary:
+                        self.keep(pieces, tag, found)
+                        pieces, tag = [], "title" if construct.title else None
+                    else:
+                        pieces.append((j, i, construct.shown))
+                    if construct.unseen or tag and tag.lower() == "title":
+                        self.unseen.append((j, i))
+                    if construct.code:
+                        self.codes.append(construct.code + (blade.php_atoms(self.source, *construct.code), "."))
                     continue
             elif text[j] == "@":
                 blank = ANGULAR_BLOCK.match(text, j, end)
@@ -237,14 +256,14 @@ class _Reader:
             if not m:
                 self.ends.update((brace, None) for brace in opened)  # as this one, they never close
                 if whole:
-                    self.codes.append((start, end, atoms))
+                    self.codes.append((start, end, atoms, "+"))
                 return None
             token, i = m.group(0), m.end()
             if token == "{":
                 opened.append(i)
             elif token == "}":
                 if not opened and not whole:
-                    self.codes.append((start, i - 1, atoms))
+                    self.codes.append((start, i - 1, atoms, "+"))
                     return i
                 if opened:
                     opened.pop()
@@ -258,6 +277,11 @@ class _Reader:
                 if template:
                     i = template[0]
                     atoms.append((m.start(),) + template)
+            elif token == blade.START:
+                construct = self.constructs.get(m.start())
+                if construct:
+                    i = construct.end
+                    atoms.append((m.start(), i, [(m.start(), i, VALUE)] if construct.shown else []))
             elif token[0] in "\"'":
                 atoms.append((m.start(), i, [(m.start() + 1, i - 1, None)]))
                 if MARKUP.search(token):
@@ -310,7 +334,7 @@ class _Reader:
             first = first_end - len(self.text[first:first_end].lstrip())
         if last_plain:
             last_end = last + len(self.text[last:last_end].rstrip())
-        source = self.text[first:last_end]
+        source = self.source[first:last_end]
         if first < self.last["-->"]:
             source = COMMENT.sub(" ", source)
         found.append(Text(first, source, "".join(s for _, _, s, _ in parts).strip(), tag,

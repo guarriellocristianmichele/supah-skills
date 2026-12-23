@@ -649,6 +649,31 @@ class Clean(unittest.TestCase):
     def test_svelte_class_directives_are_read(self):
         self.assertEqual(found("slop.svelte", "colour"), {"purple-gradient"})
 
+    def angular(self, name):
+        return [(h["line"], h["rule"], h["match"]) for h in scan(os.path.join(FIX, "dynamic", name))[0]["hits"]]
+
+    def test_angular_class_bindings_are_read_in_a_template_file(self):
+        self.assertEqual(self.angular("classes.component.html"), [
+            (1, "gradient-text", "bg-gradient-to-r from-pink-500 to-orange-400 bg-clip-text text-transparent"),
+            (2, "viewport-width", "w-screen"),
+            (3, "tiny-text", "text-[10px]"),
+            (4, "transition-all", "transition-all"),
+            (5, "accent-stripe", "border-l-4 border-red-500 rounded-lg"),
+            (6, "coloured-glow", "shadow-[0_0_20px_#ff0055]"),
+            (7, "purple-gradient", "from-purple-500 to-blue-500"),
+            (9, "tiny-text", "text-[11px]")])
+
+    def test_angular_class_bindings_are_read_in_an_inline_template(self):
+        self.assertEqual(self.angular("classes.component.ts"), [
+            (6, "gradient-text", "bg-gradient-to-r from-pink-500 bg-clip-text"),
+            (7, "transition-all", "transition-all"),
+            (8, "purple-gradient", "from-purple-500 to-blue-500")])
+
+    def test_unclosed_angular_bindings_are_read_in_linear_time(self):
+        with tempfile.TemporaryDirectory() as d:  # run() stops the scan after 60 seconds
+            for text in ("<p [class.", "[class.a]=", '<p [class.a]="', "<p [class.a]='b' ", '[ngClass]="[', "[class.a]"):
+                scan(write(d, "a.html", text * 9000))
+
 
 class Regressions(unittest.TestCase):
     """Cases a review reproduced against the first version of the scanner."""

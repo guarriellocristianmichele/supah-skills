@@ -59,8 +59,8 @@
 
 A reflex is a design choice that appears whatever the subject. The scanner reads HTML, CSS,
 SCSS, JSX/TSX, Vue, Svelte, Astro, Blade (.blade.php) and PHP source: class strings (class, className,
-:class, @class, cn, clsx, twMerge, cva), CSS declarations and style objects, and visible text. It
-never renders.
+:class, @class, Angular's [class], [ngClass] and [class.name], cn, clsx, twMerge, cva), CSS
+declarations and style objects, and visible text. It never renders.
 An interpolation in braces is part of the text that holds it, so the text rules also match a
 separator, an arrow or an emoji next to a value, and a hit prints the source as written.
 middot-meta also reads the strings that code builds, in an interpolation, a script file, a script
@@ -152,7 +152,9 @@ def tier_of(rule):
 
 # --- reading the source -------------------------------------------------------------------
 
-CLASS_ATTR = re.compile(r"""(?<![\w-])(?:class|className|:class)\s*=\s*(?:"([^"]*)"|'([^']*)'|\{\s*`([^`]*)`\s*\}|\{\s*"([^"]*)"\s*\}|\{\s*'([^']*)'\s*\})""")
+CLASS_ATTR = re.compile(r"""(?:(?<![\w-])(?:class|className|:class)|(?<![\w$\])])\[(?:class|ngClass)\])\s*=\s*(?:"([^"]*)"|'([^']*)'|\{\s*`([^`]*)`\s*\}|\{\s*"([^"]*)"\s*\}|\{\s*'([^']*)'\s*\})""")
+CLASS_FLAG = re.compile(r"""\[class\.([^\s"'<>]{1,120}?)\]\s*=\s*(?:"[^"]*"|'[^']*')""")  # Angular [class.name]="condition"
+QUOTED = re.compile(r""""[^"]*"|'[^']*'""")
 CLASS_CALL = re.compile(r"\b(?:cn|clsx|classnames|twMerge|cva|tw)\s*\(")
 STRING = re.compile(r"""`([^`]*)`|"([^"\n]*)"|'([^'\n]*)'""")
 STYLE_BLOCK = re.compile(r"<style[^>]*>(.*?)</style>", re.S | re.I)
@@ -210,13 +212,14 @@ class Source:
         for m in CLASS_ATTR.finditer(self.shape):
             value = self.text[slice(*m.span(m.lastindex))]
             shape = m.group(m.lastindex).strip()
-            binding = m.group(0).startswith(":") or shape[:1] in ("[", "{") or \
+            angular = m.group(0).startswith("[")
+            binding = angular or m.group(0).startswith(":") or shape[:1] in ("[", "{") or \
                 shape and not shape.strip(blade.START + blade.FILL + " \n")  # nothing but echoes
             inner = list(STRING.finditer(value)) if binding else []
             if inner:  # a binding such as :class="['a b', cond && 'c']": read its string literals
                 for s in inner:
                     yield m.start(), next(g for g in s.groups() if g is not None)
-            else:
+            elif not angular:  # [class]="name" holds an expression, not a class
                 yield m.start(), value
         for construct in self.template.constructs.values() if self.template else ():
             if construct.name == "class" and construct.code:
@@ -225,10 +228,25 @@ class Source:
             names = re.findall(r"(?<![\w-])class:([^\s=>{}]+)", m.group(0))
             if names:
                 yield m.start(), " ".join(names)
+        yield from self._class_flags()
         for m in CLASS_CALL.finditer(self.text):
             call = balanced(self.text, m.end() - 1, 2000)
             for s in STRING.finditer(call):
                 yield m.end() - 1 + s.start(), next(g for g in s.groups() if g is not None)
+
+    def _class_flags(self):
+        """The names of Angular's [class.name]="condition" bindings, those of one element as one string."""
+        start, end, names = 0, 0, []
+        for m in CLASS_FLAG.finditer(self.text):
+            if names and re.search(r"[<>]", QUOTED.sub("", self.text[end:m.start()])):  # another element
+                yield start, " ".join(names)
+                names = []
+            if not names:
+                start = m.start()
+            names.append(m.group(1))
+            end = m.end()
+        if names:
+            yield start, " ".join(names)
 
     def _css(self):
         """Spans that hold CSS or style values: whole stylesheets and scripts, style blocks and attributes."""

@@ -57,7 +57,7 @@ A keep file is a TSV in the scratchpad (for an audit or a batch, the ledger's `k
 
 The mode files give each scan its exact command; `designscan.py --help` gives every command in full.
 
-- A file scan: exit 0 when no S or M hit is open, exit 1 while one is, exit 2 when a path cannot be read (the others are still scanned; 2 wins over 1). `designscan.py rules` prints every rule with its tier.
+- A file scan: exit 0 when no S or M hit is open, exit 1 while one is, exit 2 when a path cannot be read or is a view in an **unread format**, one the scanner has no reader for, such as Twig, ERB or Razor (the others are still scanned; 2 wins over 1). `designscan.py rules` prints every rule with its tier.
 - `designscan.py verdict` takes `--source model|human`: `model` (the default) for your own judgments, `human` for verdicts the user gave, which outrank them.
 - The rest is the user's, named by the progress lines `verdict` prints (ADR 0018): `designscan.py learn` rebuilds the learned model and prints each rule's precision; `designscan.py audit [--fraction F] [--rule RULE]` samples the model's `fp` verdicts (default a tenth) for the user to confirm; `designscan.py label FILE` records that confirmed sample; `designscan.py export [--out FILE]` writes per-rule counts, no code, to attach to an issue; `--no-learn` scans at the shipped tiers.
 
@@ -67,7 +67,7 @@ The mode files give each scan its exact command; `designscan.py --help` gives ev
 
 An audit adds the rest, in the same roles as ai-slop-audit's ledger and in formats of its own:
 
-- `STATUS.md`: at most 15 lines: last mode and commit, the brand line, coverage `k/N surfaces`, finding counts by status, next action.
+- `STATUS.md`: at most 15 lines: last mode and commit, the brand line, coverage `k/N surfaces` with any unread formats, finding counts by status, next action.
 - `surfaces.json`: the scanner's inventory; `inventory.md`: `| unit | kind | files | category | status |`, status `pending`, `scanned@<sha>` or `skipped:<reason>`.
 - `hits.json`: the scanner's hits grouped by unit, written with `--out`.
 - `keep.tsv`: the persistent keep file, same format as above; sweep reads it, so a hit judged once is not judged again.

@@ -4,8 +4,10 @@
   designscan.py [--json] [--keep FILE] FILE...
       List every catalogued reflex with line, rule, category, tier and context.
       Exit 0 when nothing is left to resolve (no open S or M hit), else 1. A FILE that does not
-      exist, is a directory or cannot be read is one line on stderr, the others are still scanned
-      and reported, and the exit is 2, which wins over 1 (look at the report for hits).
+      exist, is a directory, cannot be read or is in an unread format is one line on stderr, the
+      others are still scanned and reported, and the exit is 2, which wins over 1 (look at the
+      report for hits). An unread format is a view format this scanner has no reader for: Twig,
+      ERB, Razor, Handlebars, EJS, Pug, Liquid, Jinja and the like. Any other type is skipped.
   designscan.py rules
       Print every rule with category and tier.
   designscan.py surfaces [ROOT] [--out FILE]
@@ -13,14 +15,15 @@
       SvelteKit, Astro, react-router), each route with the files only it reaches, the shared unit
       (files reached by several routes or by none), or units by directory when no route convention
       matches. Every frontend file is in exactly one unit. With --out the JSON goes to FILE and
-      one line is printed: surfaces, shared units, frontend files and the framework.
+      one line is printed: surfaces, shared units, frontend files, the framework and the unread
+      formats. Those views are in no unit: unread counts them by extension, unread_files lists them.
   designscan.py --surfaces INVENTORY --out HITS [--keep FILE]
       Scan every file of the inventory in one run, write the results grouped by unit to HITS
-      and print a summary per unit plus the duplication groups. A report, not a gate: exit 0 once
-      HITS is written, open hits or not (reconcile and a FILE rescan gate them). Files are read from
-      the folder `surfaces` ran in, wherever in the work tree the scan runs. A file of the inventory
-      deleted since is one line on stderr, left out of HITS, and the exit is 2; when more than half
-      are missing, HITS is not written and the exit is 2.
+      and print a summary per unit, the unread formats and the duplication groups. A report, not a
+      gate: exit 0 once HITS is written, open hits or not (reconcile and a FILE rescan gate them).
+      Files are read from the folder `surfaces` ran in, wherever in the work tree the scan runs. A
+      file of the inventory deleted since is one line on stderr, left out of HITS, and the exit is
+      2; when more than half are missing, HITS is not written and the exit is 2.
       HITS records the commit and, as dirty, the scanned files with uncommitted changes.
   designscan.py hits HITS [UNIT]
       The summary again, or one unit's results as JSON without its duplication hits. A route
@@ -97,6 +100,22 @@ def split_ext(path):
         return path[:-len(blade.EXT)], blade.EXT
     stem, ext = os.path.splitext(path)
     return stem, ext.lower()
+
+
+# View formats the scanner cannot read: templates that render the pages it would check. Reported, not supported.
+UNREAD_EXTS = {".twig", ".latte", ".tpl", ".phtml", ".erb", ".haml", ".slim", ".cshtml", ".vbhtml", ".razor", ".aspx",
+               ".ascx", ".hbs", ".handlebars", ".mustache", ".gjs", ".gts", ".ejs", ".pug", ".jade", ".marko", ".mjml",
+               ".liquid", ".njk", ".jinja", ".jinja2", ".j2", ".mako", ".heex", ".eex", ".leex", ".tmpl", ".gohtml",
+               ".jsp", ".jspx", ".gsp", ".ftl", ".ftlh"}
+# the type a template generates, when it is not a page: `database.yml.erb`, `nginx.conf.j2`, `welcome.text.erb`
+GENERATED = {".yml", ".yaml", ".json", ".xml", ".toml", ".ini", ".conf", ".cfg", ".env", ".properties", ".sql", ".sh",
+             ".service", ".txt", ".text", ".md", ".csv", ".tf", ".rb", ".py", ".go", ".ex", ".exs"}
+
+
+def unread_format(path):
+    """The extension of a view format the scanner cannot read, or None."""
+    stem, ext = split_ext(path)
+    return ext if ext in UNREAD_EXTS and split_ext(stem)[1] not in GENERATED else None
 
 
 # rule -> (category, designed tier, check); filled by @rule in catalogue order.
@@ -1380,13 +1399,15 @@ def read(path, name=None):
 
 def read_inputs(paths, base="."):
     """(text, path) for every path, read under base, that can be read, and whether any could not: a missing path,
-    a directory or an unreadable file is one line on stderr and the rest go on. A file that is not UTF-8 is read
+    a directory, an unreadable file or an unread view format is one line on stderr and the rest go on. A file that is not UTF-8 is read
     (read())."""
     pairs, failed = [], False
     for path in paths:
         full = os.path.join(base, path)
         if os.path.isdir(full):
             reason = "a directory, not a file"
+        elif unread_format(path) and os.path.exists(full):
+            reason = "%s is a view format the scanner cannot read" % unread_format(path)
         else:
             try:
                 pairs.append((read(full, path), path))
@@ -1436,7 +1457,8 @@ def find_exe(name):
 
 
 def list_files(root):
-    """Frontend files under root, relative and with forward slashes, plus the ones left out and why."""
+    """Frontend files under root, relative and with forward slashes, plus the ones left out and why, and the views in
+    a format the scanner cannot read."""
     try:
         out = subprocess.run([find_exe("git"), "-C", root, "ls-files", "-co", "--exclude-standard", "-z"],
                              capture_output=True, timeout=120)
@@ -1448,19 +1470,31 @@ def list_files(root):
         for d, dirs, files in os.walk(root):
             dirs[:] = [x for x in dirs if not x.startswith(".") and x != "node_modules"]
             names += [os.path.relpath(os.path.join(d, f), root) for f in files]
-    kept, skipped = [], []
+    kept, skipped, unread = [], [], []
     for name in sorted(n.replace("\\", "/") for n in names if n):
         parts = name.split("/")
-        if split_ext(name)[1] not in EXTS or name.endswith(".d.ts") or \
+        if not (split_ext(name)[1] in EXTS or unread_format(name)) or name.endswith(".d.ts") or \
                 any(p.startswith(".") or p == "node_modules" for p in parts[:-1]):
             continue
         if any(p in SKIP_DIRS for p in parts[:-1]):
             skipped.append({"file": name, "reason": "vendored or generated"})
         elif re.search(r"\.min\.(?:js|css)$", name):
             skipped.append({"file": name, "reason": "minified"})
+        elif unread_format(name):
+            unread.append(name)
         else:
             kept.append(name)
-    return kept, skipped
+    return kept, skipped, unread
+
+
+def unread_counts(files):
+    """{extension: files}, most files first."""
+    exts = [unread_format(f) for f in files]
+    return {ext: exts.count(ext) for ext in sorted(set(exts), key=lambda e: (-exts.count(e), e))}
+
+
+def unread_line(counts):
+    return ", ".join("%s %d" % item for item in counts.items())
 
 
 def git_dirty(root):
@@ -1671,7 +1705,7 @@ def split_by_directory(files, prefix=""):
 
 
 def surfaces(root):
-    files, skipped = list_files(root)
+    files, skipped, unread = list_files(root)
     framework = detect_framework(root)
     entries, layouts = find_routes(framework, files)
     units = []
@@ -1729,6 +1763,7 @@ def surfaces(root):
     return {"root": root, "base": None if base is None or base.startswith("..") else base,
             "framework": framework, "fallback": None if entries else "directories",
             "files": len(files), "units": units, "skipped": [dict(s, file=root_path(root, s["file"])) for s in skipped],
+            "unread": unread_counts(unread), "unread_files": [root_path(root, f) for f in unread],
             "dirty": [root_path(root, f) for f in files if f in dirty]}
 
 
@@ -1743,9 +1778,9 @@ def cmd_surfaces(argv):
         with open(a.out, "w", encoding="utf-8", newline="\n") as f:
             f.write(text + "\n")
         shared = sum(u["kind"] == "shared" for u in inv["units"])
-        print("%d surfaces, %d shared unit%s, %d frontend files (%s)%s" % (
+        print("%d surfaces, %d shared unit%s, %d frontend files (%s)%s%s" % (
             len(inv["units"]) - shared, shared, "" if shared == 1 else "s", inv["files"],
-            inv["fallback"] or inv["framework"],
+            inv["fallback"] or inv["framework"], "; unread: " + unread_line(inv["unread"]) if inv["unread"] else "",
             "; %d with uncommitted changes" % len(inv["dirty"]) if inv["dirty"] else ""))
     else:
         print(text)
@@ -1776,7 +1811,7 @@ def scan_inventory(inventory_path, keep, out):
         commit = None
     dirty = {root_path(inv["root"], f) for f in git_dirty(root)} if commit else set()
     data = {"root": inv["root"], "framework": inv["framework"], "commit": commit,
-            "dirty": [f for f in files if f in dirty],
+            "dirty": [f for f in files if f in dirty], "unread": inv.get("unread") or {},
             "units": [{"unit": u["unit"], "kind": u["kind"],
                        "files": [next(results) for f in u["files"] if f in readable]} for u in inv["units"]]}
     with open(out, "w", encoding="utf-8", newline="\n") as f:
@@ -1801,6 +1836,8 @@ def hits_summary(data, path):
         data.get("commit") or "no commit"), "| unit | kind | files | hits | open |", "|---|---|---|---|---|"]
     lines += ["| %s | %s | %d | %d | %d |" % (unit, kind, n, hits, o)
               for hits, unit, kind, n, o in sorted(rows, key=lambda r: (-r[0], r[1]))]
+    if data.get("unread"):
+        lines.append("not read, in view formats the scanner cannot read: " + unread_line(data["unread"]))
     dirty = data.get("dirty") or []
     if dirty:
         lines.append("uncommitted changes in %d scanned file%s, not pinned to %s: %s%s" % (

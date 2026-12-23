@@ -236,6 +236,18 @@ class PhpDesign(unittest.TestCase):
         self.assertEqual(len(out.stderr.strip().splitlines()), 1)
         self.assertIn("placeholder \"TODO: implement the filters\"; middot-meta \"implode(' · ', [$a, $b])\". ", out.stderr)
 
+    def test_a_separator_added_on_a_later_line_of_the_text_is_reported(self):
+        for rel, text, added in (
+                ("resources/views/facts.blade.php", "<p>\n  {{ $a }}\n%s</p>\n", "  · {{ $b }}\n"),
+                ("resources/js/facts.tsx", "export const F = ({ a, b }) => (\n  <p>\n    {a}\n%s    {b}\n  </p>\n);\n", "    {' · '}\n"),
+                ("app/Line.php", "<?php\n\nclass Line\n{\n    public function facts($a)\n    {\n        return implode(\n%s"
+                                 "            $a\n        );\n    }\n}\n", "            ' · ',\n")):
+            out = self.save(rel, text % added, added)
+            self.assertEqual(out.returncode, 2, rel)
+            self.assertEqual(len(out.stderr.strip().splitlines()), 1)
+            self.assertIn("middot-meta", out.stderr)
+        self.assertSilent(self.save("app/Line.php", text % added, "class Line\n"))
+
     def test_a_php_edit_leaves_the_old_middot_alone(self):
         added = "    public function total($a)\n    {\n        return $a * 2;\n    }\n"
         self.assertSilent(self.save("app/Facts.php", "<?php\n\nclass Facts\n{\n    public function facts($a, $b)\n    {\n"

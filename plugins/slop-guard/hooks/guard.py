@@ -97,7 +97,8 @@ def code_items(path, texts):
 
 
 def design_items(path, texts):
-    """Design reflexes, bypasses and drift from the project's design system, on the new lines (ADR 0021)."""
+    """Design reflexes, bypasses and drift from the project's design system, on the new lines (ADR 0021): a hit counts
+    when the write touched any line it spans, since a separator can sit on a line after the first."""
     sys.path.insert(0, os.path.join(PLUGIN, "designscan"))
     import designscan
     import learn
@@ -107,7 +108,7 @@ def design_items(path, texts):
     result = designscan.scan_many([(source, path)], model=learn.model_for())[0]
     fresh = new_lines(source, texts)
     return ['%s "%s"' % (h["rule"], h["match"].strip()) for h in designscan.open_hits(result)
-            if h["line"] in fresh and h["category"] != "duplication"]
+            if h["category"] != "duplication" and not fresh.isdisjoint(range(h["line"], h.get("end_line", h["line"]) + 1))]
 
 
 def post():

@@ -65,14 +65,20 @@ An interpolation in braces is part of the text that holds it, so the text rules 
 separator, an arrow or an emoji next to a value, and a hit prints the source as written.
 middot-meta also reads the strings that code builds, in an interpolation, a script file, a script
 block or a PHP class: a middot given to join or implode, or between the values of a template literal,
-an interpolated string, a sprintf format or a concatenation. Text for developers (exceptions, logs,
-console output, a script or class that imports a terminal library), Markdown, what goes in the page's
-head (the document's title, Next.js metadata, the head or meta of a route, the title of <Head>) and
-attributes no reader sees as text (alt, aria-*, key) give no hit.
+an interpolated string, a sprintf format or a concatenation, also under a condition (b ? " · " : "").
+In every framework it reads the attributes too: a value in braces or quotes, a binding of Vue, Angular
+or Alpine, the PHP of a Blade component. Text for developers (exceptions, logs, console output, a
+script or class that imports a terminal library), Markdown, what goes in the page's head (the
+document's title, Next.js metadata, the head or meta of a route, the title of a <Head>, <Seo> or
+<Layout> component), attributes no reader sees as text (alt, aria-*, data-*, key) and the title of an
+HTML element give no hit.
 In a Blade template {{ }}, {!! !!} and directives are part of the text too, {{-- --}} comments are
 dropped by every rule, and @section('title', ...) is the document's title.
 A PHP file is markup outside its PHP tags. In its code only strings are read, in every class, by this
 script alone (no php binary); a file in a test or migration folder is skipped (ADR 0028).
+missing-viewport gives no hit on a Blade or PHP template whose head has an @include, an <x-...>
+component, an include or a *head() call: the tag can be in there.
+A hit over several lines carries end_line, the last one.
 A file that is not UTF-8 is read as cp1252 (or Latin-1), and the scan names it with the encoding.
 
 Tiers: S = one hit is enough; M = fix unless there is a keep reason; W = review only.
@@ -94,6 +100,7 @@ sys.path.insert(0, HERE)
 import blade  # noqa: E402  (Blade and PHP templates: their values, directives and PHP)
 import builtstrings  # noqa: E402  (strings that code builds)
 import learn  # noqa: E402  (a copy of ai-slop-prose's learn.py, kept equal by release.py --sync)
+import pieces  # noqa: E402  (the parts of a text)
 import textnodes  # noqa: E402  (text nodes and the values in them)
 EXTS = {".html", ".htm", ".css", ".scss", ".less", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".vue", ".svelte", ".astro",
         blade.EXT, blade.PHP_EXT}
@@ -123,7 +130,25 @@ GENERATED = {".yml", ".yaml", ".json", ".xml", ".toml", ".ini", ".conf", ".cfg",
 def unread_format(path):
     """The extension of a view format the scanner cannot read, or None."""
     stem, ext = split_ext(path)
-    return ext if ext in UNREAD_EXTS and split_ext(stem)[1] not in GENERATED else None
+    return ext if ext in UNREAD_EXTS and split_ext(stem)[1] not in GENERATED and not in_helm_chart(path) else None
+
+
+def file_type(path):
+    """How a file is taken: "source" when the scanner reads it, "php" for a plain PHP file, "test" for one in a test or
+    migration folder, "unread" for a view in an unread format, None for any other file."""
+    ext = split_ext(path)[1]
+    if ext == blade.PHP_EXT:
+        return "test" if is_php_test(path) else "php"
+    return "source" if ext in EXTS else "unread" if unread_format(path) else None
+
+
+def in_helm_chart(path):
+    """True for a template of a Helm chart, which writes Kubernetes manifests: `templates/_helpers.tpl`."""
+    if os.path.basename(path) == "_helpers.tpl":  # its name in every chart, one without a Chart.yaml included
+        return True
+    full = os.path.abspath(path)
+    chart = find_root(os.path.dirname(full), ("Chart.yaml",))
+    return chart is not None and os.path.relpath(full, chart).split(os.sep)[0] in ("templates", "charts")
 
 
 # rule -> (category, designed tier, check); filled by @rule in catalogue order.
@@ -158,7 +183,7 @@ CLASS_FLAG = re.compile(r"""\[class\.([^\s"'<>]{1,120}?)\]\s*=\s*(?:"[^"]*"|'[^'
 QUOTED = re.compile(r""""[^"]*"|'[^']*'""")
 CLASS_CALL = re.compile(r"\b(?:cn|clsx|classnames|twMerge|cva|tw)\s*\(")
 STRING = re.compile(r"""`([^`]*)`|"([^"\n]*)"|'([^'\n]*)'""")
-STYLE_BLOCK = re.compile(r"<style[^>]*>(.*?)</style>", re.S | re.I)
+STYLE_OPEN, STYLE_CLOSE = re.compile(r"<style[^<>]*>", re.I), re.compile(r"</style>", re.I)
 STYLE_ATTR = re.compile(r"""(?<![\w:-])style\s*=\s*(?:"([^"]*)"|'([^']*)')""")
 BLOCK_COMMENT = re.compile(r"/\*.*?\*/|<!--.*?-->", re.S)
 LINE_COMMENT = re.compile(r"""(?<![:\w/'"\\])//[^\n]*""")  # not in plain CSS; `https://` and `'//cdn'` stay code
@@ -195,9 +220,9 @@ class Source:
         self.texts, self.built, unseen = [], [], []
         if self.ext not in STYLE_EXTS:
             page = textnodes.read(text, self.ext, self.template)
-            self.built, unseen = builtstrings.read(text, [builtstrings.Code(*code) for code in page.codes])
+            self.built, unseen = builtstrings.read(text, page.codes)
             self.texts, unseen = page.texts, page.unseen + unseen
-        self._shown = {t.pos for t in self.texts + self.built}
+        self._shown = {t.pos: t.end for t in self.texts + self.built}
         self._unseen = spans_mask(unseen, len(text))
         self._prose = None
 
@@ -254,9 +279,15 @@ class Source:
         if self.ext not in MARKUP_EXTS:
             yield 0, self.text
             return
-        for pattern in (STYLE_BLOCK, STYLE_ATTR):
-            for m in pattern.finditer(self.shape):
-                yield m.start(m.lastindex), self.text[slice(*m.span(m.lastindex))]
+        opened = STYLE_OPEN.search(self.shape)
+        while opened:
+            closed = STYLE_CLOSE.search(self.shape, opened.end())
+            if not closed:
+                break
+            yield opened.end(), self.text[opened.end():closed.start()]
+            opened = STYLE_OPEN.search(self.shape, closed.end())
+        for m in STYLE_ATTR.finditer(self.shape):
+            yield m.start(m.lastindex), self.text[slice(*m.span(m.lastindex))]
 
     def in_prose(self, pos):
         """True when pos sits in a comment or in visible text, where `#169` names an issue, not a colour."""
@@ -276,6 +307,14 @@ class Source:
         """False when pos sits in the code of a plain PHP file, outside the strings a reader sees: the code of a
         class is not markup, so a rule that searches the text finds nothing there."""
         return not self._code or not self._code[pos] or pos in self._shown
+
+    def end_of(self, pos, match):
+        """The offset where a hit ends: with the text it reports, or with its match, which a rule on classes finds
+        after pos; pos when the file does not hold the match as printed."""
+        if pos in self._shown:
+            return self._shown[pos]
+        start = self.text.find(match, pos, pos + len(match) + 2000)
+        return start + len(match) if start >= 0 else pos
 
     def tag_at(self, pos):
         """The opening tag that contains pos."""
@@ -599,14 +638,21 @@ def r_gradient_text(src):
         yield pos, m.group(0)
 
 
-CSS_BLOCK = re.compile(r"([^{}]*)\{([^{}]*)\}")
+def innermost_blocks(text):
+    """(start, selector, start of the body, body) for every `{…}` with no brace inside. Text without a block is
+    passed over once: `[^{}]*\\{` would read a long script again from each of its characters."""
+    before, last = -1, -1  # the last two braces
+    for m in re.finditer(r"[{}]", text):
+        if m.group(0) == "}" and last >= 0 and text[last] == "{":
+            yield before + 1, text[before + 1:last].strip(), last + 1, text[last + 1:m.start()]
+        before, last = last, m.start()
 
 
 def css_blocks(src):
     """(offset, selector, body) for every innermost CSS rule block."""
     for offset, text in src.css:
-        for m in CSS_BLOCK.finditer(text):
-            yield offset + m.start(2), m.group(1).strip(), m.group(2)
+        for _, selector, start, body in innermost_blocks(text):
+            yield offset + start, selector, body
 
 
 def chromatic(colour):
@@ -792,7 +838,7 @@ LABEL_LENGTH = 100  # characters; a longer text is prose
 TITLE_TAGS = ("title", "TITLE")  # `Page · Site` and `SITE — tagline` are the convention there
 
 # a middot between words with space around it, next to a value, or at the edge of a node, where a tag follows
-MIDDOT = re.compile(r"\S\s+·\s+\S|{v}\s*·|·\s*\$?{v}|^·|·$".replace("{v}", textnodes.VALUE))
+MIDDOT = re.compile(r"\S\s+·\s+\S|{v}\s*·|·\s*\$?{v}|^·|·$".replace("{v}", pieces.VALUE))
 
 
 @rule("glyph", "W")
@@ -938,9 +984,9 @@ def plain_blocks(src):
     """CSS blocks outside @media and @container, which apply at every width."""
     for offset, text in src.css:
         ranges = media_ranges(text)
-        for m in CSS_BLOCK.finditer(text):
-            if not any(a <= m.start() < b for a, b in ranges) and not m.group(1).strip().startswith("@"):
-                yield offset + m.start(2), m.group(1).strip(), m.group(2), bool(ranges)
+        for block, selector, start, body in innermost_blocks(text):
+            if not any(a <= block < b for a, b in ranges) and not selector.startswith("@"):
+                yield offset + start, selector, body, bool(ranges)
 
 
 HEAD = re.compile(r"<(?:html|head)\b(.*?)(?:</head|<body|\Z)", re.S | re.I)
@@ -1119,7 +1165,7 @@ def load_system(root, folder):
         dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
         for name in sorted(files):
             path = os.path.join(top, name)
-            if split_ext(name)[1] not in EXTS - {blade.PHP_EXT}:
+            if file_type(path) != "source":
                 continue
             first = os.path.relpath(path, folder).replace("\\", "/").split("/")[0]
             stem = split_ext(first)[0]
@@ -1370,9 +1416,7 @@ TEST_DIR = re.compile(r"(?:(?!(?:filament|livewire|views)/)[^/]+/)*?(?:tests?|mi
 
 
 def is_php_test(path):
-    """True for a plain PHP file in its project's test or migration folders, which no reader sees."""
-    if split_ext(path)[1] != blade.PHP_EXT:
-        return False
+    """True for a PHP file in its project's test or migration folders, which no reader sees."""
     full = os.path.abspath(path)
     root = find_root(os.path.dirname(full), ("composer.json", "package.json", ".git"))
     return TEST_DIR.match((os.path.relpath(full, root) if root else path).replace("\\", "/")) is not None
@@ -1394,11 +1438,9 @@ def scan_many(files, keep=None, model=None):
         if path in READ_AS:
             result["read_as"] = READ_AS[path]
         results.append(result)
-        if split_ext(path)[1] not in EXTS:
-            result["skipped"] = "not a frontend source file"
-            continue
-        if is_php_test(path):
-            result["skipped"] = "a PHP test or migration"
+        kind = file_type(path)
+        if kind not in ("source", "php"):
+            result["skipped"] = "a PHP test or migration" if kind == "test" else "not a frontend source file"
             continue
         src = Source(text, path)
         sources.append(src)
@@ -1410,8 +1452,9 @@ def scan_many(files, keep=None, model=None):
         src, seen = by_path.get(result["file"]), set()
         if src is None:
             continue
-        for line, _, rule, match, detail in sorted(((src.line_of(p), p, r, " ".join(m.split())[:120], d)
-                                                    for p, r, m, d in raw[src.path]), key=lambda x: x[:4]):
+        for line, _, rule, match, detail, end in sorted(
+                ((src.line_of(p), p, r, " ".join(m.split())[:120], d, src.line_of(src.end_of(p, m)))
+                 for p, r, m, d in raw[src.path]), key=lambda x: x[:4]):
             if (rule, line, match) in seen:
                 continue
             seen.add((rule, line, match))
@@ -1419,6 +1462,8 @@ def scan_many(files, keep=None, model=None):
                    "match": match, "context": src.context(line), "kept": keep.get((rule, match))}
             if detail:
                 hit["detail"] = detail
+            if end > line:
+                hit["end_line"] = end
             if model:
                 hit["tier"], learned = learn.apply(model, hit, learn.NO_LANG)
                 hit["kept"] = hit["kept"] or learned
@@ -1467,15 +1512,15 @@ def read(path, name=None):
 
 def read_inputs(paths, base="."):
     """(text, path) for every path, read under base, that can be read, and whether any could not: a missing path,
-    a directory, an unreadable file or an unread view format is one line on stderr and the rest go on. A file that is not UTF-8 is read
-    (read())."""
+    a directory, an unreadable file or an unread view format is one line on stderr and the rest go on. A file that is
+    not UTF-8 is read (read())."""
     pairs, failed = [], False
     for path in paths:
         full = os.path.join(base, path)
         if os.path.isdir(full):
             reason = "a directory, not a file"
-        elif unread_format(path) and os.path.exists(full):
-            reason = "%s is a view format the scanner cannot read" % unread_format(path)
+        elif os.path.exists(full) and file_type(full) == "unread":
+            reason = "%s is a view format the scanner cannot read" % split_ext(path)[1]
         else:
             try:
                 pairs.append((read(full, path), path))
@@ -1558,20 +1603,19 @@ def list_files(root):
             names += [os.path.relpath(os.path.join(d, f), root) for f in files]
     kept, skipped, unread = [], [], []
     for name in sorted(n.replace("\\", "/") for n in names if n):
-        parts = name.split("/")
-        if not (split_ext(name)[1] in EXTS or unread_format(name)) or name.endswith(".d.ts") or \
-                any(p.startswith(".") or p == "node_modules" for p in parts[:-1]):
+        folders, full = name.split("/")[:-1], os.path.join(root, name)
+        kind = None if any(p.startswith(".") or p == "node_modules" for p in folders) else file_type(full)
+        vendored = any(p in SKIP_DIRS for p in folders)
+        if kind in (None, "test") or name.endswith(".d.ts"):
             continue
-        if split_ext(name)[1] == blade.PHP_EXT:
-            full = os.path.join(root, name)
-            if not (any(p in SKIP_DIRS for p in parts[:-1]) or TEST_DIR.match(name) or is_php_test(full)) \
-                    and php_shows_ui(full):
+        if kind == "php":
+            if not vendored and php_shows_ui(full):
                 kept.append(name)
-        elif any(p in SKIP_DIRS for p in parts[:-1]):
+        elif vendored:
             skipped.append({"file": name, "reason": "vendored or generated"})
         elif re.search(r"\.min\.(?:js|css)$", name):
             skipped.append({"file": name, "reason": "minified"})
-        elif unread_format(name):
+        elif kind == "unread":
             unread.append(name)
         else:
             kept.append(name)
@@ -1580,7 +1624,7 @@ def list_files(root):
 
 def unread_counts(files):
     """{extension: files}, most files first."""
-    exts = [unread_format(f) for f in files]
+    exts = [split_ext(f)[1] for f in files]
     return {ext: exts.count(ext) for ext in sorted(set(exts), key=lambda e: (-exts.count(e), e))}
 
 

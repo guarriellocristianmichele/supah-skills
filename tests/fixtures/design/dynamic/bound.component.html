@@ -1,0 +1,7 @@
+<app-card [subtitle]="item.name + ' · ' + item.size"></app-card>
+<app-card subtitle="{{ item.name }} · {{ item.size }}"></app-card>
+<p [innerText]="[item.name, item.size].join(' · ')"></p>
+<app-card [title]="item.name + ' · ' + item.size"></app-card>
+<span [title]="item.name + ' · ' + item.size" [attr.aria-label]="item.name + ' · ' + item.size">{{ item.name }}</span>
+<img [alt]="item.name + ' · ' + item.size" [attr.data-label]="item.name + ' · ' + item.size">
+<app-layout [title]="item.name + ' · Workshop'"></app-layout>

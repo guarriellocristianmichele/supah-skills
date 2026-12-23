@@ -8,6 +8,8 @@ The shipped tier comes from judged precision (ADR 0011): S needs 90% of at least
 
 An archived page has its values already printed. For the rules that also read values and strings built by code (`emoji-icon`, `glued-arrow`, `middot-meta`, `word-dash-label`), the precision adds hits judged by reading them in public Laravel and frontend repositories, pinned by commit (ADR 0028); the comments above `PRECISION` in `scripts/calibrate_design.py` name each repository, its commit, the counts and every false positive.
 
+The counts leave out the hits that a fix removed after they were judged, so they flatter the rule. For `middot-meta`, the rule fixed most often, the hits drawn after the last fix give the fairer rate: JavaScript frameworks and Blade, 45 of 48; PHP classes, 10 of 12; attributes and conditional text (issue #95), 38 of 40.
+
 | rule | category | designed | human pages | AI-era pages | label agreement | precision | shipped |
 |---|---|---|---|---|---|---|---|
 | purple-gradient | colour | M | 1/136 (0.7%) | 8/59 (13.6%) | gradients: present 7/21 (33.3%), absent 0/1 (0.0%); purple_accent: present 1/4 (25.0%), absent 1/3 (33.3%) | 7/8 | M |
@@ -33,8 +35,8 @@ An archived page has its values already printed. For the rules that also read va
 | stat-banner | layout | W | 3/136 (2.2%) | 8/59 (13.6%) | stat_banner_row: present 2/6 (33.3%), absent 0/3 (0.0%) | none judged | W |
 | vh-hero | layout | W | 1/136 (0.7%) | 4/59 (6.8%) | no label | none judged | W |
 | faux-chrome | layout | M | 4/136 (2.9%) | 5/59 (8.5%) | no label | 8/8 | S |
-| emoji-icon | glyph | M | 3/136 (2.2%) | 15/59 (25.4%) | sidebar_emoji: present 1/1 (100.0%), absent 1/2 (50.0%) | 20/20 | S |
-| middot-meta | glyph | W | 2/136 (1.5%) | 20/59 (33.9%) | no label | 113/123 | S |
+| emoji-icon | glyph | M | 3/136 (2.2%) | 15/59 (25.4%) | sidebar_emoji: present 1/1 (100.0%), absent 1/2 (50.0%) | 21/21 | S |
+| middot-meta | glyph | W | 2/136 (1.5%) | 20/59 (33.9%) | no label | 151/163 | S |
 | glued-arrow | glyph | W | 2/136 (1.5%) | 15/59 (25.4%) | no label | 30/30 | S |
 | word-dash-label | glyph | W | 4/136 (2.9%) | 0/59 (0.0%) | no label | 18/21 | M |
 | pulsing-dot | glyph | W | 0/136 (0.0%) | 6/59 (10.2%) | no label | none judged | W |

@@ -7,17 +7,23 @@ which reads their text nodes. A string or comment that never closes goes on to t
 import re
 from collections import namedtuple
 
-VALUE = "\ufffc"  # stands for a value in what a string shows, as in textnodes.py
-MARKUP = re.compile(r"</?[A-Za-z][\w:-]*(?:\s[^<>]*)?/?>")
+from pieces import MARKUP, VALUE, Atom, Code, Piece, divided
 
-# end: the position after the code and the `?>` that closes it. codes: (start, end, atoms) of the code and of the
-# code inside its strings, each atom (start, end, pieces) as in builtstrings.Code. markup: the strings that hold a
-# tag, each (start, end, values) with the (start, end) of every value in it.
+# end: the position after the code and the `?>` that closes it. codes: the Code of the code inside its strings, then its
+# own. markup: the strings that hold a tag, each (start, end, values) with the (start, end) of every value in it.
 Php = namedtuple("Php", "end codes markup")
 
-TOKEN = re.compile(r"""['"`{}]|/\*|//|\#(?!\[)|\?>|<<<[ \t]*(?P<quote>['"]?)(?P<name>[^\W\d]\w*)(?P=quote)[ \t]*\n""")
-SINGLE = re.compile(r"(?:[^'\\]+|\\.)*", re.S)
-LINE_COMMENT = re.compile(r"(?:(?!\?>)[^\n])*")
+# the grammar of strings and comments, in one place: what never closes goes on to the end, so no text is read twice
+SINGLE_BODY = r"[^'\\]*(?:\\.[^'\\]*)*"
+LINE_BODY = r"(?:(?!\?>)[^\n])*"
+HEREDOC = r"""<<<[ \t]*(?P<quote>['"]?)(?P<name>[^\W\d]\w*)(?P=quote)[ \t]*\n"""
+SKIPPED = "|".join((
+    r"""'%s(?:'|\\?\Z)""" % SINGLE_BODY, r'''"[^"\\]*(?:\\.[^"\\]*)*(?:"|\\?\Z)''', r"/\*(?:.*?\*/|.*)",
+    r"(?://|\#(?!\[))%s" % LINE_BODY, r"%s(?:.*?\n[ \t]*(?P=name)\b|.*)" % HEREDOC))
+PARENTHESES = re.compile("%s|[()]" % SKIPPED, re.S)
+TOKEN = re.compile(r"""['"`{}]|/\*|//|\#(?!\[)|\?>|%s""" % HEREDOC)
+SINGLE = re.compile(SINGLE_BODY, re.S)
+LINE_COMMENT = re.compile(LINE_BODY)
 # what ends the text of a string with values: an escape, the closing quote, or a value
 IN_STRING = re.compile(r"""\\.|["`]|\{(?=\$)|\$\{|\$[^\W\d]\w*(?:\[[^\[\]\n"']*\]|\??->[^\W\d]\w*)?""", re.S)
 
@@ -27,16 +33,17 @@ def read(text, start, end, tag=True):
     return _Lexer(text, end, tag).read(start)
 
 
-def pieces(start, end, values):
-    """The text between start and end as an atom's pieces: literal text, and VALUE at each value."""
-    out = []
-    for a, b in values:
-        out += [(start, a, None), (a, b, VALUE)]
-        start = b
-    return out + [(start, end, None)]
+def closing(text, i):
+    """The position after the parenthesis that closes the one at i, or None."""
+    depth = 0
+    for m in PARENTHESES.finditer(text, i):
+        depth += {"(": 1, ")": -1}.get(m.group(0), 0)
+        if not depth:
+            return m.end()
+    return None
 
 
-class _Code:
+class _Open:
     """Code that is being read; value is where it starts as a value of a string, at the `{` or the `$`."""
 
     def __init__(self, start, value=None):
@@ -59,12 +66,12 @@ class _Lexer:
         self.closers = {}  # a heredoc's name -> its next closing line, so nested ones are not searched twice
 
     def read(self, start):
-        stack, i = [_Code(start)], start
+        stack, i = [_Open(start)], start
         while True:
             top = stack[-1]
-            i, stop = self.code(stack, top, i) if isinstance(top, _Code) else (self.string(stack, top, i), None)
+            i, stop = self.code(stack, top, i) if isinstance(top, _Open) else (self.string(stack, top, i), None)
             if stop is not None:
-                self.codes.append((start, stop, stack[0].atoms))
+                self.codes.append(Code(start, stop, stack[0].atoms, "."))
                 return Php(i, self.codes, self.markup)
 
     def code(self, stack, code, i):
@@ -81,7 +88,7 @@ class _Lexer:
             elif len(stack) > 1:  # the end of a value in a string
                 stack.pop()
                 if code.atoms:
-                    self.codes.append((code.start, start, code.atoms))
+                    self.codes.append(Code(code.start, start, code.atoms, "."))
                 stack[-1].values.append((code.value, i))
         elif token == "?>":
             if self.tag and len(stack) == 1:
@@ -108,7 +115,7 @@ class _Lexer:
                 i = close + 2 if close >= 0 else self.end
             else:
                 i = LINE_COMMENT.match(self.text, i, self.end).end()
-            code.atoms.append((start, i, []))
+            code.atoms.append(Atom(start, i, []))
         return i, None
 
     def string(self, stack, string, i):
@@ -123,7 +130,7 @@ class _Lexer:
                 self.close(stack[-1], string, m.start(), m.end())
                 return m.end()
             if token in ("{", "${"):
-                stack.append(_Code(m.end(), m.start()))
+                stack.append(_Open(m.end(), m.start()))
                 return m.end()
             string.values.append(m.span())
         stack.pop()
@@ -145,16 +152,16 @@ class _Lexer:
         """Add the string whose text stops at stop to the atoms of its code."""
         body, markup = string.body, MARKUP.search(self.text, string.body, stop)
         if string.quote == "`":  # the output of a command
-            code.atoms.append((string.start, end, [(string.start, end, VALUE)]))
+            code.atoms.append(Atom(string.start, end, [Piece(string.start, end, VALUE)]))
             return
         if markup:
             self.markup.append((body, stop, string.values))
         if string.quote:
-            code.atoms.append((string.start, end, pieces(body, stop, string.values)))
+            code.atoms.append(Atom(string.start, end, divided(body, stop, string.values)))
         elif markup:  # its text nodes are read, not its lines
-            code.atoms.append((string.start, end, [(string.start, end, VALUE)]))
+            code.atoms.append(Atom(string.start, end, [Piece(string.start, end, VALUE)]))
         else:
-            code.atoms += [(string.start, body, [])] + self.lines(pieces(body, stop, string.values)) + [(stop, end, [])]
+            code.atoms += [Atom(string.start, body, []), *self.lines(divided(body, stop, string.values)), Atom(stop, end, [])]
 
     def lines(self, parts):
         """An atom for each line of a heredoc, as a reader sees them."""
@@ -166,7 +173,7 @@ class _Lexer:
                         lines.append([])
                     elif lines[-1] or m.group(0).strip():
                         start = m.end() - len(m.group(0).lstrip()) if not lines[-1] else m.start()
-                        lines[-1].append((a + start, a + m.end(), None))
+                        lines[-1].append(Piece(a + start, a + m.end(), None))
             else:
-                lines[-1].append((a, b, value))
-        return [(line[0][0], line[-1][1], line) for line in lines if line]
+                lines[-1].append(Piece(a, b, value))
+        return [Atom(line[0].start, line[-1].end, line) for line in lines if line]

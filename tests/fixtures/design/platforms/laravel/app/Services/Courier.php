@@ -21,6 +21,10 @@ class Courier
         logger("$order->id · $order->state");
         error_log(sprintf('%s · %s', $order->id, $order->state));
         $this->logger->error("$order->id · $order->state");
+        \Illuminate\Support\Facades\Log::warning("$order->id · $order->state");
+        app('log')->info("$order->id · $order->state");
+        app(\Psr\Log\LoggerInterface::class)->info("$order->id · $order->state");
+        $this->app['log']->info("$order->id · $order->state");
 
         if (! $order->ready) {
             throw new RuntimeException("{$order->id} · {$order->state}");

@@ -1,0 +1,10 @@
+---
+const { item } = Astro.props;
+---
+<BaseLayout title={`${item.name} · Workshop`}>
+  <Card subtitle={`${item.name} · ${item.size}`} />
+  <Card title=`${item.name} · ${item.size}` />
+  <p x-text="item.name + ' · ' + item.size"></p>
+  <span title={`${item.name} · ${item.size}`} aria-label={`${item.name} · ${item.size}`}>{item.name}</span>
+  <Card subtitle="{item.name} · {item.size}" />
+</BaseLayout>

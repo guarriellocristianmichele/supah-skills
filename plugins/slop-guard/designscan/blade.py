@@ -11,7 +11,7 @@ import re
 from collections import namedtuple
 
 import phpcode
-from phpcode import VALUE
+from pieces import VALUE, conditional, literal
 
 EXT = ".blade.php"
 PHP_EXT = ".php"
@@ -31,12 +31,7 @@ PHP_TAG = re.compile(r"<\?(?:php\b|=|(?=\s))", re.I)
 PRINTS = re.compile(r"(?<![\w$>:\\])(?:echo|print|printf|the_\w+|_ex?|esc_\w+_e)\b")  # the_title() and _e() of WordPress
 ARGUMENTS = re.compile(r"[ \t]*\(")
 CLOSER = {"{{{": "}}}", "{{": "}}", "{!!": "!!}"}
-# each alternative goes on to the end when it never closes, so no text is read twice
-PHP_STRING = r"""'(?:[^'\\]|\\.)*(?:'|\\?\Z)|"(?:[^"\\]|\\.)*(?:"|\\?\Z)"""
-PHP_COMMENT = r"/\*(?:.*?\*/|.*)|//[^\n]*|#(?!\[)[^\n]*"
-PHP = re.compile("%s|%s" % (PHP_STRING, PHP_COMMENT), re.S)
-PARENTHESES = re.compile("%s|[()]" % PHP.pattern, re.S)
-CLASS_LIST = re.compile(r"%s|[()\[\]{},]|=>" % PHP.pattern, re.S)
+CLASS_LIST = re.compile(r"%s|[()\[\]{},]|=>" % phpcode.SKIPPED, re.S)
 ONE_STRING = re.compile(r"""\s*(?:'([^'\\]*)'|"([^"\\$]*)")\s*""")
 TITLE = re.compile(r"""\(\s*(['"])title\1\s*([,)])""")
 UNCLOSED = 50  # directives whose parenthesis never closes, after which a template's arguments are not read
@@ -47,7 +42,7 @@ SILENT = set("""if unless isset empty auth guest env production hassection secti
     canany switch case break default for foreach forelse while continue once php verbatim props aware use inject
     extends extendsfirst parent show stop append overwrite section push pushonce pushif prepend prependonce slot
     component componentfirst fragment script assets teleport persist csrf method class style checked selected
-    disabled readonly required vite vitereactrefresh livewirestyles livewirescripts dd dump unset""".split())
+    disabled readonly required vite vitereactrefresh livewirestyles livewirescripts dd dump""".split())
 BOUNDARY = {"extends", "section", "show", "stop", "append", "overwrite", "push", "pushonce", "pushif", "prepend",
             "prependonce", "slot", "component", "componentfirst"}
 
@@ -119,7 +114,8 @@ class _Reader:
             php = phpcode.read(self.text, i, len(self.text))
             stop = php.codes[-1][1]
             prints = opener == "<?=" or PRINTS.search(self.text, i, stop)
-            return Construct(start, php.end, "", VALUE if prints else "", (i, stop))
+            shown = self.shown(i, stop) if opener == "<?=" else VALUE if prints else ""
+            return Construct(start, php.end, "", shown, (i, stop))
         if opener.startswith("@@"):
             return None
         closer = CLOSER.get(opener.lstrip("@"))
@@ -127,11 +123,18 @@ class _Reader:
             end = self.after(closer, i)
             if not end:
                 return None
-            code = self.text[i:end - len(closer)]
-            string = ONE_STRING.fullmatch(code)
-            shown = (string.group(1) or string.group(2) or "") if string else VALUE if code.strip() else ""
-            return Construct(start, end, "", shown, (i, i + len(code)))
+            stop = end - len(closer)
+            return Construct(start, end, "", self.shown(i, stop), (i, stop))
         return self.directive(start, i, opener[1:].lower())
+
+    def shown(self, start, end):
+        """What an echo of the PHP between start and end puts on the page."""
+        code = self.text[start:end]
+        string = ONE_STRING.fullmatch(code)
+        if string:
+            return string.group(1) or string.group(2) or ""
+        separator = conditional(self.text, start, end)
+        return literal(self.text[slice(*separator)]) if separator else VALUE if code.strip() else ""
 
     def directive(self, start, i, name):
         arguments = ARGUMENTS.match(self.text, i)
@@ -149,11 +152,6 @@ class _Reader:
 
     def closing(self, i):
         """The position after the parenthesis that closes the one at i, or None."""
-        depth = 0
-        if self.unclosed < UNCLOSED:
-            for m in PARENTHESES.finditer(self.text, i):
-                depth += {"(": 1, ")": -1}.get(m.group(0), 0)
-                if not depth:
-                    return m.end()
-            self.unclosed += 1
-        return None
+        end = phpcode.closing(self.text, i) if self.unclosed < UNCLOSED else None
+        self.unclosed += end is None
+        return end

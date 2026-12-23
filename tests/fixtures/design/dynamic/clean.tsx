@@ -16,6 +16,9 @@ export function Clean<T extends { id: string; size: number }>({ rows, limit }: {
       {/* a · b */}
       <ul>{small.map((r) => <li key={r.id} style={{ width: r.size }}>{r.size > 2 ? r.id : null}</li>)}</ul>
       <span>·</span>
+      <p>send {limit}B →{" "}<b>{open}</b></p>
+      <svg><text x={4}><tspan>{open} →</tspan></text></svg>
+      <p>MEXICO CITY — {limit} fashion brands were accused of using patterns that belong to its indigenous peoples, a ministry said.</p>
       <b>{open}</b>{" · "}<b>{limit}</b>
     </section>
   );

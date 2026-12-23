@@ -330,13 +330,39 @@ def cmd_sample(args):
 #   themicly/shopcrafty@7104b35b, thesysdev/openui-f1-dashboard@278fe1b0, thomson1973/reink-weather@dfe2a980,
 #   utsaaham/arogyamandiram@4deeb778, vincenzo-afk/Developer-OS@239783bc, vincenzo-afk/ReconGPT@e4c6d4a9,
 #   wbielak-stack/avionics-cards@542ffe78, wire-up-dev/wire-up@1e7f690b, xeronsh/retraq@f9611b99.
+#
+# 2026-12-23, judged by the model that made the review fixes of issue #95: attributes in Vue, Angular, Svelte, Astro and
+# Blade, and text or a separator under a condition. The same repositories were scanned again, and the hits the scanner
+# before the fixes did not report were read: 143 of middot-meta, a seeded 40 of them (seed 1, one per repository first),
+# and 1 of emoji-icon. No judged hit from the sample above was lost.
+# - emoji-icon: 1 of 1 real (vincenzo-afk/Synapse PersonalPage.tsx:218).
+# - middot-meta: 38 of 40 real: attributes 3 of 4, text and separators under a condition 35 of 36. The fps are an
+#   attribute used to filter a list, never shown (`:text-value`, NodeSeekDev/NodeGet-board NodeMetadataForm.vue:248), and
+#   terminal output in a file that imports no terminal library (fazxes/Claude-code Notifications.tsx:308).
+#   A component's `title`, exempt now on a layout or a head component, added no hit.
+#   alexsto1an/ha-ani-weather-card@c98921e5, anshk1234/stockly.ai@f6b84184, ColorlibHQ/velora-ui@2db06124,
+#   cyclenoid/pwrx_public@74799f69, D1se0/hacknexus@02719e27, DNiev/ecu-lab@6afba19b, fazxes/Claude-code@0607f147,
+#   hatemsweileh/planvio@6adf2176, Highfivery/Pointsy@b7cc9a00, iriseye931-ai/rangewatch@dddf6c2d,
+#   jokerhutt/ludocode@6e20edd7, KareemmSayed/Threshold@ea747ee5, koamishin/KoamiStarterKit@8106ca85,
+#   LeoAlecksey/opsdeck@17f301bf, lifeos-app/lifeos@3009bf67, lszyk26/wb2api@4001e83f, Maildun/maildun@15e23717,
+#   mangod12/OneAlert@cb1c0ac9, matheusmongarde/central@b9184051, mbeacom/openleague@33825bfa,
+#   momcrm/momcrm@16029812, NodeSeekDev/NodeGet-board@d7734707, nuxt-modules/mcp-toolkit@3b42aad3,
+#   OpsiMate/OpsiMate@0403a4cd, penpalabs/apex@e6560317, provision-org/provision-core@c0b98273,
+#   ShopDevX/adeptlydev@7527557c, shvmmshr/f1lytics@9501ea9e, Sparths/AnyHabit@bb39562c,
+#   Ssw7777/asset-monitor-26-9-6@1ae4d82c, tanay1337/AeroBrief@dc52aad0, techspire0924/mycoach@51854ead,
+#   tnandla/portfolio-os@50022565, tonysafonov/gramkit@f276446f, uasier/gp-ladder@7877e82b,
+#   vercel-labs/knowledge-agent-template@fab8f307, vincenzo-afk/SPORTS@a192501f, vincenzo-afk/Synapse@ad1f83e8,
+#   xeronsh/retraq@f9611b99, xuya227939/full-stack@9511adeb.
 PRECISION = {
     "purple-gradient": (7, 8), "gradient-text": (8, 8), "accent-stripe": (8, 8), "faux-chrome": (8, 8),
-    "emoji-icon": (20, 20), "transition-all": (8, 8), "low-contrast": (26, 27), "dead-link": (8, 8),
+    "emoji-icon": (21, 21), "transition-all": (8, 8), "low-contrast": (26, 27), "dead-link": (8, 8),
     "missing-viewport": (8, 8), "placeholder-name": (4, 4), "placeholder-phone": (1, 1),
-    "eyebrow": (7, 8), "middot-meta": (113, 123), "glued-arrow": (30, 30),
+    "eyebrow": (7, 8), "middot-meta": (151, 163), "glued-arrow": (30, 30),
     "word-dash-label": (18, 21),
 }
+# middot-meta: hits judged after the last fix that a judged hit led to
+AFTER_LAST_FIX = {"JavaScript frameworks and Blade": (45, 48), "PHP classes": (10, 12),
+                  "attributes and conditional text (issue #95)": (38, 40)}
 S_PRECISION, M_PRECISION, MIN_JUDGED_S, MIN_JUDGED_M = 0.9, 0.7, 8, 8
 
 
@@ -418,6 +444,10 @@ def write_note(rows, sizes):
         "(`emoji-icon`, `glued-arrow`, `middot-meta`, `word-dash-label`), the precision adds hits judged by reading them in "
         "public Laravel and frontend repositories, pinned by commit (ADR 0028); the comments above `PRECISION` in "
         "`scripts/calibrate_design.py` name each repository, its commit, the counts and every false positive.",
+        "",
+        "The counts leave out the hits that a fix removed after they were judged, so they flatter the rule. For "
+        "`middot-meta`, the rule fixed most often, the hits drawn after the last fix give the fairer rate: %s." %
+        "; ".join("%s, %d of %d" % (form, real, judged) for form, (real, judged) in AFTER_LAST_FIX.items()),
         "",
         "| rule | category | designed | human pages | AI-era pages | label agreement | precision | shipped |",
         "|---|---|---|---|---|---|---|---|"]

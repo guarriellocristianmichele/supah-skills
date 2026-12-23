@@ -42,7 +42,7 @@ Each rule says what it matches, why it reads as a reflex, the keep reasons that 
 ## 5. glyph
 
 - `emoji-icon`: an emoji as an icon in a heading, nav item, list or `icon:` field. Fix: an icon from one consistent set, or no icon; words carry meaning.
-- `middot-meta`: `A · B · C` strings, with words or values: `{name} · {size}`, `<b>{name}</b> · {size}`, or built in code: `[name, size].join(" · ")`, `implode(' · ', $facts)`, `"{$name} · {$size}"`, `sprintf('%s · %s', …)`, a template literal, a concatenation. Facts strung together because nothing decided which one this spot needs. Keep: `content` when a code and a name read as one entry, such as a select option; `fp` when a string built in code never reaches the page (a map key, a prompt for a model, an exported file). Judge a string built in code where the page shows it, and fix it there too. Fix, in this order:
+- `middot-meta`: `A · B · C` strings, with words or values: `{name} · {size}`, `<b>{name}</b> · {size}`, or built in code: `[name, size].join(" · ")`, `implode(' · ', $facts)`, `"{$name} · {$size}"`, `sprintf('%s · %s', …)`, a template literal, a concatenation, a separator under a condition (`{name}{size ? " · " : ""}{size}`), in an attribute a component shows too (`subtitle`, `title`). Facts strung together because nothing decided which one this spot needs. Keep: `content` when a code and a name read as one entry, such as a select option; `fp` when a string built in code never reaches the page (a map key, a prompt for a model, an exported file). Judge a string built in code where the page shows it, and fix it there too. Fix, in this order:
   1. Keep the fact this spot needs and drop the others.
   2. A state goes in the design system's status label.
   3. A date, a place or a quantity gets its own column or line.
@@ -71,7 +71,7 @@ Each rule says what it matches, why it reads as a reflex, the keep reasons that 
 
 Most visitors arrive on a phone. These rules find source that cannot adapt; the screenshots in step 6 find the rest.
 
-- `missing-viewport`: an HTML document with no `<meta name="viewport">`. Phones render it as a shrunken desktop page. Fix: `<meta name="viewport" content="width=device-width, initial-scale=1">`.
+- `missing-viewport`: an HTML document with no `<meta name="viewport">`. Phones render it as a shrunken desktop page. A Blade or PHP template whose head has an `@include`, an `<x-…>` component, an `include` or a `*head()` call gives no hit, because the tag can be in there: read that partial. Fix: `<meta name="viewport" content="width=device-width, initial-scale=1">`.
 - `fixed-width`: a container fixed at 400 pixels or more (`w-[1200px]`, `width: 1140px`) with no `max-width`. It forces horizontal scrolling on small screens. Fix: `max-width` plus fluid width (`w-full max-w-6xl`, `width: min(100%, 70rem)`).
 - `unprefixed-grid`: three or more grid columns at every width (`grid-cols-3` with no `md:` variant, `repeat(3, 1fr)` in a stylesheet with no media or container query). Fix: one column by default and more at a breakpoint the content needs, or `repeat(auto-fit, minmax(16rem, 1fr))`.
 - `hover-only`: content revealed only on hover (`opacity-0 group-hover:opacity-100` with no focus variant). Touch screens and keyboards never reach it. Fix: visible by default on touch, or the same reveal on `focus-within`.

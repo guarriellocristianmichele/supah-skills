@@ -383,8 +383,8 @@
    "tier": "S",
    "designed": "M",
    "precision": [
-    20,
-    20
+    21,
+    21
    ],
    "human_rate": 0.0221,
    "human_upper": 0.0628,
@@ -402,8 +402,8 @@
    "tier": "S",
    "designed": "W",
    "precision": [
-    113,
-    123
+    151,
+    163
    ],
    "human_rate": 0.0147,
    "human_upper": 0.052,

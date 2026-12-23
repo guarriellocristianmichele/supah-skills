@@ -53,14 +53,17 @@
       supah-skills/design); --no-learn ignores it in a file scan (ADR 0018).
 
 A reflex is a design choice that appears whatever the subject. The scanner reads HTML, CSS,
-SCSS, JSX/TSX, Vue, Svelte and Astro source: class strings (class, className, :class, cn,
-clsx, twMerge, cva), CSS declarations and style objects, and visible text. It never renders.
+SCSS, JSX/TSX, Vue, Svelte, Astro and Blade (.blade.php) source: class strings (class, className,
+:class, @class, cn, clsx, twMerge, cva), CSS declarations and style objects, and visible text. It
+never renders.
 An interpolation in braces is part of the text that holds it, so the text rules also match a
 separator, an arrow or an emoji next to a value, and a hit prints the source as written.
 middot-meta also reads the strings that code builds, in an interpolation, a script file or a script
 block: a middot given to join or implode, or between the values of a template literal or a
 concatenation. Text for developers (exceptions, logs, console output), the document's title and
 attributes no reader sees as text (alt, aria-*, key) give no hit.
+In a Blade template {{ }}, {!! !!} and directives are part of the text too, {{-- --}} comments are
+dropped by every rule, and @section('title', ...) is the document's title.
 A file that is not UTF-8 is read as cp1252 (or Latin-1), and the scan names it with the encoding.
 
 Tiers: S = one hit is enough; M = fix unless there is a keep reason; W = review only.
@@ -78,12 +81,23 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import blade  # noqa: E402  (Blade templates: their values, directives and PHP)
 import builtstrings  # noqa: E402  (strings that code builds)
 import learn  # noqa: E402  (a copy of ai-slop-prose's learn.py, kept equal by release.py --sync)
 import textnodes  # noqa: E402  (text nodes and the values in them)
-EXTS = {".html", ".htm", ".css", ".scss", ".less", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".vue", ".svelte", ".astro"}
+EXTS = {".html", ".htm", ".css", ".scss", ".less", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".vue", ".svelte", ".astro",
+        blade.EXT}
 STYLE_EXTS = {".css", ".scss", ".less"}
-MARKUP_EXTS = {".html", ".htm", ".vue", ".svelte", ".astro"}
+MARKUP_EXTS = {".html", ".htm", ".vue", ".svelte", ".astro", blade.EXT}
+
+
+def split_ext(path):
+    """(stem, extension) of a path, the extension that says how the file is read: `card.blade.php` is Blade."""
+    if path.lower().endswith(blade.EXT):
+        return path[:-len(blade.EXT)], blade.EXT
+    stem, ext = os.path.splitext(path)
+    return stem, ext.lower()
+
 
 # rule -> (category, designed tier, check); filled by @rule in catalogue order.
 # A check takes a Source and yields (offset, matched text); duplication rules (check None) run across files.
@@ -130,20 +144,27 @@ def spans_mask(spans, length):
 
 
 class Source:
-    """One file, with its class strings, its CSS text and its visible text, each with offsets."""
+    """One file, with its class strings, its CSS text and its visible text, each with offsets.
+
+    shape is what a pattern that looks for tags and attributes runs on: the text, with the PHP of a Blade template
+    filled in (blade.py), at the same offsets. A match is printed from text."""
 
     def __init__(self, text, path):
-        self.text = text
         self.path = path
-        self.ext = os.path.splitext(path)[1].lower()
-        self.starts = [0] + [m.end() for m in re.finditer(r"\n", text)]
+        self.ext = split_ext(path)[1]
         self.lines = text.split("\n")
+        self.template = blade.read(text) if self.ext == blade.EXT else None
+        if self.template:
+            text = self.template.text  # its comments are blank
+        self.text = text
+        self.shape = self.template.shape if self.template else text
+        self.starts = [0] + [m.end() for m in re.finditer(r"\n", text)]
         self.classes = list(self._classes())
         self.css = list(self._css())
         self.texts, self.built, unseen = [], [], []
         if self.ext not in STYLE_EXTS:
-            page = textnodes.read(text, self.ext)
-            self.built, unseen = builtstrings.read(text, [builtstrings.Code(*code, "+") for code in page.codes])
+            page = textnodes.read(text, self.ext, self.template)
+            self.built, unseen = builtstrings.read(text, [builtstrings.Code(*code) for code in page.codes])
             self.texts, unseen = page.texts, page.unseen + unseen
         self._unseen = spans_mask(unseen, len(text))
         self._prose = None
@@ -157,15 +178,20 @@ class Source:
     def _classes(self):
         if self.ext in STYLE_EXTS:
             return
-        for m in CLASS_ATTR.finditer(self.text):
-            value = next(g for g in m.groups() if g is not None)
-            binding = m.group(0).startswith(":") or value.lstrip()[:1] in ("[", "{")
+        for m in CLASS_ATTR.finditer(self.shape):
+            value = self.text[slice(*m.span(m.lastindex))]
+            shape = m.group(m.lastindex).strip()
+            binding = m.group(0).startswith(":") or shape[:1] in ("[", "{") or \
+                shape and not shape.strip(blade.START + blade.FILL + " \n")  # nothing but echoes
             inner = list(STRING.finditer(value)) if binding else []
             if inner:  # a binding such as :class="['a b', cond && 'c']": read its string literals
                 for s in inner:
                     yield m.start(), next(g for g in s.groups() if g is not None)
             else:
                 yield m.start(), value
+        for construct in self.template.constructs.values() if self.template else ():
+            if construct.name == "class" and construct.code:
+                yield from blade.class_strings(self.text, *construct.code)
         for m in re.finditer(r"<[A-Za-z][^<>]*\bclass:[^<>]*>", self.text):  # Svelte class:name={cond} directives
             names = re.findall(r"(?<![\w-])class:([^\s=>{}]+)", m.group(0))
             if names:
@@ -180,11 +206,9 @@ class Source:
         if self.ext not in MARKUP_EXTS:
             yield 0, self.text
             return
-        for m in STYLE_BLOCK.finditer(self.text):
-            yield m.start(1), m.group(1)
-        for m in STYLE_ATTR.finditer(self.text):
-            g = 1 if m.group(1) is not None else 2
-            yield m.start(g), m.group(g)
+        for pattern in (STYLE_BLOCK, STYLE_ATTR):
+            for m in pattern.finditer(self.shape):
+                yield m.start(m.lastindex), self.text[slice(*m.span(m.lastindex))]
 
     def in_prose(self, pos):
         """True when pos sits in a comment or in visible text, where `#169` names an issue, not a colour."""
@@ -202,8 +226,8 @@ class Source:
 
     def tag_at(self, pos):
         """The opening tag that contains pos."""
-        start = self.text.rfind("<", 0, pos)
-        end = self.text.find(">", pos)
+        start = self.shape.rfind("<", 0, pos)
+        end = self.shape.find(">", pos)
         return self.text[start:end + 1] if start >= 0 and end >= 0 else ""
 
     def find_css(self, pattern, flags=re.I):
@@ -455,6 +479,7 @@ def r_reflex_font(src):
 
 
 HEADING = re.compile(r"<h([1-3])\b[^>]*>(.{0,600}?)</h\1>", re.S | re.I)
+ANY_TAG = re.compile(r"<[^>]+>")
 ACCENT = re.compile(r"<(?:em|i)\b|<span\b[^>]*(?:class|className)\s*=\s*[\"'{`][^\"'}`]*"
                     r"\b(?:italic|bg-clip-text|text-transparent|font-serif|text-(?!white\b|black\b|xs\b|sm\b|base\b|lg\b|"
                     r"\d?xl\b|left\b|center\b|right\b|balance\b|pretty\b)[a-z]+-\d{2,3})\b", re.I)
@@ -462,9 +487,11 @@ ACCENT = re.compile(r"<(?:em|i)\b|<span\b[^>]*(?:class|className)\s*=\s*[\"'{`][
 
 @rule("type", "W")
 def r_accent_word_heading(src):
-    for m in HEADING.finditer(src.text):
+    for m in HEADING.finditer(src.shape):
         if ACCENT.search(m.group(2)):
-            yield m.start(), re.sub(r"<[^>]+>", "", m.group(2))
+            tags = [i for tag in ANY_TAG.finditer(src.shape, *m.span(2)) for i in tag.span()]
+            ends = [m.start(2), *tags, m.end(2)]  # the text goes from the end of a tag to the start of the next
+            yield m.start(), "".join(src.text[a:b] for a, b in zip(ends[::2], ends[1::2]))
 
 
 CAPS = r"\buppercase\b"
@@ -852,8 +879,14 @@ def plain_blocks(src):
                 yield offset + m.start(2), m.group(1).strip(), m.group(2), bool(ranges)
 
 
+HEAD = re.compile(r"<(?:html|head)\b(.*?)(?:</head|<body|\Z)", re.S | re.I)
+
+
 @rule("responsive", "M")
 def r_missing_viewport(src):
+    head = HEAD.search(src.text) if src.template else None
+    if head and re.search(r"@include|<x-", head.group(1)):  # the partial holds the tag
+        return
     m = re.search(r"<head\b|<html\b", src.text, re.I)
     if m and src.ext in MARKUP_EXTS and not re.search(r"<meta\b[^>]*name\s*=\s*[\"']?viewport", src.text, re.I):
         yield m.start(), "no <meta name=\"viewport\">"
@@ -1020,10 +1053,10 @@ def load_system(root, folder):
         dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
         for name in sorted(files):
             path = os.path.join(top, name)
-            if os.path.splitext(name)[1].lower() not in EXTS:
+            if split_ext(name)[1] not in EXTS:
                 continue
             first = os.path.relpath(path, folder).replace("\\", "/").split("/")[0]
-            stem = os.path.splitext(first)[0]
+            stem = split_ext(first)[0]
             kind = stem.replace("-", "").replace("_", "").lower()
             role = ROLES.get(kind)
             if not role:
@@ -1033,10 +1066,14 @@ def load_system(root, folder):
             except OSError:
                 continue
             entry = system["roles"].setdefault(role, {"names": {}, "kinds": {}, "classes": {}, "css": {}})
+            component = pascal(stem)
+            if src.template:
+                component = "x-%s.%s" % (os.path.basename(folder), stem)
+                entry["names"][component] = kind
             for base in {pascal(stem), pascal(stem) + "Trigger"}:
                 entry["names"].update({base: kind, "Ui" + base: kind})
             declared = entry["classes"].setdefault(kind, {})
-            entry["kinds"].setdefault(kind, (pascal(stem), os.path.relpath(path, project_root(root)).replace("\\", "/")))
+            entry["kinds"].setdefault(kind, (component, os.path.relpath(path, project_root(root)).replace("\\", "/")))
             # every string literal: a component keeps its classes in cva(), variables and concatenations too
             for value in [v for _, v in src.classes] + [next(g for g in m.groups() if g is not None)
                                                         for m in STRING.finditer(src.text)]:
@@ -1092,13 +1129,13 @@ def in_system(path, system):
 
 def element_at(src, pos):
     """(tag name, opening tag text) of the element whose opening tag holds pos, or None."""
-    start = src.text.rfind("<", 0, pos)
-    if start < 0 or ">" in src.text[start:pos].replace("=>", ""):
+    start = src.shape.rfind("<", 0, pos)
+    if start < 0 or ">" in src.shape[start:pos].replace("=>", ""):
         return None
     m = re.match(r"<([A-Za-z][\w.:-]*)", src.text[start:])
     if not m:
         return None
-    end = re.search(r"(?<!=)>", src.text[pos:pos + 1500])
+    end = re.search(r"(?<!=)>", src.shape[pos:pos + 1500])
     return m.group(1), src.text[start:pos + (end.end() if end else 0)]
 
 
@@ -1272,7 +1309,7 @@ def scan_many(files, keep=None, model=None):
         if path in READ_AS:
             result["read_as"] = READ_AS[path]
         results.append(result)
-        if os.path.splitext(path)[1].lower() not in EXTS:
+        if split_ext(path)[1] not in EXTS:
             result["skipped"] = "not a frontend source file"
             continue
         src = Source(text, path)
@@ -1414,7 +1451,7 @@ def list_files(root):
     kept, skipped = [], []
     for name in sorted(n.replace("\\", "/") for n in names if n):
         parts = name.split("/")
-        if os.path.splitext(name)[1].lower() not in EXTS or name.endswith(".d.ts") or \
+        if split_ext(name)[1] not in EXTS or name.endswith(".d.ts") or \
                 any(p.startswith(".") or p == "node_modules" for p in parts[:-1]):
             continue
         if any(p in SKIP_DIRS for p in parts[:-1]):

@@ -11,8 +11,8 @@
    "tier": "M",
    "designed": "M",
    "precision": [
-    7,
-    8
+    8,
+    9
    ],
    "human_rate": 0.0074,
    "human_upper": 0.0405,
@@ -91,8 +91,8 @@
    "tier": "S",
    "designed": "M",
    "precision": [
-    26,
-    27
+    44,
+    47
    ],
    "human_rate": 0.4559,
    "human_upper": 0.5397,
@@ -450,8 +450,8 @@
    "tier": "S",
    "designed": "M",
    "precision": [
-    8,
-    8
+    54,
+    54
    ],
    "human_rate": 0.4191,
    "human_upper": 0.5032,
@@ -618,8 +618,8 @@
    "tier": "M",
    "designed": "M",
    "precision": [
-    0,
-    0
+    2,
+    2
    ],
    "human_rate": 0.0,
    "human_upper": 0.0275,

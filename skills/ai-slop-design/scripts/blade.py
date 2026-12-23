@@ -31,7 +31,10 @@ PHP_TAG = re.compile(r"<\?(?:php\b|=|(?=\s))", re.I)
 PRINTS = re.compile(r"(?<![\w$>:\\])(?:echo|print|printf|the_\w+|_ex?|esc_\w+_e)\b")  # the_title() and _e() of WordPress
 ARGUMENTS = re.compile(r"[ \t]*\(")
 CLOSER = {"{{{": "}}}", "{{": "}}", "{!!": "!!}"}
-CLASS_LIST = re.compile(r"%s|[()\[\]{},]|=>" % phpcode.SKIPPED, re.S)
+CLASS_LIST = re.compile(r"%s|[()\[\]{},?]|=>" % phpcode.SKIPPED, re.S)
+BAG = re.compile(r"%s|(?P<bag>(?:\$|->)attributes\b)" % phpcode.SKIPPED, re.S)  # not in a string or a comment
+CALL = re.compile(r"\s*\??->\s*(\w+)\s*(?=\()")
+PASSED_ON = re.compile(r"""(?<![\w:-]):attributes\s*=\s*(?:"([^"]*)"|'([^']*)')""")
 ONE_STRING = re.compile(r"""\s*(?:'([^'\\]*)'|"([^"\\$]*)")\s*""")
 TITLE = re.compile(r"""\(\s*(['"])title\1\s*([,)])""")
 UNCLOSED = 50  # directives whose parenthesis never closes, after which a template's arguments are not read
@@ -52,21 +55,81 @@ def read(text, ext=EXT):
     return _Reader(text, OPENER if ext == EXT else PHP_TAG).template()
 
 
-def class_strings(text, start, end):
-    """(offset, string) of every class string in the arguments of @class: the elements of its array, and the keys
-    of the ones with a condition."""
-    depth, condition = 0, False
+def class_strings(template):
+    """(offset, string, certain) of every class string in the arguments of @class, and of merge() and class() on an
+    attribute bag, printed or passed on: `{{ $attributes->merge([…]) }}`, `{{ $slot->attributes->class([…]) }}`,
+    `:attributes="$attributes->class([…])"`. certain: no condition decides whether the element has it."""
+    text = template.text
+    for construct in template.constructs.values():
+        if not construct.code:
+            continue
+        if construct.name == "class":
+            yield from _class_list(text, *construct.code)
+        elif not text.startswith("@{", construct.start):  # `@{{ … }}` shows its code
+            yield from _bag(text, *construct.code)
+    for m in PASSED_ON.finditer(template.shape):
+        yield from _bag(text, *m.span(m.lastindex))
+
+
+def _class_list(text, start, end):
+    """The strings of a list of classes: its elements, and the keys of the ones with a condition."""
+    for before, after in _entries(text, start, end):
+        for offset, string, certain in before:
+            yield offset, string, certain and after is None
+
+
+def _merged(text, start, end):
+    """The strings of the `class` in the attributes given to merge()."""
+    for before, after in _entries(text, start, end):
+        if [string for _, string, _ in before] == ["class"]:
+            yield from after or ()
+
+
+BAG_CALLS = {"class": _class_list, "merge": _merged}
+
+
+def _bag(text, start, end):
+    """The class strings given to the attribute bags of the PHP between start and end, through every chained call."""
+    i = start
+    while True:
+        m = BAG.search(text, i, end)
+        if not m:
+            return
+        i = m.end()
+        call = m.group("bag") and CALL.match(text, i, end)
+        while call:
+            close = phpcode.closing(text, call.end(), end)
+            if not close:
+                return
+            read = BAG_CALLS.get(call.group(1))
+            if read:
+                yield from read(text, call.end() + 1, close - 1)
+            i = close
+            call = CALL.match(text, i, end)
+
+
+def _entries(text, start, end):
+    """(before, after) for each entry of the array between start and end, or for an argument that is not one: its
+    strings before the `=>`, and the ones after it or None without. A string is (offset, string, certain): one after
+    a `?` or in the brackets of a call, a match or an array is one of several."""
+    depth, before, after, choice = 0, [], None, False
     for m in CLASS_LIST.finditer(text, start, end):
         token = m.group(0)
         if token in "([{":
             depth += 1
         elif token in ")]}":
             depth -= 1
+        elif token == "?":
+            choice = True
         elif token in (",", "=>"):
-            if depth <= 1:
-                condition = token == "=>"
-        elif token[0] in "'\"" and not condition:
-            yield m.start(), token[1:-1]
+            if depth <= 1 and token == ",":
+                yield before, after
+                before, after, choice = [], None, False
+            elif depth <= 1:
+                after, choice = [], False
+        elif token[0] in "'\"":
+            (before if after is None else after).append((m.start(), token[1:-1], depth <= 1 and not choice))
+    yield before, after
 
 
 class _Reader:

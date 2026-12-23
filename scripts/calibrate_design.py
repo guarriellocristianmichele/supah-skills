@@ -353,12 +353,56 @@ def cmd_sample(args):
 #   tnandla/portfolio-os@50022565, tonysafonov/gramkit@f276446f, uasier/gp-ladder@7877e82b,
 #   vercel-labs/knowledge-agent-template@fab8f307, vincenzo-afk/SPORTS@a192501f, vincenzo-afk/Synapse@ad1f83e8,
 #   xeronsh/retraq@f9611b99, xuya227939/full-stack@9511adeb.
+#
+# 2026-12-23, judged by the model that wrote the reading (issue #106): the classes a Blade component gives its
+# attribute bag with merge() and class(), and the class strings of one element read together, neither of which the
+# archived pages hold. 50 public Laravel repositories, 17,730 Blade templates, found with GitHub code search, cloned
+# at the commit named after each `@` and only read; 9 of them had no new hit. Every hit the scanner before the change did not report was read,
+# with no sampling, so one package can weigh much: 8 of the 20 hits of low-contrast are the form fields of
+# dcblogdev/laravel-blade-components, one class string copied.
+# - transition-all: 46 of 46 real. purple-gradient: 1 of 1 real.
+# - low-contrast: 18 of 20 real. The fps colour an icon, with no text in the element (picstome/picstome
+#   ts-avatar.blade.php:30, relaticle/relaticle workspace-logo-upload.blade.php:141). Two more fps were fixed with a
+#   test, a checkbox whose `text-` class colours its mark (cleaniquecoders/kickoff checkbox.blade.php:1,
+#   pinkary-project/pinkary.com checkbox.blade.php:3); the fix also dropped 5 such hits on a plain class="…", 4 of them
+#   in theihasan/geezap and 1 in kyledoesdev/songrank.dev, and none on the archived pages.
+# - bypass: 2 of 2 real (velyx-labs/velyx copy-button.blade.php:18, theme-toggle.blade.php:30). The first run had 8 fps,
+#   links of a menu whose current page alone has a background, read as buttons once their strings were joined
+#   (anousss007/blatui 7, velyx-labs/velyx 1); fixed with a test. 14 hits on the strings of 5 buttons are now 5 hits, not
+#   judged again.
+# - Rules that no judged hit had measured, so they stay at W and out of PRECISION, where a sample of component libraries
+#   alone would set the tier for every framework: tracked-caps 20 of 20 real, repeated-class-string 44 of 44,
+#   stock-swatch 12 of 12, tiny-text 10 of 10, coloured-glow 4 of 4, viewport-width 3 of 3, glass-card 6 of 8 (fps: a
+#   loading layer, coollabsio/coolify loading.blade.php:4, and a bar that is sticky under a condition,
+#   reasvyn/internara navbar.blade.php:15), mono-label 3 of 8 (fps: code and a code field, govigilant/vigilant
+#   textarea.blade.php:22, monicahq/monica code-value.blade.php:18, newdebugbar/newdebugbar code-block.blade.php:9 and
+#   inspector-source-fact.blade.php:20, unoforge/flexiwind content.blade.php:34), unprefixed-grid 0 of 1 (a 12-column
+#   grid whose children set their span, moonshine-software/moonshine grid.blade.php:7) and uniform-radius 0 of 1 (the bars
+#   of a spinner, neura-ui/neura-kit index.blade.php:137).
+# - role-split compares every file of a run and prints each value it found, so a value that a component adds rewrites the
+#   whole group's hits. 6 groups are new and were read, 5 of them real: danpalmieri/livewind-ui (focus of text
+#   fields), dcblogdev/laravel-blade-components (radius and focus of text fields) and pinguimdolaravel/twitter (radius of
+#   text fields and of actions). The fp is sennasolutions/ui (radius of actions), a round switch next to square tabs. The
+#   rewritten hits were not judged.
+#   anousss007/blatui@36cd3e1c, benjamincrozat/blog-v5@622d4303, bhonewai-bot/Laravel-Multi-Tenancy@6ba0319a,
+#   cleaniquecoders/kickoff@ee81ffc6, coollabsio/coolify@28de2d20, danpalmieri/livewind-ui@5c0e5f54,
+#   dcblogdev/laravel-blade-components@cb4d9ea5, dcplibrary/ui@cd2d9652, devawebdeveloper/bladetailui@2feb7797,
+#   enegalan/horizonhub@b357b8f2, exonos/livewirestack@20bb4201, fantasycalendar/Fantasy-Calendar@29ec76fa,
+#   govigilant/vigilant@db48e305, Grafikart/Grafikart.fr@4083afe6, hunterboii97/solkio@6c4a0ba1,
+#   imacrayon/snowbodyknows@14382c71, investbrainapp/investbrain@79101260, inxilpro/disastercheckin.com@a50a8e8d,
+#   kyledoesdev/songrank.dev@88fd3d53, laravel/pulse@899340f3, laravelio/laravel.io@cb857dee, livewire/flux@84d5da97,
+#   monicahq/monica@77a9bb47, moonshine-software/moonshine@2812437f, mviniciusca/warriorfolio@5da21a77,
+#   neura-ui/neura-kit@1c213c95, newdebugbar/newdebugbar@6751c6db, noerd-dev/noerd@e64eaf5f,
+#   picstome/picstome@61428d4d, pinguimdolaravel/twitter@d996dff8, pinkary-project/pinkary.com@af6bbd84,
+#   reasvyn/internara@0d07e348, relaticle/relaticle@1bc37a75, rkwebforge/bladewell@9e163405,
+#   sennasolutions/ui@4a2e7819, sheafui/components@9b385086, theihasan/geezap@16685384, umbrahq/ui@697cc8b0,
+#   unoforge/flexiwind@302eed95, velyx-labs/velyx@3c732820, wireui/wireui@ae524c38.
 PRECISION = {
-    "purple-gradient": (7, 8), "gradient-text": (8, 8), "accent-stripe": (8, 8), "faux-chrome": (8, 8),
-    "emoji-icon": (21, 21), "transition-all": (8, 8), "low-contrast": (26, 27), "dead-link": (8, 8),
+    "purple-gradient": (8, 9), "gradient-text": (8, 8), "accent-stripe": (8, 8), "faux-chrome": (8, 8),
+    "emoji-icon": (21, 21), "transition-all": (54, 54), "low-contrast": (44, 47), "dead-link": (8, 8),
     "missing-viewport": (8, 8), "placeholder-name": (4, 4), "placeholder-phone": (1, 1),
     "eyebrow": (7, 8), "middot-meta": (151, 163), "glued-arrow": (30, 30),
-    "word-dash-label": (18, 21),
+    "word-dash-label": (18, 21), "bypass": (2, 2),
 }
 # middot-meta: hits judged after the last fix that a judged hit led to
 AFTER_LAST_FIX = {"JavaScript frameworks and Blade": (45, 48), "PHP classes": (10, 12),
@@ -443,7 +487,9 @@ def write_note(rows, sizes):
         "An archived page has its values already printed. For the rules that also read values and strings built by code "
         "(`emoji-icon`, `glued-arrow`, `middot-meta`, `word-dash-label`), the precision adds hits judged by reading them in "
         "public Laravel and frontend repositories, pinned by commit (ADR 0028); the comments above `PRECISION` in "
-        "`scripts/calibrate_design.py` name each repository, its commit, the counts and every false positive.",
+        "`scripts/calibrate_design.py` name each repository, its commit, the counts and every false positive. The same holds "
+        "for the classes a Blade component gives its attribute bag, with `merge` or `class`, which a page has already "
+        "printed: hits of `low-contrast`, `purple-gradient`, `transition-all` and `bypass` judged there are in the counts.",
         "",
         "The counts leave out the hits that a fix removed after they were judged, so they flatter the rule. For "
         "`middot-meta`, the rule fixed most often, the hits drawn after the last fix give the fairer rate: %s." %

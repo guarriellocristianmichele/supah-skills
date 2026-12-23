@@ -33,10 +33,10 @@ def read(text, start, end, tag=True):
     return _Lexer(text, end, tag).read(start)
 
 
-def closing(text, i):
-    """The position after the parenthesis that closes the one at i, or None."""
+def closing(text, i, end=None):
+    """The position after the parenthesis that closes the one at i, or None when it does not close before end."""
     depth = 0
-    for m in PARENTHESES.finditer(text, i):
+    for m in PARENTHESES.finditer(text, i, len(text) if end is None else end):
         depth += {"(": 1, ")": -1}.get(m.group(0), 0)
         if not depth:
             return m.end()

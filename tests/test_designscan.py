@@ -333,6 +333,97 @@ class DynamicText(unittest.TestCase):
         self.assertEqual([h["kept"] for h in r["hits"]], ["content"])
 
 
+class BuiltText(unittest.TestCase):
+    """middot-meta on strings that code builds: join and implode, template literals and concatenations."""
+
+    def hits(self, path):
+        return [(h["line"], h["match"]) for h in scan(path)[0]["hits"] if h["rule"] == "middot-meta"]
+
+    def fixture(self, name):
+        return self.hits(os.path.join(FIX, "dynamic", name))
+
+    def matches(self, name, text):
+        with tempfile.TemporaryDirectory() as d:
+            return [match for _, match in self.hits(write(d, name, text))]
+
+    def test_the_html_example_of_issue_95(self):
+        self.assertEqual(self.fixture("joined.html"), [
+            (1, "Red shirt · Size M · 12 pieces"),
+            (2, "{{ $item->name }} · {{ $item->size }}"),
+            (3, "implode(' · ', array_filter([$item->name, $item->size]))")])
+
+    def test_the_tsx_example_of_issue_95(self):
+        self.assertEqual(self.fixture("joined.tsx"), [
+            (1, "{i.name} · {i.size}"), (1, '[i.name, i.size].join(" · ")')])
+
+    def test_every_join_and_implode_with_every_quote_and_spacing(self):
+        calls = ("[a, b].join(%s)", "xs?.filter(Boolean).join(%s)", "join(xs, %s)", "implode(%s, [$a, $b])",
+                 "implode([$a, $b], %s)", "Arr::join([$a, $b], %s)", "\\Illuminate\\Support\\Arr::join($x, %s, ' and ')",
+                 "$xs->implode(%s)", "$order->items->implode('name', %s)", "collect([$a, $b])->filter()->join(%s)")
+        for call in calls:
+            for separator in ("' · '", '" · "', "'·'", '"·"', "' ·'", '"· "', "`&nbsp;·&nbsp;`", r"'\u00b7'"):
+                built = call % separator
+                self.assertEqual(self.matches("a.html", "<p>{{ %s }}</p>\n" % built), [built])
+
+    def test_script_files(self):
+        self.assertEqual(self.fixture("built.ts"), [
+            (7, "`${item.name} · ${item.size}`"),
+            (10, 'item.name + " · " + item.size'),
+            (19, '[item.name, item.size] .filter((fact) => fact !== "") .join(" · ")')])
+        self.assertEqual(self.fixture("built.js"), [
+            (4, "`${item.name} · ${item.size}`"),
+            (5, "\"Size \" + item.size + '·' + item.stock"),
+            (7, 'meta += " · " + item.size')])
+
+    def test_script_block_and_template_of_a_component(self):
+        self.assertEqual(self.fixture("Built.vue"), [
+            (5, "`${props.name} · ${props.size}`"), (6, 'props.name + " · " + props.size'),
+            (11, '[name, size].join(" · ")'), (12, "`${name} · ${size}`")])
+        self.assertEqual(self.fixture("Built.svelte"), [
+            (3, "`${name} · ${size}`"), (4, 'name + " · " + size'), (8, '[name, size].join(" · ")')])
+        self.assertEqual(self.matches("a.astro", "---\nconst facts = [a, b].join(' · ');\n---\n<p>{facts}</p>\n"),
+                         ["[a, b].join(' · ')"])
+
+    def test_text_for_developers_and_the_document_title_give_no_hit(self):
+        r, code = scan(os.path.join(FIX, "dynamic", "clean-built.ts"))
+        self.assertEqual((code, r["hits"]), (0, []))
+        self.assertEqual(self.matches("a.tsx", "const A = () => <title>{`${a} · ${b}`}</title>;\n"), [])
+        self.assertEqual(self.matches("a.html", "<title>{{ [a, b].join(' · ') }}</title>\n"), [])
+        self.assertEqual(self.matches("a.js", "console.log('<b>Red · Size M</b>');\n"), [])
+
+    def test_what_follows_text_for_developers_is_read(self):
+        self.assertEqual(self.matches("a.js", "if (!a) throw new Error(a + ' · ' + b)\nshow(a + ' · ' + b)\n"
+                                              "document.title = a\nshow(`${a} · ${b}`)\n"
+                                              "dialog.info(a + ' · ' + c); setError(`${a} · ${c}`);\n"),
+                         ["a + ' · ' + b", "`${a} · ${b}`", "a + ' · ' + c", "`${a} · ${c}`"])
+
+    def test_an_attribute_counts_when_a_component_can_show_it(self):
+        self.assertEqual(self.matches("a.tsx", "const A = () => <Card key={`${a}·${b}`} title={`${a} · ${b}`}>"
+                                               "<img alt={a + ' · ' + b} title={a + ' · ' + b} /></Card>;\n"),
+                         ["`${a} · ${b}`"])
+
+    def test_one_separator_gives_one_hit(self):
+        for text, expected in (
+                ("el.innerHTML = '<p>Red · Size M</p>' + a;", ["Red · Size M"]),
+                ("el.innerHTML = '<b>' + a + ' · ' + b + '</b>';", ["'<b>' + a + ' · ' + b + '</b>'"]),
+                ("el.innerHTML = `<b>${a} · ${b}</b>`;", ["${a} · ${b}"]),
+                ("x = `${a} · ` + b;", ["`${a} · ` + b"]),
+                ("x = xs.join(' · ' + b);", ["' · ' + b"]),
+                ("x = `${a}${b ? ` · ${b}` : ''}`;", ["` · ${b}`"]),
+                ("x = `${[a, b].join(' · ')} in stock`;", ["[a, b].join(' · ')"]),
+                ("x = 'Red · Size M';", [])):
+            self.assertEqual(self.matches("a.js", text + "\n"), expected)
+        self.assertEqual(self.matches("a.tsx", "const A = () => <p>{a}{' · '}{[b, c].join(' · ')}</p>;\n"),
+                         ["{a}{' · '}{[b, c].join(' · ')}", "[b, c].join(' · ')"])
+
+    def test_long_and_unclosed_code_is_read_in_linear_time(self):
+        # run() stops the scan after 60 seconds
+        for text in ("x = " + "a + ' · ' + " * 9000 + "b;", "x = " + "(" * 9000 + "' · ' + b",
+                     "x = a" + ".join(' · ')" * 9000, "throw " * 9000 + "' · '", "`${" * 9000 + " · ",
+                     "x = " + "log." * 9000 + "y(' · ' + b);", "document.title = a + ' · ' + b;" * 9000):
+            self.matches("a.vue", "<script>%s</script>" % text)
+
+
 class Clean(unittest.TestCase):
     def test_human_pages_have_no_hits(self):
         for name in ("human.html", "human.css", "human.tsx", "human.vue"):

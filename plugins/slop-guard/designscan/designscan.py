@@ -4,23 +4,28 @@
   designscan.py [--json] [--keep FILE] FILE...
       List every catalogued reflex with line, rule, category, tier and context.
       Exit 0 when nothing is left to resolve (no open S or M hit), else 1. A FILE that does not
-      exist, is a directory or cannot be read is one line on stderr, the others are still scanned
-      and reported, and the exit is 2, which wins over 1 (look at the report for hits).
+      exist, is a directory, cannot be read or is in an unread format is one line on stderr, the
+      others are still scanned and reported, and the exit is 2, which wins over 1 (look at the
+      report for hits). An unread format is a view format this scanner has no reader for: Twig,
+      ERB, Razor, Handlebars, EJS, Pug, Liquid, Jinja and the like. Any other type is skipped.
   designscan.py rules
       Print every rule with category and tier.
   designscan.py surfaces [ROOT] [--out FILE]
       Inventory of surfaces as JSON: the framework detected from package.json (Next.js, Nuxt,
       SvelteKit, Astro, react-router), each route with the files only it reaches, the shared unit
       (files reached by several routes or by none), or units by directory when no route convention
-      matches. Every frontend file is in exactly one unit. With --out the JSON goes to FILE and
-      one line is printed: surfaces, shared units, frontend files and the framework.
+      matches. Every frontend file is in exactly one unit; a plain PHP file is listed only when it
+      has markup, a UI class (Filament, Livewire, a view component) or a hit. With --out the JSON
+      goes to FILE and one line is printed: surfaces, shared units, frontend files, the framework
+      and the unread formats. Those views are in no unit: unread counts them by extension,
+      unread_files lists them.
   designscan.py --surfaces INVENTORY --out HITS [--keep FILE]
       Scan every file of the inventory in one run, write the results grouped by unit to HITS
-      and print a summary per unit plus the duplication groups. A report, not a gate: exit 0 once
-      HITS is written, open hits or not (reconcile and a FILE rescan gate them). Files are read from
-      the folder `surfaces` ran in, wherever in the work tree the scan runs. A file of the inventory
-      deleted since is one line on stderr, left out of HITS, and the exit is 2; when more than half
-      are missing, HITS is not written and the exit is 2.
+      and print a summary per unit, the unread formats and the duplication groups. A report, not a
+      gate: exit 0 once HITS is written, open hits or not (reconcile and a FILE rescan gate them).
+      Files are read from the folder `surfaces` ran in, wherever in the work tree the scan runs. A
+      file of the inventory deleted since is one line on stderr, left out of HITS, and the exit is
+      2; when more than half are missing, HITS is not written and the exit is 2.
       HITS records the commit and, as dirty, the scanned files with uncommitted changes.
   designscan.py hits HITS [UNIT]
       The summary again, or one unit's results as JSON without its duplication hits. A route
@@ -53,8 +58,27 @@
       supah-skills/design); --no-learn ignores it in a file scan (ADR 0018).
 
 A reflex is a design choice that appears whatever the subject. The scanner reads HTML, CSS,
-SCSS, JSX/TSX, Vue, Svelte and Astro source: class strings (class, className, :class, cn,
-clsx, twMerge, cva), CSS declarations and style objects, and visible text. It never renders.
+SCSS, JSX/TSX, Vue, Svelte, Astro, Blade (.blade.php) and PHP source: class strings (class, className,
+:class, @class, Angular's [class], [ngClass] and [class.name], cn, clsx, twMerge, cva), CSS
+declarations and style objects, and visible text. It never renders.
+An interpolation in braces is part of the text that holds it, so the text rules also match a
+separator, an arrow or an emoji next to a value, and a hit prints the source as written.
+middot-meta also reads the strings that code builds, in an interpolation, a script file, a script
+block or a PHP class: a middot given to join or implode, or between the values of a template literal,
+an interpolated string, a sprintf format or a concatenation, also under a condition (b ? " · " : "").
+In every framework it reads the attributes too: a value in braces or quotes, a binding of Vue, Angular
+or Alpine, the PHP of a Blade component. Text for developers (exceptions, logs, console output, a
+script or class that imports a terminal library), Markdown, what goes in the page's head (the
+document's title, Next.js metadata, the head or meta of a route, the title of a <Head>, <Seo> or
+<Layout> component), attributes no reader sees as text (alt, aria-*, data-*, key) and the title of an
+HTML element give no hit.
+In a Blade template {{ }}, {!! !!} and directives are part of the text too, {{-- --}} comments are
+dropped by every rule, and @section('title', ...) is the document's title.
+A PHP file is markup outside its PHP tags. In its code only strings are read, in every class, by this
+script alone (no php binary); a file in a test or migration folder is skipped (ADR 0028).
+missing-viewport gives no hit on a Blade or PHP template whose head has an @include, an <x-...>
+component, an include or a *head() call: the tag can be in there.
+A hit over several lines carries end_line, the last one.
 A file that is not UTF-8 is read as cp1252 (or Latin-1), and the scan names it with the encoding.
 
 Tiers: S = one hit is enough; M = fix unless there is a keep reason; W = review only.
@@ -63,6 +87,7 @@ The scanner finds candidates; whether a hit is a reflex is decided by reading it
 """
 import argparse
 import bisect
+import functools
 import json
 import os
 import posixpath
@@ -72,10 +97,59 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import blade  # noqa: E402  (Blade and PHP templates: their values, directives and PHP)
+import builtstrings  # noqa: E402  (strings that code builds)
 import learn  # noqa: E402  (a copy of ai-slop-prose's learn.py, kept equal by release.py --sync)
-EXTS = {".html", ".htm", ".css", ".scss", ".less", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".vue", ".svelte", ".astro"}
+import pieces  # noqa: E402  (the parts of a text)
+import textnodes  # noqa: E402  (text nodes and the values in them)
+EXTS = {".html", ".htm", ".css", ".scss", ".less", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".vue", ".svelte", ".astro",
+        blade.EXT, blade.PHP_EXT}
 STYLE_EXTS = {".css", ".scss", ".less"}
-MARKUP_EXTS = {".html", ".htm", ".vue", ".svelte", ".astro"}
+PHP_EXTS = {blade.EXT, blade.PHP_EXT}
+MARKUP_EXTS = {".html", ".htm", ".vue", ".svelte", ".astro"} | PHP_EXTS
+
+
+def split_ext(path):
+    """(stem, extension) of a path, the extension that says how the file is read: `card.blade.php` is Blade."""
+    if path.lower().endswith(blade.EXT):
+        return path[:-len(blade.EXT)], blade.EXT
+    stem, ext = os.path.splitext(path)
+    return stem, ext.lower()
+
+
+# View formats the scanner cannot read: templates that render the pages it would check. Reported, not supported.
+UNREAD_EXTS = {".twig", ".latte", ".tpl", ".phtml", ".erb", ".haml", ".slim", ".cshtml", ".vbhtml", ".razor", ".aspx",
+               ".ascx", ".hbs", ".handlebars", ".mustache", ".gjs", ".gts", ".ejs", ".pug", ".jade", ".marko", ".mjml",
+               ".liquid", ".njk", ".jinja", ".jinja2", ".j2", ".mako", ".heex", ".eex", ".leex", ".tmpl", ".gohtml",
+               ".jsp", ".jspx", ".gsp", ".ftl", ".ftlh"}
+# the type a template generates, when it is not a page: `database.yml.erb`, `nginx.conf.j2`, `welcome.text.erb`
+GENERATED = {".yml", ".yaml", ".json", ".xml", ".toml", ".ini", ".conf", ".cfg", ".env", ".properties", ".sql", ".sh",
+             ".service", ".txt", ".text", ".md", ".csv", ".tf", ".rb", ".py", ".go", ".ex", ".exs"}
+
+
+def unread_format(path):
+    """The extension of a view format the scanner cannot read, or None."""
+    stem, ext = split_ext(path)
+    return ext if ext in UNREAD_EXTS and split_ext(stem)[1] not in GENERATED and not in_helm_chart(path) else None
+
+
+def file_type(path):
+    """How a file is taken: "source" when the scanner reads it, "php" for a plain PHP file, "test" for one in a test or
+    migration folder, "unread" for a view in an unread format, None for any other file."""
+    ext = split_ext(path)[1]
+    if ext == blade.PHP_EXT:
+        return "test" if is_php_test(path) else "php"
+    return "source" if ext in EXTS else "unread" if unread_format(path) else None
+
+
+def in_helm_chart(path):
+    """True for a template of a Helm chart, which writes Kubernetes manifests: `templates/_helpers.tpl`."""
+    if os.path.basename(path) == "_helpers.tpl":  # its name in every chart, one without a Chart.yaml included
+        return True
+    full = os.path.abspath(path)
+    chart = find_root(os.path.dirname(full), ("Chart.yaml",))
+    return chart is not None and os.path.relpath(full, chart).split(os.sep)[0] in ("templates", "charts")
+
 
 # rule -> (category, designed tier, check); filled by @rule in catalogue order.
 # A check takes a Source and yields (offset, matched text); duplication rules (check None) run across files.
@@ -104,27 +178,52 @@ def tier_of(rule):
 
 # --- reading the source -------------------------------------------------------------------
 
-CLASS_ATTR = re.compile(r"""(?<![\w-])(?:class|className|:class)\s*=\s*(?:"([^"]*)"|'([^']*)'|\{\s*`([^`]*)`\s*\}|\{\s*"([^"]*)"\s*\}|\{\s*'([^']*)'\s*\})""")
+CLASS_ATTR = re.compile(r"""(?:(?<![\w-])(?:class|className|:class)|(?<![\w$\])])\[(?:class|ngClass)\])\s*=\s*(?:"([^"]*)"|'([^']*)'|\{\s*`([^`]*)`\s*\}|\{\s*"([^"]*)"\s*\}|\{\s*'([^']*)'\s*\})""")
+CLASS_FLAG = re.compile(r"""\[class\.([^\s"'<>]{1,120}?)\]\s*=\s*(?:"[^"]*"|'[^']*')""")  # Angular [class.name]="condition"
+QUOTED = re.compile(r""""[^"]*"|'[^']*'""")
 CLASS_CALL = re.compile(r"\b(?:cn|clsx|classnames|twMerge|cva|tw)\s*\(")
 STRING = re.compile(r"""`([^`]*)`|"([^"\n]*)"|'([^'\n]*)'""")
-STYLE_BLOCK = re.compile(r"<style[^>]*>(.*?)</style>", re.S | re.I)
+STYLE_OPEN, STYLE_CLOSE = re.compile(r"<style[^<>]*>", re.I), re.compile(r"</style>", re.I)
 STYLE_ATTR = re.compile(r"""(?<![\w:-])style\s*=\s*(?:"([^"]*)"|'([^']*)')""")
 BLOCK_COMMENT = re.compile(r"/\*.*?\*/|<!--.*?-->", re.S)
 LINE_COMMENT = re.compile(r"""(?<![:\w/'"\\])//[^\n]*""")  # not in plain CSS; `https://` and `'//cdn'` stay code
 
 
+def spans_mask(spans, length):
+    """A byte per character, 1 inside any of the (start, end) spans."""
+    mask = bytearray(length)
+    for start, end in spans:
+        mask[start:end] = b"\1" * (end - start)
+    return mask
+
+
 class Source:
-    """One file, with its class strings, its CSS text and its visible text, each with offsets."""
+    """One file, with its class strings, its CSS text and its visible text, each with offsets.
+
+    shape is what a pattern that looks for tags and attributes runs on: the text, with the PHP of a Blade template
+    or a PHP file filled in (blade.py), at the same offsets. A match is printed from text."""
 
     def __init__(self, text, path):
-        self.text = text
         self.path = path
-        self.ext = os.path.splitext(path)[1].lower()
-        self.starts = [0] + [m.end() for m in re.finditer(r"\n", text)]
+        self.ext = split_ext(path)[1]
         self.lines = text.split("\n")
-        self.classes = list(self._classes())
+        self.template = blade.read(text, self.ext) if self.ext in PHP_EXTS else None
+        if self.template:
+            text = self.template.text  # its comments are blank
+        self.text = text
+        self.shape = self.template.shape if self.template else text
+        self.starts = [0] + [m.end() for m in re.finditer(r"\n", text)]
+        code = self.template.constructs.values() if self.ext == blade.PHP_EXT else ()
+        self._code = spans_mask([(c.start, c.end) for c in code], len(text)) if code else None
+        self.classes = [c for c in self._classes() if not self._code or not self._code[c[0]]]
         self.css = list(self._css())
-        self.texts = list(self._texts())
+        self.texts, self.built, unseen = [], [], []
+        if self.ext not in STYLE_EXTS:
+            page = textnodes.read(text, self.ext, self.template)
+            self.built, unseen = builtstrings.read(text, page.codes)
+            self.texts, unseen = page.texts, page.unseen + unseen
+        self._shown = {t.pos: t.end for t in self.texts + self.built}
+        self._unseen = spans_mask(unseen, len(text))
         self._prose = None
 
     def line_of(self, pos):
@@ -136,45 +235,59 @@ class Source:
     def _classes(self):
         if self.ext in STYLE_EXTS:
             return
-        for m in CLASS_ATTR.finditer(self.text):
-            value = next(g for g in m.groups() if g is not None)
-            binding = m.group(0).startswith(":") or value.lstrip()[:1] in ("[", "{")
+        for m in CLASS_ATTR.finditer(self.shape):
+            value = self.text[slice(*m.span(m.lastindex))]
+            shape = m.group(m.lastindex).strip()
+            angular = m.group(0).startswith("[")
+            binding = angular or m.group(0).startswith(":") or shape[:1] in ("[", "{") or \
+                shape and not shape.strip(blade.START + blade.FILL + " \n")  # nothing but echoes
             inner = list(STRING.finditer(value)) if binding else []
             if inner:  # a binding such as :class="['a b', cond && 'c']": read its string literals
                 for s in inner:
                     yield m.start(), next(g for g in s.groups() if g is not None)
-            else:
+            elif not angular:  # [class]="name" holds an expression, not a class
                 yield m.start(), value
+        for construct in self.template.constructs.values() if self.template else ():
+            if construct.name == "class" and construct.code:
+                yield from blade.class_strings(self.text, *construct.code)
         for m in re.finditer(r"<[A-Za-z][^<>]*\bclass:[^<>]*>", self.text):  # Svelte class:name={cond} directives
             names = re.findall(r"(?<![\w-])class:([^\s=>{}]+)", m.group(0))
             if names:
                 yield m.start(), " ".join(names)
+        yield from self._class_flags()
         for m in CLASS_CALL.finditer(self.text):
             call = balanced(self.text, m.end() - 1, 2000)
             for s in STRING.finditer(call):
                 yield m.end() - 1 + s.start(), next(g for g in s.groups() if g is not None)
+
+    def _class_flags(self):
+        """The names of Angular's [class.name]="condition" bindings, those of one element as one string."""
+        start, end, names = 0, 0, []
+        for m in CLASS_FLAG.finditer(self.text):
+            if names and re.search(r"[<>]", QUOTED.sub("", self.text[end:m.start()])):  # another element
+                yield start, " ".join(names)
+                names = []
+            if not names:
+                start = m.start()
+            names.append(m.group(1))
+            end = m.end()
+        if names:
+            yield start, " ".join(names)
 
     def _css(self):
         """Spans that hold CSS or style values: whole stylesheets and scripts, style blocks and attributes."""
         if self.ext not in MARKUP_EXTS:
             yield 0, self.text
             return
-        for m in STYLE_BLOCK.finditer(self.text):
-            yield m.start(1), m.group(1)
-        for m in STYLE_ATTR.finditer(self.text):
-            g = 1 if m.group(1) is not None else 2
-            yield m.start(g), m.group(g)
-
-    def _texts(self):
-        """Visible text nodes in markup and JSX: what sits between a tag's `>` and the next `<`."""
-        if self.ext in STYLE_EXTS:
-            return
-        blanked = STYLE_BLOCK.sub(lambda m: " " * len(m.group(0)), self.text)
-        blanked = re.sub(r"<script\b.*?</script>", lambda m: " " * len(m.group(0)), blanked, flags=re.S | re.I)
-        blanked = re.sub(r"<!--.*?-->", lambda m: " " * len(m.group(0)), blanked, flags=re.S)
-        for m in re.finditer(r"(?<![=\-])>([^<>{}=;]+)<", blanked):
-            if m.group(1).strip():
-                yield m.start(1) + len(m.group(1)) - len(m.group(1).lstrip()), m.group(1).strip()
+        opened = STYLE_OPEN.search(self.shape)
+        while opened:
+            closed = STYLE_CLOSE.search(self.shape, opened.end())
+            if not closed:
+                break
+            yield opened.end(), self.text[opened.end():closed.start()]
+            opened = STYLE_OPEN.search(self.shape, closed.end())
+        for m in STYLE_ATTR.finditer(self.shape):
+            yield m.start(m.lastindex), self.text[slice(*m.span(m.lastindex))]
 
     def in_prose(self, pos):
         """True when pos sits in a comment or in visible text, where `#169` names an issue, not a colour."""
@@ -182,16 +295,31 @@ class Source:
             spans = [m.span() for m in BLOCK_COMMENT.finditer(self.text)]
             if self.ext != ".css":
                 spans += [m.span() for m in LINE_COMMENT.finditer(self.text)]
-            spans += [(start, start + len(text)) for start, text in self.texts]
-            self._prose = bytearray(len(self.text))
-            for start, end in spans:
-                self._prose[start:end] = b"\1" * (end - start)
+            spans += [span for t in self.texts for span in t.plain]
+            self._prose = spans_mask(spans, len(self.text))
         return bool(self._prose[pos])
+
+    def unseen(self, pos):
+        """True when pos sits in code whose text the page does not show: a log, an exception, the document's title."""
+        return bool(self._unseen[pos])
+
+    def is_read(self, pos):
+        """False when pos sits in the code of a plain PHP file, outside the strings a reader sees: the code of a
+        class is not markup, so a rule that searches the text finds nothing there."""
+        return not self._code or not self._code[pos] or pos in self._shown
+
+    def end_of(self, pos, match):
+        """The offset where a hit ends: with the text it reports, or with its match, which a rule on classes finds
+        after pos; pos when the file does not hold the match as printed."""
+        if pos in self._shown:
+            return self._shown[pos]
+        start = self.text.find(match, pos, pos + len(match) + 2000)
+        return start + len(match) if start >= 0 else pos
 
     def tag_at(self, pos):
         """The opening tag that contains pos."""
-        start = self.text.rfind("<", 0, pos)
-        end = self.text.find(">", pos)
+        start = self.shape.rfind("<", 0, pos)
+        end = self.shape.find(">", pos)
         return self.text[start:end + 1] if start >= 0 and end >= 0 else ""
 
     def find_css(self, pattern, flags=re.I):
@@ -443,6 +571,7 @@ def r_reflex_font(src):
 
 
 HEADING = re.compile(r"<h([1-3])\b[^>]*>(.{0,600}?)</h\1>", re.S | re.I)
+ANY_TAG = re.compile(r"<[^>]+>")
 ACCENT = re.compile(r"<(?:em|i)\b|<span\b[^>]*(?:class|className)\s*=\s*[\"'{`][^\"'}`]*"
                     r"\b(?:italic|bg-clip-text|text-transparent|font-serif|text-(?!white\b|black\b|xs\b|sm\b|base\b|lg\b|"
                     r"\d?xl\b|left\b|center\b|right\b|balance\b|pretty\b)[a-z]+-\d{2,3})\b", re.I)
@@ -450,9 +579,11 @@ ACCENT = re.compile(r"<(?:em|i)\b|<span\b[^>]*(?:class|className)\s*=\s*[\"'{`][
 
 @rule("type", "W")
 def r_accent_word_heading(src):
-    for m in HEADING.finditer(src.text):
+    for m in HEADING.finditer(src.shape):
         if ACCENT.search(m.group(2)):
-            yield m.start(), re.sub(r"<[^>]+>", "", m.group(2))
+            tags = [i for tag in ANY_TAG.finditer(src.shape, *m.span(2)) for i in tag.span()]
+            ends = [m.start(2), *tags, m.end(2)]  # the text goes from the end of a tag to the start of the next
+            yield m.start(), "".join(src.text[a:b] for a, b in zip(ends[::2], ends[1::2]))
 
 
 CAPS = r"\buppercase\b"
@@ -507,14 +638,21 @@ def r_gradient_text(src):
         yield pos, m.group(0)
 
 
-CSS_BLOCK = re.compile(r"([^{}]*)\{([^{}]*)\}")
+def innermost_blocks(text):
+    """(start, selector, start of the body, body) for every `{…}` with no brace inside. Text without a block is
+    passed over once: `[^{}]*\\{` would read a long script again from each of its characters."""
+    before, last = -1, -1  # the last two braces
+    for m in re.finditer(r"[{}]", text):
+        if m.group(0) == "}" and last >= 0 and text[last] == "{":
+            yield before + 1, text[before + 1:last].strip(), last + 1, text[last + 1:m.start()]
+        before, last = last, m.start()
 
 
 def css_blocks(src):
     """(offset, selector, body) for every innermost CSS rule block."""
     for offset, text in src.css:
-        for m in CSS_BLOCK.finditer(text):
-            yield offset + m.start(2), m.group(1).strip(), m.group(2)
+        for _, selector, start, body in innermost_blocks(text):
+            yield offset + start, selector, body
 
 
 def chromatic(colour):
@@ -632,7 +770,7 @@ def r_icon_card_grid(src):
 
 @rule("layout", "W")
 def r_numbered_markers(src):
-    marks = [(pos, t) for pos, t in src.texts if re.fullmatch(r"0[1-9]\.?", t)]
+    marks = [(t.pos, t.source) for t in src.texts if re.fullmatch(r"0[1-9]\.?", t.source)]
     marks += [(m.start(), m.group(1)) for m in re.finditer(r"""(?<![\w-])['"](0[1-9])['"]""", src.text)
               if src.ext not in STYLE_EXTS]
     if len({t.rstrip(".") for _, t in marks}) >= 2:
@@ -645,7 +783,7 @@ STAT = re.compile(r"\d[\d.,]*\s*[%+×xkKMB]+|\d+/\d+|\$\d[\d.,]*[kKMB]?\+?")
 
 @rule("layout", "W")
 def r_stat_banner(src):
-    stats = [(pos, t) for pos, t in src.texts if STAT.fullmatch(t)]
+    stats = [(t.pos, t.source) for t in src.texts if STAT.fullmatch(t.source)]
     for i in range(len(stats) - 2):
         if src.line_of(stats[i + 2][0]) - src.line_of(stats[i][0]) <= 20:
             yield stats[i][0], " · ".join(t for _, t in stats[i:i + 3])
@@ -689,33 +827,54 @@ EMOJI = "[\U0001f300-\U0001faff\u2600\u2601\u2614\u2615\u26a0\u26a1\u26d4\u2705\
 
 @rule("glyph", "M")
 def r_emoji_icon(src):
-    for pos, t in src.texts:
-        if re.match(EMOJI, t) or (re.search(EMOJI, t) and len(t.split()) <= 4):
-            yield pos, t
+    for t in src.texts:
+        if re.match(EMOJI, t.shown) or (re.search(EMOJI, t.shown) and len(t.shown.split()) <= 4):
+            yield t.pos, t.source
     for m in re.finditer(r"""\b(?:icon|emoji)\s*:\s*['"`](%s[^'"`]*)['"`]""" % EMOJI, src.text):
         yield m.start(), m.group(1)
 
 
+LABEL_LENGTH = 100  # characters; a longer text is prose
+TITLE_TAGS = ("title", "TITLE")  # `Page · Site` and `SITE — tagline` are the convention there
+
+# a middot between words with space around it, next to a value, or at the edge of a node, where a tag follows
+MIDDOT = re.compile(r"\S\s+·\s+\S|{v}\s*·|·\s*\$?{v}|^·|·$".replace("{v}", pieces.VALUE))
+
+
 @rule("glyph", "W")
 def r_middot_meta(src):
-    for pos, t in src.texts:
-        if re.search(r"\S\s+·\s+\S", t) and len(t) <= 100:
-            yield pos, t
+    reported = set()  # a string in code can hold a text node: one separator is one hit
+    for t in src.texts + src.built:
+        shown = " ".join(t.shown.split())
+        if MIDDOT.search(shown) and len(shown) <= LABEL_LENGTH and shown.strip("· ") and t.tag not in TITLE_TAGS \
+                and not src.unseen(t.pos):
+            separators = builtstrings.separators(src.text, t.plain)
+            if not separators or separators - reported:
+                yield t.pos, t.source
+            reported |= separators
+
+
+# an element of text right after an arrow is what the arrow points at: `Settings → <b>Users</b>` is a path, not a label
+POINTS_AT = re.compile(r"""(?:\s|\{\s*(["'`])\s*\1\s*\})*<(?:a|b|strong|em|code|kbd|samp|var|mark|span)\b(?!-)""", re.I)
 
 
 @rule("glyph", "W")
 def r_glued_arrow(src):
-    for pos, t in src.texts:
-        # a label that ends in an arrow; text that also starts with one draws a flow
-        if re.search(r"(?:→|↗|&rarr;)$", t) and len(t) > 1 and not re.match(r"(?:→|↗|&rarr;)", t):
-            yield pos, t
+    for t in src.texts:
+        # a label that ends in an arrow; text that also starts with one draws a flow, as an SVG <text> does
+        if re.search(r"[→↗]$", t.shown) and not re.match(r"[→↗]", t.shown) and t.tag not in ("text", "tspan"):
+            end = max([t.pos + len(t.source)] + [b for _, b in t.plain])  # source is shorter by its comments
+            if not POINTS_AT.match(src.shape, end):
+                yield t.pos, t.source
 
 
 @rule("glyph", "W")
 def r_word_dash_label(src):
-    for pos, t in src.texts:
-        if re.match(r"[A-Z][A-Z0-9&]+(?:\s[A-Z0-9&]+)*\s+[—–]\s+\S", t):
-            yield pos, t
+    for t in src.texts:
+        # not a sentence, such as a dateline, and not the document's title
+        if len(t.shown) <= LABEL_LENGTH and t.tag not in TITLE_TAGS \
+                and re.match(r"[A-Z][A-Z0-9&]+(?:\s[A-Z0-9&]+)*\s+[—–]\s+\S", t.shown):
+            yield t.pos, t.source
 
 
 @rule("glyph", "W")
@@ -825,13 +984,19 @@ def plain_blocks(src):
     """CSS blocks outside @media and @container, which apply at every width."""
     for offset, text in src.css:
         ranges = media_ranges(text)
-        for m in CSS_BLOCK.finditer(text):
-            if not any(a <= m.start() < b for a, b in ranges) and not m.group(1).strip().startswith("@"):
-                yield offset + m.start(2), m.group(1).strip(), m.group(2), bool(ranges)
+        for block, selector, start, body in innermost_blocks(text):
+            if not any(a <= block < b for a, b in ranges) and not selector.startswith("@"):
+                yield offset + start, selector, body, bool(ranges)
+
+
+HEAD = re.compile(r"<(?:html|head)\b(.*?)(?:</head|<body|\Z)", re.S | re.I)
 
 
 @rule("responsive", "M")
 def r_missing_viewport(src):
+    head = HEAD.search(src.text) if src.template else None
+    if head and re.search(r"@include|<x-|<\?(?:php\b|=)?[^?]*\b(?:include|require|\w*head\s*\()", head.group(1)):  # the partial holds the tag
+        return
     m = re.search(r"<head\b|<html\b", src.text, re.I)
     if m and src.ext in MARKUP_EXTS and not re.search(r"<meta\b[^>]*name\s*=\s*[\"']?viewport", src.text, re.I):
         yield m.start(), "no <meta name=\"viewport\">"
@@ -980,14 +1145,16 @@ def system_dir(folder):
 
 def project_root(folder):
     """The nearest folder at or above folder with a package.json or a .git, for paths a person recognises."""
-    top = folder
-    while True:
-        if os.path.isfile(os.path.join(top, "package.json")) or os.path.exists(os.path.join(top, ".git")):
-            return top
-        parent = os.path.dirname(top)
-        if parent == top:
-            return folder
-        top = parent
+    return find_root(folder) or folder
+
+
+@functools.lru_cache(maxsize=None)
+def find_root(folder, names=("package.json", ".git")):
+    """The nearest folder at or above folder that holds one of names, or None."""
+    if any(os.path.exists(os.path.join(folder, name)) for name in names):
+        return folder
+    parent = os.path.dirname(folder)
+    return find_root(parent, names) if parent != folder else None
 
 
 def load_system(root, folder):
@@ -998,10 +1165,10 @@ def load_system(root, folder):
         dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
         for name in sorted(files):
             path = os.path.join(top, name)
-            if os.path.splitext(name)[1].lower() not in EXTS:
+            if file_type(path) != "source":
                 continue
             first = os.path.relpath(path, folder).replace("\\", "/").split("/")[0]
-            stem = os.path.splitext(first)[0]
+            stem = split_ext(first)[0]
             kind = stem.replace("-", "").replace("_", "").lower()
             role = ROLES.get(kind)
             if not role:
@@ -1011,10 +1178,14 @@ def load_system(root, folder):
             except OSError:
                 continue
             entry = system["roles"].setdefault(role, {"names": {}, "kinds": {}, "classes": {}, "css": {}})
+            component = pascal(stem)
+            if src.template:
+                component = "x-%s.%s" % (os.path.basename(folder), stem)
+                entry["names"][component] = kind
             for base in {pascal(stem), pascal(stem) + "Trigger"}:
                 entry["names"].update({base: kind, "Ui" + base: kind})
             declared = entry["classes"].setdefault(kind, {})
-            entry["kinds"].setdefault(kind, (pascal(stem), os.path.relpath(path, project_root(root)).replace("\\", "/")))
+            entry["kinds"].setdefault(kind, (component, os.path.relpath(path, project_root(root)).replace("\\", "/")))
             # every string literal: a component keeps its classes in cva(), variables and concatenations too
             for value in [v for _, v in src.classes] + [next(g for g in m.groups() if g is not None)
                                                         for m in STRING.finditer(src.text)]:
@@ -1070,13 +1241,13 @@ def in_system(path, system):
 
 def element_at(src, pos):
     """(tag name, opening tag text) of the element whose opening tag holds pos, or None."""
-    start = src.text.rfind("<", 0, pos)
-    if start < 0 or ">" in src.text[start:pos].replace("=>", ""):
+    start = src.shape.rfind("<", 0, pos)
+    if start < 0 or ">" in src.shape[start:pos].replace("=>", ""):
         return None
     m = re.match(r"<([A-Za-z][\w.:-]*)", src.text[start:])
     if not m:
         return None
-    end = re.search(r"(?<!=)>", src.text[pos:pos + 1500])
+    end = re.search(r"(?<!=)>", src.shape[pos:pos + 1500])
     return m.group(1), src.text[start:pos + (end.end() if end else 0)]
 
 
@@ -1240,6 +1411,23 @@ def run_hits(sources):
 
 # --- scanning -----------------------------------------------------------------------------
 
+# a folder of tests or migrations, unless a folder of pages holds it: app/Filament/Resources/Tests is a surface
+TEST_DIR = re.compile(r"(?:(?!(?:filament|livewire|views)/)[^/]+/)*?(?:tests?|migrations)/", re.I)
+
+
+def is_php_test(path):
+    """True for a PHP file in its project's test or migration folders, which no reader sees."""
+    full = os.path.abspath(path)
+    root = find_root(os.path.dirname(full), ("composer.json", "package.json", ".git"))
+    return TEST_DIR.match((os.path.relpath(full, root) if root else path).replace("\\", "/")) is not None
+
+
+def file_hits(src):
+    """(offset, rule, matched text) for every hit of the rules that read one file."""
+    return [(pos, name, match) for name, (_, _, check) in RULES.items() if check
+            for pos, match in check(src) if src.is_read(pos)]
+
+
 def scan_many(files, keep=None, model=None):
     """Scan (text, path) pairs as one run: per-file rules, then duplication across every file of the run.
     With a learned model, a rule's tier and context suppressions come from the user's verdicts."""
@@ -1250,13 +1438,13 @@ def scan_many(files, keep=None, model=None):
         if path in READ_AS:
             result["read_as"] = READ_AS[path]
         results.append(result)
-        if os.path.splitext(path)[1].lower() not in EXTS:
-            result["skipped"] = "not a frontend source file"
+        kind = file_type(path)
+        if kind not in ("source", "php"):
+            result["skipped"] = "a PHP test or migration" if kind == "test" else "not a frontend source file"
             continue
         src = Source(text, path)
         sources.append(src)
-        raw[path] = [(pos, name, match, None) for name, (_, _, check) in RULES.items() if check
-                     for pos, match in check(src)]
+        raw[path] = [hit + (None,) for hit in file_hits(src)]
     for src, pos, rule, match, detail in run_hits(sources):
         raw[src.path].append((pos, rule, match, detail))
     by_path = {s.path: s for s in sources}
@@ -1264,8 +1452,9 @@ def scan_many(files, keep=None, model=None):
         src, seen = by_path.get(result["file"]), set()
         if src is None:
             continue
-        for line, _, rule, match, detail in sorted(((src.line_of(p), p, r, " ".join(m.split())[:120], d)
-                                                    for p, r, m, d in raw[src.path]), key=lambda x: x[:4]):
+        for line, _, rule, match, detail, end in sorted(
+                ((src.line_of(p), p, r, " ".join(m.split())[:120], d, src.line_of(src.end_of(p, m)))
+                 for p, r, m, d in raw[src.path]), key=lambda x: x[:4]):
             if (rule, line, match) in seen:
                 continue
             seen.add((rule, line, match))
@@ -1273,6 +1462,8 @@ def scan_many(files, keep=None, model=None):
                    "match": match, "context": src.context(line), "kept": keep.get((rule, match))}
             if detail:
                 hit["detail"] = detail
+            if end > line:
+                hit["end_line"] = end
             if model:
                 hit["tier"], learned = learn.apply(model, hit, learn.NO_LANG)
                 hit["kept"] = hit["kept"] or learned
@@ -1321,13 +1512,15 @@ def read(path, name=None):
 
 def read_inputs(paths, base="."):
     """(text, path) for every path, read under base, that can be read, and whether any could not: a missing path,
-    a directory or an unreadable file is one line on stderr and the rest go on. A file that is not UTF-8 is read
-    (read())."""
+    a directory, an unreadable file or an unread view format is one line on stderr and the rest go on. A file that is
+    not UTF-8 is read (read())."""
     pairs, failed = [], False
     for path in paths:
         full = os.path.join(base, path)
         if os.path.isdir(full):
             reason = "a directory, not a file"
+        elif os.path.exists(full) and file_type(full) == "unread":
+            reason = "%s is a view format the scanner cannot read" % split_ext(path)[1]
         else:
             try:
                 pairs.append((read(full, path), path))
@@ -1376,8 +1569,27 @@ def find_exe(name):
     raise FileNotFoundError("%s: not found on PATH" % name)
 
 
+# a PHP file that builds a page: it imports or extends a class of Filament, Livewire or Laravel's view components,
+# or sits in the namespace a project gives them
+UI_CLASS = re.compile(r"^[ \t]*(?:use\s+(?:function\s+)?\\?(?:(?:Filament|Livewire)\b|Illuminate\\View\\Component\b)|"
+                      r"namespace\s+(?:\w+\\)*(?:Filament|Livewire|View\\Components)\b)|"
+                      r"\bextends\s+\\?(?:Filament|Livewire|Illuminate\\View)\\", re.M)
+PHP_MARKUP = re.compile(r"</?[A-Za-z][^<>]*>|<!doctype", re.I)
+
+
+def php_shows_ui(path):
+    """True for a PHP file an audit judges: it has markup outside its PHP tags, a UI class or a hit. Every other
+    class is left out, so no worker is sent to read a controller."""
+    try:
+        src = Source(read(path), path)
+    except OSError:
+        return False
+    return bool(PHP_MARKUP.search(src.shape) or UI_CLASS.search(src.text) or file_hits(src))
+
+
 def list_files(root):
-    """Frontend files under root, relative and with forward slashes, plus the ones left out and why."""
+    """Frontend files under root, relative and with forward slashes, plus the ones left out and why, and the views in
+    a format the scanner cannot read. A PHP file is there only when it shows something (php_shows_ui)."""
     try:
         out = subprocess.run([find_exe("git"), "-C", root, "ls-files", "-co", "--exclude-standard", "-z"],
                              capture_output=True, timeout=120)
@@ -1389,19 +1601,35 @@ def list_files(root):
         for d, dirs, files in os.walk(root):
             dirs[:] = [x for x in dirs if not x.startswith(".") and x != "node_modules"]
             names += [os.path.relpath(os.path.join(d, f), root) for f in files]
-    kept, skipped = [], []
+    kept, skipped, unread = [], [], []
     for name in sorted(n.replace("\\", "/") for n in names if n):
-        parts = name.split("/")
-        if os.path.splitext(name)[1].lower() not in EXTS or name.endswith(".d.ts") or \
-                any(p.startswith(".") or p == "node_modules" for p in parts[:-1]):
+        folders, full = name.split("/")[:-1], os.path.join(root, name)
+        kind = None if any(p.startswith(".") or p == "node_modules" for p in folders) else file_type(full)
+        vendored = any(p in SKIP_DIRS for p in folders)
+        if kind in (None, "test") or name.endswith(".d.ts"):
             continue
-        if any(p in SKIP_DIRS for p in parts[:-1]):
+        if kind == "php":
+            if not vendored and php_shows_ui(full):
+                kept.append(name)
+        elif vendored:
             skipped.append({"file": name, "reason": "vendored or generated"})
         elif re.search(r"\.min\.(?:js|css)$", name):
             skipped.append({"file": name, "reason": "minified"})
+        elif kind == "unread":
+            unread.append(name)
         else:
             kept.append(name)
-    return kept, skipped
+    return kept, skipped, unread
+
+
+def unread_counts(files):
+    """{extension: files}, most files first."""
+    exts = [split_ext(f)[1] for f in files]
+    return {ext: exts.count(ext) for ext in sorted(set(exts), key=lambda e: (-exts.count(e), e))}
+
+
+def unread_line(counts):
+    return ", ".join("%s %d" % item for item in counts.items())
 
 
 def git_dirty(root):
@@ -1535,6 +1763,8 @@ def find_routes(framework, files):
     entries, layouts = {}, {}
     place = next((fn for name, _, fn in FRAMEWORKS if name == framework), None)
     for f in files if place else ():
+        if split_ext(f)[1] in PHP_EXTS:  # no JavaScript framework routes to it
+            continue
         d, name = posixpath.split(f)
         found = place(f, d, name, name.split(".")[0])
         if found and found[0] == "route":
@@ -1552,8 +1782,9 @@ def resolve(spec, importer, known):
         bases = [spec[1:], "public/" + spec[1:]]
     else:
         bases = next(([t + spec[len(p):] for t in targets] for p, targets in ALIASES if spec.startswith(p)), [])
+    exts = sorted(EXTS - PHP_EXTS)
     for base in (posixpath.normpath(b) for b in bases):
-        for candidate in [base] + [base + e for e in sorted(EXTS)] + [base + "/index" + e for e in sorted(EXTS)]:
+        for candidate in [base] + [base + e for e in exts] + [base + "/index" + e for e in exts]:
             if candidate in known:
                 return candidate
     return None
@@ -1612,7 +1843,7 @@ def split_by_directory(files, prefix=""):
 
 
 def surfaces(root):
-    files, skipped = list_files(root)
+    files, skipped, unread = list_files(root)
     framework = detect_framework(root)
     entries, layouts = find_routes(framework, files)
     units = []
@@ -1670,6 +1901,7 @@ def surfaces(root):
     return {"root": root, "base": None if base is None or base.startswith("..") else base,
             "framework": framework, "fallback": None if entries else "directories",
             "files": len(files), "units": units, "skipped": [dict(s, file=root_path(root, s["file"])) for s in skipped],
+            "unread": unread_counts(unread), "unread_files": [root_path(root, f) for f in unread],
             "dirty": [root_path(root, f) for f in files if f in dirty]}
 
 
@@ -1684,9 +1916,9 @@ def cmd_surfaces(argv):
         with open(a.out, "w", encoding="utf-8", newline="\n") as f:
             f.write(text + "\n")
         shared = sum(u["kind"] == "shared" for u in inv["units"])
-        print("%d surfaces, %d shared unit%s, %d frontend files (%s)%s" % (
+        print("%d surfaces, %d shared unit%s, %d frontend files (%s)%s%s" % (
             len(inv["units"]) - shared, shared, "" if shared == 1 else "s", inv["files"],
-            inv["fallback"] or inv["framework"],
+            inv["fallback"] or inv["framework"], "; unread: " + unread_line(inv["unread"]) if inv["unread"] else "",
             "; %d with uncommitted changes" % len(inv["dirty"]) if inv["dirty"] else ""))
     else:
         print(text)
@@ -1717,7 +1949,7 @@ def scan_inventory(inventory_path, keep, out):
         commit = None
     dirty = {root_path(inv["root"], f) for f in git_dirty(root)} if commit else set()
     data = {"root": inv["root"], "framework": inv["framework"], "commit": commit,
-            "dirty": [f for f in files if f in dirty],
+            "dirty": [f for f in files if f in dirty], "unread": inv.get("unread") or {},
             "units": [{"unit": u["unit"], "kind": u["kind"],
                        "files": [next(results) for f in u["files"] if f in readable]} for u in inv["units"]]}
     with open(out, "w", encoding="utf-8", newline="\n") as f:
@@ -1742,6 +1974,8 @@ def hits_summary(data, path):
         data.get("commit") or "no commit"), "| unit | kind | files | hits | open |", "|---|---|---|---|---|"]
     lines += ["| %s | %s | %d | %d | %d |" % (unit, kind, n, hits, o)
               for hits, unit, kind, n, o in sorted(rows, key=lambda r: (-r[0], r[1]))]
+    if data.get("unread"):
+        lines.append("not read, in view formats the scanner cannot read: " + unread_line(data["unread"]))
     dirty = data.get("dirty") or []
     if dirty:
         lines.append("uncommitted changes in %d scanned file%s, not pinned to %s: %s%s" % (

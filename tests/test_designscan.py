@@ -5,6 +5,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -199,6 +200,596 @@ class Catalogue(unittest.TestCase):
         self.assertEqual([(h["line"], h["rule"]) for h in r["hits"]], [(2, "reflex-font")])
 
 
+class DynamicText(unittest.TestCase):
+    """Text whose values are expressions: an interpolation is part of the text node that holds it."""
+
+    TEXT_RULES = ("middot-meta", "glued-arrow", "word-dash-label", "emoji-icon")
+
+    def fixture(self, name):
+        r, _ = scan(os.path.join(FIX, "dynamic", name))
+        return [(h["line"], h["rule"], h["match"]) for h in r["hits"] if h["rule"] in self.TEXT_RULES]
+
+    def matches(self, name, text):
+        with tempfile.TemporaryDirectory() as d:
+            r, _ = scan(write(d, name, text))
+        return [(h["rule"], h["match"]) for h in r["hits"] if h["rule"] in self.TEXT_RULES]
+
+    def test_react(self):
+        self.assertEqual(self.fixture("order.tsx"), [
+            (6, "middot-meta", "{item.name} · {item.size}"),
+            (7, "middot-meta", "· {item.size}"),
+            (8, "middot-meta", "{items.filter((i) => i.stock > 0).length} &middot; in stock"),
+            (10, "glued-arrow", "{item.name} →"),
+            (11, "word-dash-label", "STATUS — {item.size}"),
+            (12, "emoji-icon", "🚀 {item.name}")])
+
+    def test_vue(self):
+        self.assertEqual(self.fixture("Order.vue"), [
+            (7, "middot-meta", "{{ item.name }} · {{ item.size }}"),
+            (8, "middot-meta", "· {{ item.size }}"),
+            (9, "middot-meta", '{{ item.stock > 0 ? "yes" : "no" }} &#183; in stock'),
+            (11, "glued-arrow", "{{ item.name }} →"),
+            (12, "word-dash-label", "STATUS — {{ item.size }}"),
+            (13, "emoji-icon", "🚀 {{ item.name }}")])
+
+    def test_svelte(self):
+        self.assertEqual(self.fixture("Order.svelte"), [
+            (6, "middot-meta", "{item.name} · {item.size}"),
+            (7, "middot-meta", "· {item.size}"),
+            (8, "middot-meta", "{item.stock} &#xB7; in stock"),
+            (10, "glued-arrow", "{item.name} →"),
+            (11, "word-dash-label", "STATUS — {item.size}"),
+            (12, "emoji-icon", "🚀 {item.name}")])
+
+    def test_astro(self):
+        self.assertEqual(self.fixture("order.astro"), [
+            (6, "middot-meta", "{item.name} · {item.size}"),
+            (7, "middot-meta", "· {item.size}"),
+            (8, "middot-meta", "{i.name} &middot; in stock"),
+            (10, "glued-arrow", "{item.name} →"),
+            (11, "word-dash-label", "STATUS — {item.size}"),
+            (12, "emoji-icon", "🚀 {item.name}")])
+
+    def test_angular_template_file(self):
+        self.assertEqual(self.fixture("order.component.html"), [
+            (2, "middot-meta", "{{ item.name }} · {{ item.size }}"),
+            (3, "middot-meta", "· {{ item.size }}"),
+            (4, "middot-meta", "{{ item.stock }} &middot; in stock"),
+            (6, "glued-arrow", "{{ item.name }} →"),
+            (7, "word-dash-label", "STATUS — {{ item.size }}"),
+            (8, "emoji-icon", "🚀 {{ item.name }}")])
+
+    def test_angular_inline_template(self):
+        self.assertEqual(self.fixture("order.component.ts"), [
+            (6, "middot-meta", "{{ item().name }} · {{ item().size }}"),
+            (7, "middot-meta", "· {{ item().size }}"),
+            (8, "middot-meta", '{{ item().stock > 0 ? "yes" : "no" }} &middot; in stock'),
+            (10, "glued-arrow", "{{ item().name }} →"),
+            (11, "word-dash-label", "STATUS — {{ item().size }}"),
+            (12, "emoji-icon", "🚀 {{ item().name }}")])
+
+    def test_plain_html_and_its_title(self):
+        self.assertEqual(self.fixture("order.html"), [
+            (8, "middot-meta", "{{ item.name }} · {{ item.size }}"),
+            (9, "middot-meta", "· {{ item.size }}"),
+            (10, "middot-meta", "Red&nbsp;shirt &middot; {{ item.size }}"),
+            (12, "glued-arrow", "{{ item.name }} &rarr;"),
+            (13, "word-dash-label", "STATUS &mdash; {{ item.size }}"),
+            (14, "emoji-icon", "&#128640; {{ item.name }}")])
+
+    def test_titles_attributes_comments_and_code_give_no_hit(self):
+        for name in ("clean.tsx", "clean.html"):
+            r, code = scan(os.path.join(FIX, "dynamic", name))
+            self.assertEqual((name, code, r["hits"]), (name, 0, []))
+
+    def test_a_value_is_read_to_its_own_end(self):
+        nested = """{a && <b>Don't</b>} · {b ? "}" : `${c}`}"""
+        self.assertEqual(self.matches("a.tsx", "const A = () => <p>%s</p>;\n" % nested), [("middot-meta", nested)])
+        self.assertEqual(self.matches("a.html", "<p>{{ a['}}'] }} · {{ b }}</p>\n"),
+                         [("middot-meta", "{{ a['}}'] }} · {{ b }}")])
+
+    def test_a_string_alone_in_an_interpolation_is_its_text(self):
+        self.assertEqual(self.matches("a.tsx", 'const A = () => <p>{a}{" · "}{b} <i>{" "}→</i></p>;\n'),
+                         [("middot-meta", '{a}{" · "}{b}')])
+
+    def test_block_tags_and_comments_show_nothing(self):
+        self.assertEqual(self.matches("a.svelte", "<p>{#if a} · {/if}</p><p>{#if a}· {a}{/if}</p>\n"),
+                         [("middot-meta", "· {a}")])
+        self.assertEqual(self.matches("a.html", "<p>@if (a > 0) { · } @else { {{ a }} · {{ b }} }</p>\n"
+                                                "<p>Cart · <!-- -->2</p>\n<p>· · ·</p>\n"),
+                         [("middot-meta", "· } @else { {{ a }} · {{ b }}"), ("middot-meta", "Cart · 2")])
+
+    def test_markup_in_the_strings_of_a_script_is_read(self):
+        self.assertEqual(self.matches("a.js", "el.innerHTML = '<a>Docs →</a>';\n"
+                                              "const row = html`<ul>${xs.map((x) => html`<li>${x.a} · ${x.b}</li>`)}</ul>`;\n"),
+                         [("glued-arrow", "Docs →"), ("middot-meta", "${x.a} · ${x.b}")])
+
+    def test_a_colour_inside_a_value_is_not_prose(self):
+        use = '<p>{pick("#3b7a57")} is the colour of #169 &amp; more</p>'
+        with tempfile.TemporaryDirectory() as d:
+            r, _ = scan(write(d, "a.tsx", "const A = () => <>%s</>;\n" % (use * 5)))
+        self.assertEqual([h["match"].split()[0] for h in r["hits"] if h["rule"] == "untokened-colour"], ["#3b7a57"])
+
+    def test_source_that_never_closes_ends_the_scan_without_a_crash(self):
+        for name, text in (("a.tsx", "<p>{" * 3000), ("a.svelte", "{" * 20000), ("a.html", "<p>{{ " * 5000)):
+            self.assertEqual(self.matches(name, text), [])
+
+    def test_adjacent_comments_in_a_value_are_read_in_linear_time(self):
+        # run() stops the scan after 60 seconds; each comment that could match in two ways doubled the time
+        value = "{%sname}" % ("/**/" * 50)
+        self.assertEqual(self.matches("a.tsx", "const A = () => <p>%s · {b}</p>;\n" % value),
+                         [("middot-meta", (value + " · {b}")[:120])])
+        self.assertEqual(self.matches("a.tsx", "const A = () => <p>{/x/.test(a) ? a : b}·</p>;\n"),
+                         [("middot-meta", "{/x/.test(a) ? a : b}·")])
+        self.assertEqual(self.matches("a.tsx", "const A = () => <p>{/* a */ /* b */ // c\n} · {/* d */}</p>;\n"), [])
+
+    def test_a_keep_line_with_the_printed_match_resolves_the_hit(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = write(d, "a.tsx", "export const A = ({ a }) => (\n  <option>\n    {a.code} &middot;{\" \"}\n"
+                                     "    {a.name}\n  </option>\n);\n")
+            hit = scan(path)[0]["hits"][0]
+            keep = write(d, "keep.tsv", "middot-meta\t%s\tcontent\n" % hit["match"])
+            r, _ = scan(path, "--keep", keep)
+        self.assertEqual((hit["line"], hit["match"]), (3, '{a.code} &middot;{" "} {a.name}'))
+        self.assertEqual([h["kept"] for h in r["hits"]], ["content"])
+
+
+class LinearReading(unittest.TestCase):
+    """Reading time grows with the length of a file, whatever is left open in it: slop-guard reads each file it saves."""
+
+    LIMIT = 15  # seconds; every case takes about one, and a minute or more when each opener reads on to the end
+
+    def assertLinear(self, name, unit, length, end=""):
+        with tempfile.TemporaryDirectory() as d:
+            path = write(d, name, unit * (length // len(unit)) + end)
+            start = time.monotonic()
+            try:
+                scan(path)
+            except subprocess.TimeoutExpired:
+                self.fail("%s: %r is not read in 60 seconds" % (name, unit))
+            self.assertLess(time.monotonic() - start, self.LIMIT, "%s: %r" % (name, unit))
+
+    def test_a_comparison_that_looks_like_a_tag(self):
+        for name in ("a.js", "a.tsx", "a.astro"):
+            self.assertLinear(name, "for(let i=0;i <n;i++){g(x=>x+i)}\n", 100000)
+            self.assertLinear(name, "for(let i=0;i <n;i++){g(i)}\n", 200000)
+
+    def test_a_type_argument_that_never_closes(self):
+        self.assertLinear("a.tsx", "<A<", 60000)
+
+    def test_a_template_tag_that_never_closes(self):
+        for name in ("a.html", "a.blade.php"):
+            for unit in ("{% ", "{# "):
+                self.assertLinear(name, unit, 200000)
+
+    def test_an_interpolation_that_never_closes_or_closes_in_a_string(self):
+        self.assertLinear("a.html", "<p {{ x ", 200000, ">")
+        self.assertLinear("a.html", "{{ ' \" }} ' ", 200000)
+
+    def test_a_comment_a_regex_or_a_string_that_never_closes(self):
+        for unit in ("/* ", "= /[", '\\"'):
+            self.assertLinear("a.ts", unit, 200000)
+
+    def test_a_block_that_never_closes(self):
+        self.assertLinear("a.html", "<style></b>", 300000)
+        self.assertLinear("a.html", "<? ", 200000, ">")
+        self.assertLinear("a.html", "@let ", 200000)
+
+    def test_a_long_component_name(self):
+        for name in ("a-" * 40 + "x", "a." * 40 + "x", "a:" * 40 + "x", "A" * 80 + "x", "x-" + "layout-" * 40 + "x"):
+            for file, value in (("a.html", ":title='%s'"), ("a.blade.php", 'title="{{ $a }} · {{ $b }}"'), ("a.tsx", "title={a}")):
+                self.assertLinear(file, "<%s %s />\n" % (name, value), 20000)
+
+
+class HitSpan(unittest.TestCase):
+    """A hit over several lines carries the last one, so slop-guard knows every line it is on."""
+
+    def test_a_hit_carries_its_last_line_when_it_is_not_its_first(self):
+        for name, text, rule, expected in (
+                ("a.blade.php", "<p>\n  {{ $a }}\n  · {{ $b }}\n</p>\n", "middot-meta", (2, 3)),
+                ("a.tsx", "const A = () => <p>\n  {a}\n  {/* the size */}\n  {' · '}\n  {b}\n</p>;\n", "middot-meta", (2, 5)),
+                ("a.tsx", "const A = () => <p className=\"\n  p-4\n  transition-all\n\">a</p>;\n", "transition-all", (1, 3)),
+                ("a.html", "<p>{{ a }} · {{ b }}</p>\n", "middot-meta", (1, None))):
+            with tempfile.TemporaryDirectory() as d:
+                hits = [h for h in scan(write(d, name, text))[0]["hits"] if h["rule"] == rule]
+            self.assertEqual([(h["line"], h.get("end_line")) for h in hits], [expected], name)
+
+
+class Blade(unittest.TestCase):
+    """Laravel's Blade templates: markup whose values, directives and comments are PHP."""
+
+    def scan(self, text, name="card.blade.php"):
+        with tempfile.TemporaryDirectory() as d:
+            return scan(write(d, name, text))[0]["hits"]
+
+    def matches(self, text, *names):
+        return [(h["rule"], h["match"]) for h in self.scan(text) if h["rule"] in (names or DynamicText.TEXT_RULES)]
+
+    def test_the_example_of_issue_95(self):
+        r, _ = scan(os.path.join(FIX, "dynamic", "joined.blade.php"))
+        self.assertEqual([(h["line"], h["rule"], h["match"]) for h in r["hits"]], [
+            (1, "middot-meta", "Red shirt · Size M · 12 pieces"),
+            (2, "middot-meta", "{{ $item->name }} · {{ $item->size }}"),
+            (3, "middot-meta", "implode(' · ', array_filter([$item->name, $item->size]))")])
+
+    def test_every_text_rule_reads_values_and_directives(self):
+        r, _ = scan(os.path.join(FIX, "dynamic", "order.blade.php"))
+        self.assertEqual([(h["line"], h["rule"], h["match"]) for h in r["hits"]], [
+            (7, "middot-meta", "{{ $item->name }} · {!! $item->size !!}"),
+            (8, "middot-meta", "· {{ $item->size }}"),
+            (9, "middot-meta", "· {{ $item->stock }} left"),
+            (10, "middot-meta", "{{ $item->stock }} &middot; @lang('in stock')"),
+            (12, "middot-meta", "$other->name . ' · ' . $other->size"),
+            (15, "glued-arrow", "{{ $item->name }} →"),
+            (16, "word-dash-label", "STATUS — {{ $item->size }}"),
+            (17, "emoji-icon", "🚀 {{ $item->name }}"),
+            (20, "middot-meta", "collect([$item->name, $item->size])->filter()->join(' · ')")])
+
+    def test_a_clean_template_gives_no_hit(self):
+        r, code = scan(os.path.join(FIX, "dynamic", "clean.blade.php"))
+        self.assertEqual((code, r["skipped"], r["hits"]), (0, None, []))
+
+    def test_a_middot_next_to_a_directive(self):
+        for text, match in (("@if ($x) · {{ $y }} @endif", "· {{ $y }}"),
+                            ("{{ $a }} @if ($b) · @endif {{ $c }}", "{{ $a }} @if ($b) · @endif {{ $c }}"),
+                            ("@role('admin') · {{ $y }} @endrole", "· {{ $y }}"),
+                            ("@auth {{ $y }} · @endauth", "{{ $y }} ·"),
+                            ("@money($a->total) · @{{ size }}", "@money($a->total) · @{{ size }}"),
+                            ("<?php if ($a > 1): ?> · <?= $a->b ?><?php endif ?>", "· <?= $a->b ?>")):
+            self.assertEqual(self.matches("<p>%s</p>\n" % text), [("middot-meta", match)])
+
+    def test_the_document_title_and_comments_give_no_hit(self):
+        for text in ("@section('title', 'Red · Blue')", "@section('title', $a . ' · ' . $b)",
+                     '@section("title", implode(" · ", $facts))', "@section('title') {{ $a }} · {{ $b }} @endsection",
+                     "<title>{{ $a->name }} · {{ config('app.name') }}</title>", "<title>{{ $a . ' · ' . $b }}</title>",
+                     "{{-- {{ $a }} · {{ $b }} --}}", "<p>{{-- · --}}{{ $b }}</p>"):
+            self.assertEqual(self.matches(text + "\n"), [])
+        self.assertEqual(self.matches("@section('title') Red @endsection\n@section('body') {{ $a }} · {{ $b }} @endsection\n"),
+                         [("middot-meta", "{{ $a }} · {{ $b }}")])
+
+    def test_php_operators_and_brackets_do_not_break_a_text_node(self):
+        for value in ("{{ $a->b > 2 ? $a::C : '<b>' }}", "{!! $a->map(fn ($x) => $x->y <=> 1) !!}",
+                      "@json(['a' => $b->c, 'd' => ')'])", "{{ $a ? \"it's\" : 'x' }}", "{{ $a?->b['c'] < 3 }}"):
+            text = "%s · {{ $z->size }}" % value
+            self.assertEqual(self.matches("<p title=\"%s\" @if ($a->b > 1) hidden @endif>%s</p>\n" % (value, text)),
+                             [("middot-meta", text)])
+
+    def test_the_rules_on_classes_read_the_attribute_and_the_directive(self):
+        for text, match in (
+                ('<div class="p-4 transition-all">', "transition-all"),
+                ('<div class="{{ $a["b"] }} transition-all">', "transition-all"),
+                ("<div class=\"{{ $a ? 'transition-all' : 'p-4' }}\">", "transition-all"),
+                ("<div @class(['p-4', 'hover:transition-all'])>", "hover:transition-all"),
+                ("<div @class([\n  'p-4' => $a->b > 1,\n  \"transition-all\" => in_array($x, ['a', 'b']),\n])>", "transition-all"),
+                ("<div @class([$a ? 'transition-all' : 'p-4'])>", "transition-all")):
+            self.assertEqual(self.matches(text + "</div>\n", "transition-all"), [("transition-all", match)])
+        self.assertEqual(self.matches("<div x-bind:class=\"{ 'p-1 bg-white p-2': open, 'p-1 text-white p-2': ! open }\"></div>\n", "low-contrast"), [])
+        for text in ("<div @class(['p-4' => $a === 'transition-all'])></div>",
+                     '{{-- <div class="transition-all"> --}}', "<p>@@class(['transition-all'])</p>"):
+            self.assertEqual(self.matches(text + "\n", "transition-all"), [])
+        [hit] = [h for h in self.scan("<div @class([\n  'p-4',\n  'transition-all' => $a,\n])></div>\n") if h["tier"] == "M"]
+        self.assertEqual((hit["line"], hit["context"]), (3, "'transition-all' => $a,"))
+
+    def test_rules_on_an_opening_tag_read_past_php_arrows(self):
+        tag = '<section id="{{ $a->b }}" class="min-h-screen">'
+        self.assertEqual(self.matches(tag + "</section>\n", "vh-hero"), [("vh-hero", "min-h-screen")])
+        heading = '<h1 id="{{ $a->b }}">Plans for <em class="{{ $a->c }}">{{ $b->name }}</em></h1>\n'
+        self.assertEqual(self.matches(heading, "accent-word-heading"),
+                         [("accent-word-heading", "Plans for {{ $b->name }}")])
+
+    def test_a_head_that_includes_a_partial_is_not_missing_its_viewport(self):
+        self.assertEqual(self.matches("<head>@include('partials.head')</head>\n", "missing-viewport"), [])
+        self.assertEqual(len(self.matches("<head><title>{{ $a }}</title></head>\n", "missing-viewport")), 1)
+
+    def test_strings_of_a_script_block_are_read_around_blade(self):
+        self.assertEqual(self.matches("<script>\n@if ($a->b > 1)\nshow({{ $a->b }} + ' · ' + size);\n@endif\n</script>\n"),
+                         [("middot-meta", "{{ $a->b }} + ' · ' + size")])
+
+    def test_a_raw_element_is_compared_with_the_blade_components(self):
+        path = os.path.join(FIX, "systems", "blade", "resources", "views", "form.blade.php")
+        hits = [(h["line"], h["rule"], h["match"]) for h in scan(path)[0]["hits"] if h["category"] == "system"]
+        self.assertEqual(hits, [
+            (1, "bypass", "<input> → x-ui.input (resources/views/components/ui/input.blade.php): h-12 rounded-md"),
+            (2, "role-drift", "x-ui.input radius rounded-full (system: rounded-md)")])
+
+    def test_long_and_unclosed_templates_are_read_in_linear_time(self):
+        # run() stops the scan after 60 seconds
+        for text in ("{{-- " * 20000, "{{ " * 20000, "{!! " * 20000, "@if (" * 20000, "@if ('" * 20000, "@php " * 20000,
+                     "@if (/* " * 20000, "<?php " * 20000, "@section('title') " * 5000, "@foo " * 20000,
+                     "{{ $a }} · " * 5000, "@if ($a) · @endif " * 5000, "<p {{ $a->b }} " * 5000,
+                     "@class(['a' => $b]) " * 5000, "{{-- a --}}" * 20000, "@php($a) " * 5000 + "@endphp"):
+            self.scan(text)
+
+
+class Php(unittest.TestCase):
+    """middot-meta on the strings of PHP classes, and PHP templates read as markup."""
+
+    LARAVEL = os.path.join(FIX, "platforms", "laravel")
+
+    def hits(self, *parts, env=None):
+        result, code = scan(os.path.join(self.LARAVEL, *parts), env=env)
+        self.assertIsNone(result["skipped"])
+        return [(h["line"], h["rule"], h["match"]) for h in result["hits"]]
+
+    def matches(self, code, name="a.php"):
+        with tempfile.TemporaryDirectory() as d:
+            return [h["match"] for h in scan(write(d, name, code))[0]["hits"] if h["rule"] == "middot-meta"]
+
+    def test_the_class_example_of_issue_95(self):
+        self.assertEqual(self.hits("app", "Support", "Facts.php"), [(9, "middot-meta", 'implode(" · ", [$a, $b])')])
+
+    def test_the_title_of_a_livewire_page_gives_no_hit(self):
+        page = "<?php\nreturn view('a')\n  ->layout('b', ['c' => $c])\n  ->title($a . ' · ' . __('Files'));\n"
+        self.assertEqual(self.matches(page), [])
+        self.assertEqual(self.matches("<?php\nreturn $this->view('a')->title($a . ' · ' . $b);\n"), [])
+        self.assertEqual(self.matches("<?php\nNotification::make()->title($a . ' · ' . $b)->send();\n"), ["$a . ' · ' . $b"])
+
+    def test_text_built_for_a_terminal_gives_no_hit(self):
+        for head in ("use Illuminate\\Console\\Command;\nclass A extends Command", "use Symfony\\Component\\Console\\Helper\\Table;\nclass A",
+                     "use Symfony\\Component\\Console\\Formatter\\OutputFormatter;\nclass A implements Formatter"):
+            code = "<?php\n" + head + " { function a() { $line = $a . ' · ' . $b; return implode(' · ', $c); } }\n"
+            self.assertEqual(self.matches(code), [], head)
+        for text in ("'- **Level:** ' . $a . ' · ' . $b", "' · debt: `' . $a . '`'", '"## $a · $b"'):
+            self.assertEqual(self.matches("<?php\n$x[] = %s;\n" % text), [], text)
+        page = "<?php\nuse Symfony\\Component\\Console\\Output\\BufferedOutput;\nclass A extends Page { function a() { return $a . ' · ' . $b; } }\n"
+        self.assertEqual(self.matches(page), ["$a . ' · ' . $b"])
+
+    def test_every_built_form_in_and_out_of_a_ui_folder(self):
+        self.assertEqual(self.hits("app", "Enums", "Size.php"), [
+            (15, "middot-meta", "$this->name . ' · ' . $stock . ' pieces'"),
+            (16, "middot-meta", "'%s · %d piece'"),
+            (22, "middot-meta", "$this->name . ($stock ? ' · ' : '') . $stock"),
+            (24, "middot-meta", "'%s · %s'")])
+        self.assertEqual(self.hits("app", "Models", "Order.php"), [
+            (11, "middot-meta", '"{$this->name} · {$this->details["colour"]} · $size"'),
+            (18, "middot-meta", "{$this->name} · $this->size"),
+            (25, "middot-meta", "{$this->name} · {$this->size}")])
+        self.assertEqual(self.hits("app", "Filament", "Resources", "OrderResource.php"), [
+            (14, "middot-meta", "$record->size.' · '.$record->stock"),
+            (20, "middot-meta", '"Order {$this->record->id} · {$this->record->name}"')])
+        self.assertEqual(self.hits("app", "Livewire", "Cart.php"), [(14, "middot-meta", "{{ $count }} · {{ $total }}")])
+
+    def test_each_way_to_put_a_value_in_a_string(self):
+        for built in ('"$a · $b"', '"$a->name · {$b}"', '"$a[0] · $b[key]"', '"${a} · ${b}"', '"{$a["b"]} · {$c->d(")")}"',
+                      '"{$a} \\u{b7} \\"$b\\""', "'<b>' . $a . ' · ' . $b . '</b>'", "$a . ' · ' . sprintf('%s', $b)",
+                      "Str::of($a) . ' · '", "vsprintf('%1$s · %2$05.2f', $x)", "sprintf('%s'.' · '.'%s', $a, $b)"):
+            expected = built if "vsprintf" not in built else "'%1$s · %2$05.2f'"
+            expected = expected if "'.' · '.'" not in built else "'%s'.' · '.'%s'"
+            self.assertEqual(self.matches("<?php\nreturn %s;\n" % built), [expected])
+        for call in ("__(%s)", "trans(%s)", "esc_html__(%s, 'shop')"):
+            code = "<?php\nreturn sprintf(%s, $a, $b);\n" % (call % "'%s · %s'")
+            self.assertEqual(self.matches(code), ["'%s · %s'"], call)
+        self.assertEqual(self.matches("<?php\nreturn __('%s · %s');\n"), [])
+        self.assertEqual(self.matches('<?php\nreturn "{$x->implode(\' · \')} in stock";\n'), ["$x->implode(' · ')"])
+        self.assertEqual(self.matches("{{ \"{$a} · {$b}\" }}\n", "a.blade.php"), ['"{$a} · {$b}"'])
+        for text in ("'Red · Size M'", "explode(' · ', $a)", '"\\$a · \\$b"', "'$a · $b'", "sprintf($format, 'Red · Blue')"):
+            self.assertEqual(self.matches("<?php\nreturn %s;\n" % text), [])
+
+    def test_comments_exceptions_logs_and_console_output_give_no_hit(self):
+        for parts in (("app", "Services", "Courier.php"), ("app", "Services", "CourierRefused.php"),
+                      ("app", "Console", "Commands", "SyncOrders.php"), ("app", "Http", "Controllers", "OrderController.php")):
+            self.assertEqual(self.hits(*parts), [])
+        self.assertEqual(self.matches("<?php // {$a} · ?>\n<?php /* ?> <p>$a · $b</p> */ $c = '?>';\n// \"$a · $b\"\n"), [])
+        self.assertEqual(self.matches("<?php\nclass Seed { function run() { $this->command->info(\"$a · $b\"); } }\n"), [])
+        # the same names outside a command are the project's own
+        self.assertEqual(self.matches("<?php\nclass Row { function a() { $this->line(\"$a · $b\"); } }\n"), ['"$a · $b"'])
+
+    def test_tests_and_migrations_give_no_hit(self):
+        for parts in (("tests", "Feature", "OrderTest.php"),
+                      ("database", "migrations", "2026_01_01_000000_create_orders_table.php")):
+            result, code = scan(os.path.join(self.LARAVEL, *parts))
+            self.assertEqual((code, result["skipped"], result["hits"]), (0, "a PHP test or migration", []))
+        with tempfile.TemporaryDirectory() as d:  # the folders above the project do not count, and pages of tests do
+            for folder, skipped in (("tests/shop/app", None), ("tests/shop/tests", "a PHP test or migration"),
+                                    ("tests/shop/app/Filament/Resources/Tests", None)):
+                os.makedirs(os.path.join(d, folder), exist_ok=True)
+                write(os.path.join(d, "tests", "shop"), "composer.json", "{}")
+                path = write(os.path.join(d, folder), "Row.php", '<?php return "$a · $b";\n')
+                self.assertEqual(scan(path)[0]["skipped"], skipped, folder)
+
+    def test_a_template_with_markup_outside_its_php_tags_is_read_as_markup(self):
+        self.assertEqual(self.hits("public", "receipt.php"), [
+            (13, "transition-all", "transition-all"),
+            (13, "middot-meta", "<?= $order->name ?> · <?= $order->size ?>"),
+            (14, "middot-meta", "<?php echo $order->name; ?> · <?php echo $order->size; ?>"),
+            (16, "middot-meta", "implode(' · ', $facts)")])
+
+    def test_only_the_strings_a_reader_sees_are_read_in_code(self):
+        code = """<?php
+return ['class' => 'transition-all', 'color' => '#000', 'name' => 'John Doe', 'href' => 'href="#"',
+    'html' => '<a class="transition-all" href="#">Open →</a>'];
+"""
+        with tempfile.TemporaryDirectory() as d:
+            hits = scan(write(d, "config.php", code))[0]["hits"]
+        self.assertEqual([(h["line"], h["rule"], h["match"]) for h in hits], [(3, "glued-arrow", "Open →")])
+
+    def test_the_hits_are_the_same_without_a_php_binary(self):
+        with tempfile.TemporaryDirectory() as d:
+            fake = write(d, "php.bat" if os.name == "nt" else "php", "exit 1\n")
+            os.chmod(fake, 0o755)
+            for parts in (("app", "Models", "Order.php"), ("public", "receipt.php")):
+                results = [self.hits(*parts, env=env) for env in (None, {"PATH": ""}, {"PATH": d})]
+                self.assertTrue(results[0])
+                self.assertEqual(results[1:], results[:1] * 2)
+
+    def test_long_and_unclosed_code_is_read_in_linear_time(self):
+        # run() stops the scan after 60 seconds
+        for text in ('"{$a[' * 20000, '"$a · ' * 20001, "<<<A\n{$a[" * 20000 + "\nA", "<<<A\n" * 20000, "/* · " * 20000,
+                     "<<<A\n{$a" * 9000 + "\nA" + " x'y' " * 9000 + "}" * 9000,
+                     "' · " * 20001, "'<b>$a</b>' . " * 20000, "<<<A\n<b>\nA;\n" * 10000, "?> · <?php " * 20000,
+                     "$a . ' · ' . " * 9000, "'<b>{{ ' . " * 9000, "sprintf('%s · ', " * 9000, "?><head><? " * 5000,
+                     "$this->info(" * 9000 + "' · ' . $a"):
+            self.matches("<?php class A extends Command {" + text)
+
+
+class BuiltText(unittest.TestCase):
+    """middot-meta on strings that code builds: join and implode, template literals and concatenations."""
+
+    def hits(self, path):
+        return [(h["line"], h["match"]) for h in scan(path)[0]["hits"] if h["rule"] == "middot-meta"]
+
+    def fixture(self, name):
+        return self.hits(os.path.join(FIX, "dynamic", name))
+
+    def matches(self, name, text):
+        with tempfile.TemporaryDirectory() as d:
+            return [match for _, match in self.hits(write(d, name, text))]
+
+    def test_the_html_example_of_issue_95(self):
+        self.assertEqual(self.fixture("joined.html"), [
+            (1, "Red shirt · Size M · 12 pieces"),
+            (2, "{{ $item->name }} · {{ $item->size }}"),
+            (3, "implode(' · ', array_filter([$item->name, $item->size]))")])
+
+    def test_the_tsx_example_of_issue_95(self):
+        self.assertEqual(self.fixture("joined.tsx"), [
+            (1, "{i.name} · {i.size}"), (1, '[i.name, i.size].join(" · ")')])
+
+    def test_every_join_and_implode_with_every_quote_and_spacing(self):
+        calls = ("[a, b].join(%s)", "xs?.filter(Boolean).join(%s)", "join(xs, %s)", "implode(%s, [$a, $b])",
+                 "implode([$a, $b], %s)", "Arr::join([$a, $b], %s)", "\\Illuminate\\Support\\Arr::join($x, %s, ' and ')",
+                 "$xs->implode(%s)", "$order->items->implode('name', %s)", "collect([$a, $b])->filter()->join(%s)")
+        for call in calls:
+            for separator in ("' · '", '" · "', "'·'", '"·"', "' ·'", '"· "', "`&nbsp;·&nbsp;`", r"'\u00b7'"):
+                built = call % separator
+                self.assertEqual(self.matches("a.html", "<p>{{ %s }}</p>\n" % built), [built])
+
+    def test_script_files(self):
+        self.assertEqual(self.fixture("built.ts"), [
+            (7, "`${item.name} · ${item.size}`"),
+            (10, 'item.name + " · " + item.size'),
+            (19, '[item.name, item.size] .filter((fact) => fact !== "") .join(" · ")')])
+        self.assertEqual(self.fixture("built.js"), [
+            (4, "`${item.name} · ${item.size}`"),
+            (5, "\"Size \" + item.size + '·' + item.stock"),
+            (7, 'meta += " · " + item.size')])
+
+    def test_script_block_and_template_of_a_component(self):
+        self.assertEqual(self.fixture("Built.vue"), [
+            (5, "`${props.name} · ${props.size}`"), (6, 'props.name + " · " + props.size'),
+            (11, '[name, size].join(" · ")'), (12, "`${name} · ${size}`")])
+        self.assertEqual(self.fixture("Built.svelte"), [
+            (3, "`${name} · ${size}`"), (4, 'name + " · " + size'), (8, '[name, size].join(" · ")')])
+        self.assertEqual(self.matches("a.astro", "---\nconst facts = [a, b].join(' · ');\n---\n<p>{facts}</p>\n"),
+                         ["[a, b].join(' · ')"])
+
+    def test_text_for_developers_and_the_document_title_give_no_hit(self):
+        r, code = scan(os.path.join(FIX, "dynamic", "clean-built.ts"))
+        self.assertEqual((code, r["hits"]), (0, []))
+        self.assertEqual(self.matches("a.tsx", "const A = () => <title>{`${a} · ${b}`}</title>;\n"), [])
+        self.assertEqual(self.matches("a.html", "<title>{{ [a, b].join(' · ') }}</title>\n"), [])
+        self.assertEqual(self.matches("a.js", "console.log('<b>Red · Size M</b>');\n"), [])
+
+    def test_what_follows_text_for_developers_is_read(self):
+        self.assertEqual(self.matches("a.js", "if (!a) throw new Error(a + ' · ' + b)\nshow(a + ' · ' + b)\n"
+                                              "document.title = a\nshow(`${a} · ${b}`)\n"
+                                              "dialog.info(a + ' · ' + c); setError(`${a} · ${c}`);\n"),
+                         ["a + ' · ' + b", "`${a} · ${b}`", "a + ' · ' + c", "`${a} · ${c}`"])
+
+    def test_a_nextjs_page_metadata_gives_no_hit_and_what_follows_is_read(self):
+        title = "title: `${a} · ${b}`, description: [a, b].join(' · ')"
+        for header in ("export const metadata = { %s }", "export const metadata: Metadata = { openGraph: { %s } };",
+                       "export const metadata = createMetadata({ %s })",
+                       "export function generateMetadata({ params }) { const { a, b } = params; return { %s }; }",
+                       "export async function generateMetadata({ params }: Props): Promise<Metadata> {\n  return { %s }\n}",
+                       "export const generateMetadata = async ({ params }: Props): Promise<Metadata> => ({ %s });"):
+            page = header % title + "\n\nfunction Page() { return show(`${c} · ${d}`) }\n"
+            self.assertEqual(self.matches("page.tsx", page), ["`${c} · ${d}`"], header)
+        self.assertEqual(self.matches("a.tsx", "const metadata = { label: `${a} · ${b}` };\n"), ["`${a} · ${b}`"])
+
+    def test_a_title_given_to_a_frameworks_head_gives_no_hit(self):
+        title = "title: `${a} · ${b}`"
+        for name, head in (("a.tsx", "createFileRoute('/a')({ head: () => ({ meta: [{ %s }] }), component: Page })"),
+                           ("a.tsx", "createFileRoute('/a')({ head: ({ data }) => { return { meta: [{ %s }] } }, b })"),
+                           ("a.tsx", "export const meta = ({ data }) => [{ %s }];"),
+                           ("a.tsx", "export function meta({ data }: Args) { return [{ %s }] }"),
+                           ("a.ts", "useHead({ %s });"), ("a.ts", "useSeoMeta({ %s })")):
+            self.assertEqual(self.matches(name, head % title + "\nshow(`${c} · ${d}`)\n"), ["`${c} · ${d}`"], head)
+        for text in ("table({ head: [`${a} · ${b}`] })", "x = { head: () => ({}), row: `${a} · ${b}` }",
+                     "const meta = `${a} · ${b}`;"):
+            self.assertEqual(self.matches("a.ts", text + "\n"), ["`${a} · ${b}`"], text)
+
+    def test_text_for_a_terminal_and_markdown_give_no_hit(self):
+        line = "const line = `${a} · ${b}`;\n"
+        for head in ("#!/usr/bin/env node\n", "import { Command } from 'commander';\n", 'import chalk from "chalk";\n',
+                     "import { Text } from 'ink';\n", "const pc = require('picocolors');\n", "import * as p from '@clack/prompts';\n"):
+            self.assertEqual(self.matches("a.ts", head + line), [], head)
+        self.assertEqual(self.matches("a.ts", "import { shrink } from './ink';\nimport { chalkboard } from 'boards';\n" + line),
+                         ["`${a} · ${b}`"])
+        for text in ("`**${a}** · ${b}`", "'- ' + a + ' · ' + b", "`## ${a} · ${b}`", "`run \\`${a}\\` · ${b}`"):
+            self.assertEqual(self.matches("a.ts", "x = %s;\n" % text), [], text)
+        for text in ("`${a} · ${b * 2}`", "`${a} - ${b} · ${c}`", "`#${a} · ${b}`", "`${[a, b].join(`-`)} · ${c}`"):
+            self.assertEqual(self.matches("a.ts", "x = %s;\n" % text), [text], text)
+
+    def test_the_title_of_a_head_component_is_the_documents(self):
+        for name in ("Head", "Helmet", "Seo", "NextSeo", "SEO", "Layout", "BaseLayout", "BaseHead", "Meta", "MetaTags"):
+            self.assertEqual(self.matches("a.tsx", "const A = () => <%s title={`${a} · ${b}`} />;\n" % name), [], name)
+        for name in ("Heading", "TableHead", "Layout.Section", "Metadatum"):
+            self.assertEqual(self.matches("a.tsx", "const A = () => <%s title={`${a} · ${b}`} />;\n" % name),
+                             ["`${a} · ${b}`"], name)
+
+    def test_attributes_are_read_under_one_rule_in_every_framework(self):
+        # not read: the title of an element or a layout, aria-*, data-*, alt, key, a plain string and a log call
+        self.assertEqual(self.fixture("bound.tsx"), [
+            (3, "`${item.name} · ${item.size}`"), (4, 'item.name + " · " + item.size')])
+        self.assertEqual(self.fixture("Bound.vue"), [
+            (6, "`${item.name} · ${item.size}`"), (7, "[item.name, item.size].join(' · ')"),
+            (8, "item.name + ' · ' + item.size")])
+        self.assertEqual(self.fixture("bound.component.html"), [
+            (1, "item.name + ' · ' + item.size"), (2, "{{ item.name }} · {{ item.size }}"),
+            (3, "[item.name, item.size].join(' · ')"), (4, "item.name + ' · ' + item.size")])
+        self.assertEqual(self.fixture("Bound.svelte"), [
+            (5, "`${item.name} · ${item.size}`"), (6, "{item.name} · {item.size}"), (7, 'item.name + " · " + item.size')])
+        self.assertEqual(self.fixture("bound.astro"), [
+            (5, "`${item.name} · ${item.size}`"), (6, "`${item.name} · ${item.size}`"), (7, "item.name + ' · ' + item.size")])
+        self.assertEqual(self.fixture("bound.blade.php"), [
+            (1, "implode(' · ', $item->facts)"), (2, "{{ $item->name }} · {{ $item->size }}"),
+            (3, "$item->name . ' · ' . $item->size"), (4, "$item->name . ' · ' . $item->size"),
+            (5, "item.name + ' · ' + item.size")])
+        lit = "const a = html`<ha-card .subtitle=${a + ' · ' + b}></ha-card><i title=\"${a} · ${b}\" .title=${a + ' · ' + b}></i>`;\n"
+        self.assertEqual(self.matches("a.ts", lit), ["a + ' · ' + b"])
+
+    def test_a_separator_under_a_condition_needs_values_around_it(self):
+        self.assertEqual(self.fixture("conditional.tsx"), [
+            (5, 'item.name + (item.size ? " · " : "") + item.size'),
+            (6, '`${item.name}${item.size ? " · " : ""}${item.size}`'),
+            (9, '{item.name}{item.size ? " · " : ""}{item.size}'), (10, '{i > 0 && " · "}{fact}')])
+        self.assertEqual(self.fixture("conditional.blade.php"), [
+            (2, "{{ $fact }}{{ $loop->last ? '' : ' · ' }}"), (4, "$name . ($size ? ' · ' : '') . $size"),
+            (5, "<?= $name ?><?= $size ? ' · ' : '' ?><?= $size ?>")])
+        self.assertEqual(self.fixture("Conditional.vue"), [(2, '{{ name }}{{ size ? " · " : "" }}{{ size }}')])
+        for text in ("const SEPARATOR = ' · ';", "const s = wide ? ' · ' : ' ';", "f((wide ? ' · ' : ''));",
+                     "x = `${wide ? ' · ' : ''}`;", "x = a + (wide ? ', ' : '') + b;", "x = a + (wide ?? ' · ');"):
+            self.assertEqual(self.matches("a.js", text + "\n"), [], text)
+        self.assertEqual(self.matches("a.js", "x = xs.join(wide ? ' · ' : ', ');\n"), ["xs.join(wide ? ' · ' : ', ')"])
+
+    def test_an_attribute_counts_when_a_component_can_show_it(self):
+        self.assertEqual(self.matches("a.tsx", "const A = () => <Card key={`${a}·${b}`} title={`${a} · ${b}`}>"
+                                               "<img alt={a + ' · ' + b} title={a + ' · ' + b} /></Card>;\n"),
+                         ["`${a} · ${b}`"])
+
+    def test_one_separator_gives_one_hit(self):
+        for text, expected in (
+                ("el.innerHTML = '<p>Red · Size M</p>' + a;", ["Red · Size M"]),
+                ("el.innerHTML = '<b>' + a + ' · ' + b + '</b>';", ["'<b>' + a + ' · ' + b + '</b>'"]),
+                ("el.innerHTML = `<b>${a} · ${b}</b>`;", ["${a} · ${b}"]),
+                ("x = `${a} · ` + b;", ["`${a} · ` + b"]),
+                ("x = xs.join(' · ' + b);", ["' · ' + b"]),
+                ("x = `${a}${b ? ` · ${b}` : ''}`;", ["` · ${b}`"]),
+                ("x = `${[a, b].join(' · ')} in stock`;", ["[a, b].join(' · ')"]),
+                ("x = 'Red · Size M';", [])):
+            self.assertEqual(self.matches("a.js", text + "\n"), expected)
+        self.assertEqual(self.matches("a.tsx", "const A = () => <p>{a}{' · '}{[b, c].join(' · ')}</p>;\n"),
+                         ["{a}{' · '}{[b, c].join(' · ')}", "[b, c].join(' · ')"])
+
+    def test_long_and_unclosed_code_is_read_in_linear_time(self):
+        # run() stops the scan after 60 seconds
+        for text in ("x = " + "a + ' · ' + " * 9000 + "b;", "x = " + "(" * 9000 + "' · ' + b",
+                     "x = a" + ".join(' · ')" * 9000, "throw " * 9000 + "' · '", "`${" * 9000 + " · ",
+                     "x = " + "log." * 9000 + "y(' · ' + b);", "document.title = a + ' · ' + b;" * 9000):
+            self.matches("a.vue", "<script>%s</script>" % text)
+
+
 class Clean(unittest.TestCase):
     def test_human_pages_have_no_hits(self):
         for name in ("human.html", "human.css", "human.tsx", "human.vue"):
@@ -212,6 +803,31 @@ class Clean(unittest.TestCase):
 
     def test_svelte_class_directives_are_read(self):
         self.assertEqual(found("slop.svelte", "colour"), {"purple-gradient"})
+
+    def angular(self, name):
+        return [(h["line"], h["rule"], h["match"]) for h in scan(os.path.join(FIX, "dynamic", name))[0]["hits"]]
+
+    def test_angular_class_bindings_are_read_in_a_template_file(self):
+        self.assertEqual(self.angular("classes.component.html"), [
+            (1, "gradient-text", "bg-gradient-to-r from-pink-500 to-orange-400 bg-clip-text text-transparent"),
+            (2, "viewport-width", "w-screen"),
+            (3, "tiny-text", "text-[10px]"),
+            (4, "transition-all", "transition-all"),
+            (5, "accent-stripe", "border-l-4 border-red-500 rounded-lg"),
+            (6, "coloured-glow", "shadow-[0_0_20px_#ff0055]"),
+            (7, "purple-gradient", "from-purple-500 to-blue-500"),
+            (9, "tiny-text", "text-[11px]")])
+
+    def test_angular_class_bindings_are_read_in_an_inline_template(self):
+        self.assertEqual(self.angular("classes.component.ts"), [
+            (6, "gradient-text", "bg-gradient-to-r from-pink-500 bg-clip-text"),
+            (7, "transition-all", "transition-all"),
+            (8, "purple-gradient", "from-purple-500 to-blue-500")])
+
+    def test_unclosed_angular_bindings_are_read_in_linear_time(self):
+        with tempfile.TemporaryDirectory() as d:  # run() stops the scan after 60 seconds
+            for text in ("<p [class.", "[class.a]=", '<p [class.a]="', "<p [class.a]='b' ", '[ngClass]="[', "[class.a]"):
+                scan(write(d, "a.html", text * 9000))
 
 
 class Regressions(unittest.TestCase):
@@ -275,9 +891,28 @@ class Regressions(unittest.TestCase):
                                  ".btn { color: #fafafa; background: #ff6c36; }\n")
         self.assertEqual([r for r, _ in got], ["low-contrast"])
 
+    def test_a_dash_after_a_capital_word_is_a_label_only_when_short_and_on_the_page(self):
+        self.assertEqual([r for r, _ in self.hits("a.html", "<p>STATUS — shipped</p>\n")], ["word-dash-label"])
+        self.assertEqual(self.hits("a.html", "<title>ALITA — your chief of staff</title>\n"), [])
+        self.assertEqual(self.hits("a.html", "<p>MEXICO CITY — Mexico has accused three fashion brands of using patterns "
+                                             "that belong to its indigenous peoples, its culture ministry said.</p>\n"), [])
+
     def test_arrows_drawing_a_flow_are_not_glued_to_a_label(self):
         self.assertEqual(self.hits("a.html", '<div class="flow-arrow">→ observation →</div>\n'), [])
         self.assertEqual([r for r, _ in self.hits("a.html", '<a href="/docs">Read the guide →</a>\n')], ["glued-arrow"])
+        # what follows is what the arrow points at: a path through menus, a step of a drawing, a table of terms
+        for name, text in (("a.html", "<li>Open Settings → <b>Connectors</b> → <b>Add</b>.</li>"),
+                           ("a.html", "<p>Settings &rarr;&nbsp;<em>Users</em></p>"),
+                           ("a.html", "<svg><text x='4'>key ↗</text></svg>"),
+                           ("a.tsx", "const A = () => <div>send {n}B →{' '}<b>{ack}</b></div>;"),
+                           ("a.tsx", "const A = () => <svg><text x={4}>{key} →</text></svg>;"),
+                           ("a.blade.php", "<p>{{ $menu }} → <strong>{{ $item }}</strong></p>")):
+            self.assertEqual(self.hits(name, text + "\n"), [], text)
+        for name, text in (("a.tsx", "const A = () => <p><a>{name} →</a> <b>{size}</b></p>;"),
+                           ("a.tsx", "const A = () => <a>{name} {'→'}</a>;"),
+                           ("a.html", "<p><a>Next →</a><b>Two</b></p>"),
+                           ("a.html", "<a>Build it free →<svg viewBox='0 0 1 1'></svg></a>")):
+            self.assertEqual([r for r, _ in self.hits(name, text + "\n")], ["glued-arrow"], text)
 
     def test_custom_property_named_border_left_is_not_a_stripe(self):
         self.assertEqual(self.hits("a.css", ":root { --ifm-blockquote-border-left-width: 2px; border-radius: 4px; }\n"), [])
@@ -320,6 +955,98 @@ class Regressions(unittest.TestCase):
 
 
 PLATFORMS = os.path.join(FIX, "platforms")
+UNREAD = os.path.join(PLATFORMS, "unread")
+
+
+class UnreadFormats(unittest.TestCase):
+    """A view format the scanner cannot read is named and counted, never passed over as clean."""
+
+    def test_a_file_scan_names_an_unread_view_and_still_scans_the_rest(self):
+        twig, page = os.path.join(UNREAD, "templates", "card.html.twig"), os.path.join(FIX, "dup-a.tsx")
+        alone, both = run("--json", page), run("--json", twig, page)
+        self.assertEqual((both.returncode, both.stdout), (2, alone.stdout))
+        self.assertEqual(both.stderr.splitlines(),
+                         ["designscan.py: %s: .twig is a view format the scanner cannot read" % twig])
+
+    def test_other_types_are_skipped_as_before(self):
+        with tempfile.TemporaryDirectory() as d:
+            for name in ("tool.py", "data.json", "database.yml.erb"):
+                path = write(d, name, "a = 1\n")
+                out = run(path)
+                self.assertEqual((out.returncode, out.stdout, out.stderr),
+                                 (0, "%s: skipped, not a frontend source file\n" % path, ""), name)
+
+    def test_the_templates_of_a_helm_chart_are_not_views(self):
+        for name in ("_helpers.tpl", "deployment.tpl"):
+            out = run(os.path.join(UNREAD, "deploy", "shop", "templates", name))
+            self.assertEqual((out.returncode, out.stderr), (0, ""), name)
+            self.assertIn("skipped, not a frontend source file", out.stdout)
+        with tempfile.TemporaryDirectory() as d:  # Smarty's views carry the same extension
+            os.makedirs(os.path.join(d, "templates"))
+            self.assertEqual(run(write(os.path.join(d, "templates"), "index.tpl", "<p>{$a} · {$b}</p>\n")).returncode, 2)
+
+    def test_a_missing_view_is_reported_as_missing(self):
+        out = run("no/such/page.twig")
+        self.assertEqual((out.returncode, out.stderr), (2, "designscan.py: no/such/page.twig: no such file\n"))
+
+    def test_surfaces_counts_the_unread_views_by_extension(self):
+        with tempfile.TemporaryDirectory() as d:
+            inv = os.path.join(d, "surfaces.json")
+            out = run("surfaces", "--out", inv, cwd=UNREAD)
+            with open(inv, encoding="utf-8") as f:
+                data = json.load(f)
+        self.assertEqual((out.returncode, out.stdout.strip().split("; ")[:2]), (0, [
+            "1 surfaces, 0 shared units, 1 frontend files (directories)", "unread: .erb 2, .twig 1"]), out.stdout)
+        self.assertEqual(data["unread"], {".erb": 2, ".twig": 1})
+        self.assertEqual(data["unread_files"], ["app/views/orders/index.html.erb", "app/views/orders/show.html.erb",
+                                                "templates/card.html.twig"])
+
+    def test_surfaces_names_unread_views_under_the_root_it_was_given(self):
+        data = json.loads(run("surfaces", UNREAD).stdout)
+        self.assertTrue(all(os.path.isfile(f) for f in data["unread_files"]), data["unread_files"])
+
+    def test_the_inventory_scan_and_its_summary_name_the_unread_formats(self):
+        with tempfile.TemporaryDirectory() as d:
+            inv, hits = os.path.join(d, "surfaces.json"), os.path.join(d, "hits.json")
+            run("surfaces", "--out", inv, cwd=UNREAD)
+            scanned = run("--surfaces", inv, "--out", hits, cwd=UNREAD)
+            again = run("hits", hits)
+        line = "not read, in view formats the scanner cannot read: .erb 2, .twig 1"
+        self.assertEqual((scanned.returncode, scanned.stderr), (0, ""))
+        for out in (scanned, again):
+            self.assertIn(line, out.stdout.splitlines())
+
+    def test_a_project_the_scanner_reads_whole_names_no_unread_format(self):
+        with tempfile.TemporaryDirectory() as d:
+            inv, hits = os.path.join(d, "surfaces.json"), os.path.join(d, "hits.json")
+            counts = run("surfaces", os.path.join(PLATFORMS, "next"), "--out", inv).stdout
+            summary = run("--surfaces", inv, "--out", hits).stdout
+            with open(inv, encoding="utf-8") as f:
+                data = json.load(f)
+        self.assertEqual((data["unread"], data["unread_files"]), ({}, []))
+        self.assertNotIn("unread", counts)
+        self.assertNotIn("not read", summary)
+
+    def test_an_audit_with_an_unread_format_is_partial_and_its_worker_greps_and_renders(self):
+        audit, unread = doc("skills", "ai-slop-design", "AUDIT.md"), doc("skills", "ai-slop-design", "UNREAD.md")
+        report = audit.split("9. **Report**", 1)[1].split("\n**Completion.**", 1)[0]
+        self.assertIn("names no unread format", report)
+        self.assertIn("never an `unread:` row", report)
+        self.assertIn("`PARTIAL: 14/14 surfaces · unread by the scanner: .twig 12, .erb 3`", unread)
+        self.assertIn("One unread file is enough, even with every row judged", unread)
+        self.assertIn("names every unread format", audit.split("**Completion.**", 1)[1])
+        brief = unread.split("Brief for an `unread:` row:", 1)[1].split("\n## ", 1)[0]
+        for rule, char in (("middot-meta", "·"), ("glued-arrow", "→"), ("word-dash-label", "—"),
+                           ("emoji-icon", "emoji"), ("numbered-markers", "`01`")):
+            self.assertRegex(brief, "%s[^;,]*`%s`" % (char, rule))
+        self.assertLess(brief.index("Then render"), brief.index("Only then give each match one verdict"))
+        self.assertIn("**unread format**", doc("skills", "ai-slop-design", "SKILL.md").split("exit 2 when", 1)[1])
+        self.assertIn("**Unread format**:", doc("GLOSSARY.md"))
+
+    def test_each_mode_that_meets_an_unread_view_points_at_its_file_and_the_render_is_a_sample(self):
+        for mode in ("AUDIT.md", "SWEEP.md"):
+            self.assertIn("`UNREAD.md` (in this folder)", doc("skills", "ai-slop-design", mode), mode)
+        self.assertIn("one page per category, plus the five pages", doc("skills", "ai-slop-design", "UNREAD.md"))
 
 
 def inventory(name):
@@ -369,6 +1096,41 @@ class Surfaces(unittest.TestCase):
             "styles": ("directory", ["styles/base.css"]),
             "widgets": ("directory", ["widgets/Clock.tsx", "widgets/Weather.tsx"]),
         })
+
+    def test_blade_templates_are_grouped_by_directory_and_scanned(self):
+        data, units, code = inventory("laravel")
+        self.assertEqual((code, data["framework"], data["fallback"]), (0, None, "directories"))
+        self.assertEqual(units["resources"], ("directory", [
+            "resources/css/app.css", "resources/views/components/card.blade.php",
+            "resources/views/orders/index.blade.php", "resources/views/orders/show.blade.php"]))
+        self.assertEqual([(s["file"].split("laravel/")[1], s["reason"]) for s in data["skipped"]],
+                         [("resources/views/vendor/mail/header.blade.php", "vendored or generated")])
+        with tempfile.TemporaryDirectory() as d:
+            surfaces, hits = os.path.join(d, "surfaces.json"), os.path.join(d, "hits.json")
+            run("surfaces", "--out", surfaces, cwd=os.path.join(PLATFORMS, "laravel"))
+            out = run("--surfaces", surfaces, "--out", hits, cwd=os.path.join(PLATFORMS, "laravel"))
+            self.assertEqual(out.returncode, 0, out.stderr)
+            with open(hits, encoding="utf-8") as f:
+                files = [r for u in json.load(f)["units"] if u["unit"] == "resources" for r in u["files"]]
+        self.assertEqual([(r["file"], h["rule"]) for r in files for h in r["hits"]], [
+            ("resources/views/components/card.blade.php", "transition-all"),
+            ("resources/views/orders/show.blade.php", "middot-meta")])
+
+    def test_a_php_file_is_in_the_inventory_only_when_it_shows_something(self):
+        # left out: a controller, a command, services and a model with none of it, tests and migrations
+        _, units, _ = inventory("laravel")
+        self.assertEqual({u: files for u, (_, files) in units.items() if u != "resources"}, {
+            "app": ["app/Enums/Size.php", "app/Filament/Resources/OrderResource.php", "app/Livewire/Cart.php",
+                    "app/Models/Order.php", "app/Support/Facts.php", "app/View/Components/Badge.php"],
+            "public": ["public/receipt.php"]})
+
+    def test_php_next_to_a_javascript_framework_is_no_route_and_no_import(self):
+        framework, units = self.tree({
+            "package.json": '{"dependencies": {"next": "1"}}', "pages/index.tsx": "import x from '../lib/x';\n",
+            "lib/x.ts": "export default 1;\n", "lib/x.php": "<p>x</p>\n", "pages/old.php": "<p>x</p>\n",
+            "vendor/a/b.php": "<p>x</p>\n", "tests/a.php": "<p>x</p>\n"})
+        self.assertEqual((framework, units), ("nextjs", {"/": ["lib/x.ts", "pages/index.tsx"],
+                                                         "shared": ["lib/x.php", "pages/old.php"]}))
 
     def tree(self, files):
         d = tempfile.mkdtemp()

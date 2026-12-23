@@ -9,7 +9,7 @@ Rules against slop are injected by hooks, not by a skill, because a skill loads 
 - Referencing `skills/ai-slop-prose/scripts` from the plugin: impossible; an installed plugin is copied to the cache without files outside its folder. A symlink would break on Windows checkouts (`core.symlinks=false`), so `scanner/` is a copy kept equal by `scripts/release.py`.
 - A `UserPromptSubmit` reminder on every prompt: rejected for its per-prompt token cost.
 - Scanning code on write: added later with the code scanner (ADR 0010); it reads the saved file, because an edit alone often does not parse, and keeps the hits on the new lines.
-- Scanning frontend files on write: added with ADR 0021. `designscan/` is a copy of `skills/ai-slop-design/scripts`; HTML, CSS, JSX/TSX, Vue, Svelte and Astro files are read the same way as code, and compared with the project's design system, so a bypass or drift is named on the lines just written.
+- Scanning frontend files on write: added with ADR 0021. `designscan/` is a copy of `skills/ai-slop-design/scripts`; HTML, CSS, JSX/TSX, Vue, Svelte and Astro files are read the same way as code, and compared with the project's design system, so a bypass or drift is named on the lines just written. Blade templates and PHP files joined them with ADR 0028, next to the code findings they already had; the scanner leaves PHP tests and migrations out.
 
 ## Consequences
 

@@ -4,8 +4,8 @@
   guard.py session   print rules.md; SessionStart adds stdout to Claude's context
   guard.py post      PostToolUse on Write/Edit/MultiEdit: scan only what was just written
                      (prose: the new text; Python/JS/TS/PHP and frontend files: the saved file, keeping
-                     hits on the new lines; frontend files are compared with the project's design
-                     system); unresolved S/M hits go to stderr in one line with exit 2 (Claude
+                     hits on the new lines; frontend and PHP files are read for design reflexes and
+                     compared with the project's design system); unresolved S/M hits go to stderr in one line with exit 2 (Claude
                      reads it), anything else exits 0 with no output
 
 ../scanner, ../codescan and ../designscan are copies of skills/ai-slop-prose/scripts,
@@ -20,7 +20,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PLUGIN = os.path.dirname(HERE)
 PROSE = (".md", ".mdx", ".markdown", ".txt", ".rst")
 CODE = (".py", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts", ".php")
-DESIGN = (".html", ".htm", ".css", ".scss", ".less", ".jsx", ".tsx", ".vue", ".svelte", ".astro")
+DESIGN = (".html", ".htm", ".css", ".scss", ".less", ".jsx", ".tsx", ".vue", ".svelte", ".astro",
+          ".php")  # .blade.php too
 AGENT_DOCS = {"skill.md", "agents.md", "claude.md", "gemini.md", "memory.md"}
 SHOWN = 6
 
@@ -96,7 +97,8 @@ def code_items(path, texts):
 
 
 def design_items(path, texts):
-    """Design reflexes, bypasses and drift from the project's design system, on the new lines (ADR 0021)."""
+    """Design reflexes, bypasses and drift from the project's design system, on the new lines (ADR 0021): a hit counts
+    when the write touched any line it spans, since a separator can sit on a line after the first."""
     sys.path.insert(0, os.path.join(PLUGIN, "designscan"))
     import designscan
     import learn
@@ -106,7 +108,7 @@ def design_items(path, texts):
     result = designscan.scan_many([(source, path)], model=learn.model_for())[0]
     fresh = new_lines(source, texts)
     return ['%s "%s"' % (h["rule"], h["match"].strip()) for h in designscan.open_hits(result)
-            if h["line"] in fresh and h["category"] != "duplication"]
+            if h["category"] != "duplication" and not fresh.isdisjoint(range(h["line"], h.get("end_line", h["line"]) + 1))]
 
 
 def post():

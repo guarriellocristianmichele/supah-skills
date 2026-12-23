@@ -1,0 +1,12 @@
+<h1 [class]="'bg-gradient-to-r from-pink-500 to-orange-400 bg-clip-text text-transparent'">Orders</h1>
+<section [class]="['p-4', wide() ? 'w-screen' : 'w-full']">
+  <p [class]="{'text-[10px] leading-4': dense(), 'leading-6': !dense()}">{{ count() }}</p>
+  <div [ngClass]="late() ? 'transition-all' : 'transition-colors'">{{ due() }}</div>
+  <div [ngClass]="['p-4', 'border-l-4 border-red-500 rounded-lg']">{{ note() }}</div>
+  <div class="p-4" [ngClass]='{"shadow-[0_0_20px_#ff0055]": late(), "shadow-none": count() > 3}'>{{ size() }}</div>
+  <a [class.from-purple-500]="count() > 3" href="/orders"
+     [class.to-blue-500]="count() > 3">{{ name() }}</a>
+  <b [class.text-[11px]]='dense()'>{{ name() }}</b>
+</section>
+<p [class]="uppercase" [ngClass]="classes()" [class.active]="count() > 3">{{ name() }}</p>
+<i [class.from-purple-500]="late()">{{ name() }}</i><i [class.to-blue-500]="late()">{{ name() }}</i>

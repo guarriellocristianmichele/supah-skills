@@ -501,6 +501,155 @@ class Blade(unittest.TestCase):
             self.scan(text)
 
 
+class AttributeBag(unittest.TestCase):
+    """The classes a Blade component gives its attribute bag, with merge() and class()."""
+
+    def scan(self, text):
+        with tempfile.TemporaryDirectory() as d:
+            return scan(write(d, "card.blade.php", text))[0]["hits"]
+
+    def hits(self, text, *names):
+        return [(h["rule"], h["match"]) for h in self.scan(text) if h["rule"] in names]
+
+    def test_the_templates_of_issue_106(self):
+        for name in ("attribute", "directive", "merge", "class", "chained"):
+            r, _ = scan(os.path.join(FIX, "bag", name + ".blade.php"))
+            self.assertEqual([(h["line"], h["rule"], h["match"]) for h in r["hits"]],
+                             [(1, "tracked-caps", "uppercase tracking-widest text-xs")], name)
+
+    def test_a_clean_component_gives_no_hit(self):
+        r, code = scan(os.path.join(FIX, "bag", "clean.blade.php"))
+        self.assertEqual((code, r["skipped"], r["hits"]), (0, None, []))
+
+    def test_each_way_to_give_classes_to_the_bag(self):
+        for bag in ("{{ $attributes->class('p-4 transition-all') }}",
+                    "{{ $attributes->class(['p-4', 'transition-all' => $a->b > 1 && in_array($x, ['a', 'b'])]) }}",
+                    "{{ $attributes->merge(['type' => 'button', \"class\" => \"p-4 transition-all\"]) }}",
+                    "{{ $attributes->merge(array('class' => 'p-4 ' . ($a ? 'transition-all' : 'p-2')), false) }}",
+                    "{{ $attributes->merge(['class' => Arr::toCssClasses(['p-4', 'transition-all' => $a])]) }}",
+                    "{{ $attributes->merge(['class' => cn('p-4', 'transition-all')]) }}",
+                    "{!! $attributes->except(['a', ')'])->merge(['type' => 'button'])->class(['transition-all']) !!}",
+                    "{{\n  $attributes\n    ->whereDoesntStartWith('wire:')\n    ->merge([\n      'class' => 'transition-all',\n    ])\n}}",
+                    "{{ $trigger->attributes->class(['transition-all']) }}",
+                    ":attributes=\"$attributes->class(['transition-all'])->merge(['a' => 1])\"",
+                    "class=\"{{ $attributes->merge(['class' => 'transition-all'])->get('class') }}\""):
+            self.assertEqual(self.hits("<x-card %s>a</x-card>\n" % bag, "transition-all"), [("transition-all", "transition-all")], bag)
+
+    def test_a_condition_a_match_or_a_key_picks_the_classes(self):
+        for bag in ("->merge($a ? ['class' => 'transition-all'] : ['class' => 'p-2'])",
+                    "->merge(['type' => 'button'] + ['class' => 'transition-all'])",
+                    "->merge(array_merge($rest, ['class' => 'transition-all']))",
+                    "->merge(match ($v) { 'a' => ['class' => 'transition-all'], default => [] })",
+                    "->merge(['a' => ['class' => 'transition-all'], 'b' => ['class' => 'p-2']][$v])",
+                    "->class(match($v) { 'a', 'b' => 'transition-all', default => 'p-2' })",
+                    "->class(['sm' => 'transition-all', 'lg' => 'p-2'][$size])",
+                    "->class(['p-4', ['sm' => 'transition-all', 'lg' => 'p-2'][$size] => $a])",
+                    "->class(['p-4', $size === 'sm' ? 'transition-all' : 'p-2'])"):
+            self.assertEqual(self.hits("<p {{ $attributes%s }}>a</p>\n" % bag, "transition-all"),
+                             [("transition-all", "transition-all")], bag)
+
+    def test_what_picks_the_classes_is_not_a_class(self):
+        for bag in ("->class(match('transition-all') { 'transition-all' => 'p-4', default => 'p-2' })",
+                    "->class(match(true) { $a === 'transition-all', 'transition-all' => 'p-4' })",
+                    "->class(['transition-all' => 'p-4', 'lg' => 'p-2'][$size])", "->class([$sizes['transition-all'], 'p-4'])",
+                    "->class(['p-4', $size === 'transition-all' ? 'p-4' : 'p-2'])",
+                    "->merge(['class' => ['transition-all' => 'p-4'][$size]])",
+                    "->merge(['transition-all' => ['class' => 'p-4']][$size])"):
+            self.assertEqual(self.hits("<p {{ $attributes%s }}>a</p>\n" % bag, "transition-all"), [], bag)
+
+    def test_what_is_not_a_class_of_the_bag(self):
+        for bag in ("{{ $attributes->merge(['data-a' => 'transition-all', 'type' => 'button']) }}",
+                    "{{ $attributes->class(['p-4' => $a === 'transition-all']) }}",
+                    "{{ $attributes->except('transition-all') }}", "{{ $attributes->get('class', 'transition-all') }}",
+                    "{{ $items->merge(['class' => 'transition-all']) }}",
+                    "@{{ $attributes->merge(['class' => 'transition-all']) }}",
+                    "@php /* $attributes->class(['transition-all']) */ $a = '$attributes->class([\"transition-all\"])'; @endphp"):
+            self.assertEqual(self.hits("<p %s>a</p>\n" % bag, "transition-all"), [], bag)
+
+    def test_a_class_string_of_the_bag_is_read_once(self):
+        classes = "flex h-10 items-center rounded-md px-4 text-sm"
+        for bag in ("{{ $attributes->class(['%s'])->merge(['type' => 'button']) }}", "{{ $attributes->merge(['type' => 'button'])->class(['%s']) }}",
+                    "{{ $attributes->merge(['class' => cn('%s')]) }}", "class=\"{{ $attributes->class(['%s'])->get('class') }}\""):
+            self.assertEqual(self.hits(("<p %s>a</p>\n" % bag % classes) * 2, "repeated-class-string"), [], bag)
+            self.assertEqual(len(self.hits(("<p %s>a</p>\n" % bag % classes) * 3, "repeated-class-string")), 1, bag)
+
+    def test_the_contrast_of_an_element_is_read_across_its_class_strings(self):
+        faint = [("low-contrast", "text-gray-300 on bg-white 1.5:1")]
+        for tag, expected in (
+                ("<p class=\"bg-white p-4\" {{ $attributes->class(['text-gray-300']) }}>", faint),
+                ("<p {{ $attributes->merge(['class' => 'text-gray-300']) }} class=\"bg-white\">", faint),
+                ("<p @class(['bg-white']) {{ $attributes->merge(['class' => 'text-gray-300']) }}>", faint),
+                ("<p {{ $attributes->class(['bg-white', 'text-gray-300' => $muted]) }}>", faint),
+                ("<p {{ $attributes->class(['bg-white text-gray-900', 'text-gray-300' => $muted]) }}>", faint),
+                # the same strings, never on one element or never at one time
+                ("<div class=\"bg-white\"><p {{ $attributes->class(['text-gray-300']) }}>", []),
+                ("<p {{ $attributes->class(['bg-white' => $a, 'text-gray-300' => ! $a]) }}>", []),
+                ("<p {{ $attributes->class(['bg-white text-gray-900', 'text-white' => $on, 'bg-gray-900' => $on]) }}>", []),
+                ("<p class=\"text-white\" {{ $attributes->class([$on ? 'bg-gray-900' : 'bg-white text-gray-900']) }}>", []),
+                ("<p {{ $attributes->merge(['class' => 'p-4 ' . ($on ? 'bg-gray-900 text-white' : 'bg-white text-gray-900')]) }}>", []),
+                ("<p @if ($on) class=\"bg-white\" @else {{ $attributes->class(['text-gray-300']) }} @endif>", []),
+                # large text needs 3:1
+                ("<p class=\"bg-white text-3xl\" {{ $attributes->class(['text-gray-500']) }}>", []),
+                ("<p class=\"bg-white text-3xl\" {{ $attributes->class(['text-gray-300']) }}>", faint)):
+            self.assertEqual(self.hits(tag + "a</p>\n", "low-contrast"), expected, tag)
+
+    def test_a_colour_is_paired_only_with_one_that_surely_applies(self):
+        r, _ = scan(os.path.join(FIX, "bag", "contrast.blade.php"))
+        self.assertEqual([(h["line"], h["match"]) for h in r["hits"] if h["rule"] == "low-contrast"],
+                         [(n, "text-gray-300 on bg-white 1.5:1") for n in (2, 3, 4, 5, 7, 8, 9)])
+
+    def test_the_type_of_an_input_is_not_its_data_type(self):
+        for name in ("a.html", "a.tsx", "a.vue"):
+            with tempfile.TemporaryDirectory() as d:
+                path = write(d, name, "<input data-type=\"color\" class=\"bg-white text-gray-300\" />\n"
+                                      "<input data-type=\"text\" type=\"color\" class=\"bg-white text-gray-300\" />\n")
+                hits = [h["line"] for h in scan(path)[0]["hits"] if h["rule"] == "low-contrast"]
+            self.assertEqual(hits, [1], name)
+
+    def test_the_colour_of_a_checkbox_is_not_text(self):
+        for kind, expected in (("checkbox", []), ("radio", []), ("text", [("low-contrast", "text-gray-300 on bg-white 1.5:1")])):
+            for tag in ("<input type=\"%s\" {{ $attributes->merge(['class' => 'bg-white text-gray-300']) }}>",
+                        "<input {{ $attributes->merge(['type' => '%s', 'class' => 'bg-white text-gray-300']) }}>",
+                        "<input type=\"%s\" class=\"bg-white text-gray-300\">"):
+                self.assertEqual(self.hits(tag % kind + "\n", "low-contrast"), expected, tag % kind)
+
+    def test_a_hit_across_class_strings_carries_the_lines_of_both(self):
+        text = "<p\n  class=\"bg-white\"\n  id=\"a\"\n  {{ $attributes->class(['text-gray-300']) }}\n>a</p>\n"
+        [hit] = [h for h in self.scan(text) if h["rule"] == "low-contrast"]
+        self.assertEqual((hit["line"], hit["end_line"]), (2, 4))
+
+    def test_an_element_is_compared_with_the_system_with_all_its_classes(self):
+        path = os.path.join(FIX, "systems", "blade", "resources", "views", "bag.blade.php")
+        hits = [(h["line"], h["rule"], h["match"]) for h in scan(path)[0]["hits"] if h["category"] == "system"]
+        self.assertEqual(hits, [
+            (1, "bypass", "<input> → x-ui.input (resources/views/components/ui/input.blade.php): h-12 rounded-full"),
+            (2, "role-drift", "x-ui.input radius rounded-full (system: rounded-md)"),
+            (3, "role-drift", "x-ui.input radius rounded-none (system: rounded-md)"),
+            # a link with a background only while it is the current page is not a button (line 6)
+            (7, "bypass", "<a> → x-ui.button (resources/views/components/ui/button.blade.php): py-2 rounded-md"),
+            # an @if around another attribute changes nothing; a background always under a condition is a known miss (line 9)
+            (8, "bypass", "<a> → x-ui.button (resources/views/components/ui/button.blade.php): py-2 rounded-full"),
+            (10, "bypass", "<input> → x-ui.input (resources/views/components/ui/input.blade.php): h-12")])
+
+    def test_a_comparison_in_an_attribute_hides_the_tag_and_not_its_classes(self):
+        tag = "<p x-show=\"a > 1\" :class=\"b ? 'p-4' : 'transition-all'\" {{ $attributes->class(['bg-white text-gray-300']) }}>a</p>\n"
+        self.assertEqual(self.hits(tag, "transition-all", "low-contrast"),
+                         [("transition-all", "transition-all"), ("low-contrast", "text-gray-300 on bg-white 1.5:1")])
+
+    def test_long_and_unclosed_bags_are_read_in_linear_time(self):
+        # run() stops the scan after 60 seconds
+        call, tag = "$attributes->class(['bg-white' => $a, 'text-gray-300'])", "<p {{ $attributes->merge(['class' => 'bg-white']) }} "
+        for text in ("{{ " + "$attributes->merge(" * 20000 + " }}", "{{ $attributes->merge( }} " * 10000, "{{ $attributes->class([' }} " * 10000,
+                     "{{ " + "$attributes->merge(" * 5000 + ")" * 5000 + " }}", "{{ $attributes" + "->class(['p-4'])" * 10000 + " }}",
+                     "<p {{ %s }}>a</p>" % call * 3000, tag * 5000, tag * 5000 + ">", "<p " + "{{ %s }} " % call * 5000 + ">",
+                     "<p {{ $attributes->class([" + "'bg-white' => $a, 'text-gray-300' => $b, " * 5000 + "]) }}>",
+                     ":attributes=\"$attributes->class(" * 10000, "<p @if ($a) class=\"a\" @else " * 5000 + ">",
+                     "{{ $attributes->class(" + "[" * 20000 + "]" * 20000 + ") }}", "{{ $attributes->class(" + "['a', " * 20000 + ") }}",
+                     "<p " + "@if ($a) class=\"bg-white {{ $b }}\" @endif {{ %s }} " % call * 3000 + ">",
+                     "<p class=\"" + "@if ($a) bg-white @endif {{ $a ? 'bg-white' : '' }} " * 5000 + "\" {{ %s }}>" % call):
+            self.scan(text)
+
+
 class Php(unittest.TestCase):
     """middot-meta on the strings of PHP classes, and PHP templates read as markup."""
 
@@ -2144,6 +2293,14 @@ class Calibration(unittest.TestCase):
             rules = json.load(f)["rules"]
         self.assertEqual({r: rules[r]["tier"] for r in ("bypass", "role-drift", "role-split")},
                          {"bypass": "M", "role-drift": "M", "role-split": "W"})
+
+    def test_a_rule_judged_on_blade_components_alone_ships_at_w_with_its_counts_shown(self):
+        # ADR 0028: one framework's sample never sets a tier alone
+        with open(os.path.join(ROOT, "docs", "research", "2026-11-design-calibration-results.md"), encoding="utf-8") as f:
+            rows = {line.split("|")[1].strip(): [c.strip() for c in line.split("|")[-3:-1]] for line in f if line.startswith("| ")}
+        self.assertEqual(rows["tracked-caps"], ["not counted: 20/20", "W"])
+        self.assertEqual(rows["low-contrast"], ["44/46", "S"])
+        self.assertEqual(rows["near-black"], ["none judged", "W"])
 
 
 SYSTEMS = os.path.join(FIX, "systems")

@@ -11,7 +11,7 @@ Each rule says what it matches, why it reads as a reflex, the keep reasons that 
 - `cream-clay`: a cream ground (`#f4f1ea` family) with a terracotta or clay accent (`#d97757` family) in the same file. The 2026 "tasteful default", and the accent of Claude's own interface. Keep: `brand`. Fix: derive ground and accent from the subject's materials.
 - `pure-black-white`: literal `#000`/`#fff` outside a custom property. Untinted extremes look harsh and unchosen. Keep: `content` (a logo spec, a print colour). Fix: tinted neutrals toward the palette's hue; define the extremes once as tokens.
 - `near-black`: `#0b0b0b`, `#111`, `#121212`… The stand-in black of generated dark themes. Fix: a dark tinted toward the palette's hue, or real black when the subject is literally black.
-- `low-contrast`: a text and background colour declared on the same element (Tailwind classes or one CSS block) below WCAG AA: 4.5:1, or 3:1 for large text. Grey text on near-black is the usual case. Keep: `a11y` only for disabled or decorative text that carries no information. Fix: raise the text's lightness until it passes; the ratio is in the match.
+- `low-contrast`: a text and background colour declared on the same element (Tailwind classes or one CSS block; in Blade, across its `class`, `@class` and attribute bag) below WCAG AA: 4.5:1, or 3:1 for large text. Grey text on near-black is the usual case. A checkbox, radio, range or colour input gives no hit: its text colour paints the mark. Keep: `a11y` only for disabled or decorative text that carries no information. Fix: raise the text's lightness until it passes; the ratio is in the match.
 
 ## 2. type
 
@@ -91,7 +91,7 @@ Counted across every file of one scan, so pass all the files of a feature togeth
 
 Each file is compared with the nearest design system above it: the project's shared component folder (`designscan.py system` prints it). Files inside that folder are the system itself and are never flagged.
 
-- `bypass`: a raw `<input>`, `<textarea>`, `<select>`, `<button>` or button-styled link given its own radius, height, border or focus ring where the system has the component for it. Each page then grows its own controls. Keep: `vendor` for third-party or embedded markup. Fix: the component the hit names, with the element's attributes and handlers.
+- `bypass`: a raw `<input>`, `<textarea>`, `<select>`, `<button>` or button-styled link given its own radius, height, border or focus ring where the system has the component for it. In Blade a link whose background is under a condition in every case gives no hit, because a menu link with a background for the current page has the same classes: look at those links yourself. Each page then grows its own controls. Keep: `vendor` for third-party or embedded markup. Fix: the component the hit names, with the element's attributes and handlers.
 - `role-drift`: a system component given a radius, height, border or focus value that none of its variants declares (`<Input className="rounded-full">` when the input is `rounded-md`), or a stylesheet rule for a role's selector whose value the system's own CSS never declares. Keep: `vendor`. Fix: the system's value; a deliberate difference becomes a variant of the component, asked with options first, since every surface then shares it.
 
 ## Judgment-only

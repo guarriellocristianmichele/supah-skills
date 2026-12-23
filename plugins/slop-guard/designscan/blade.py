@@ -26,14 +26,21 @@ Construct = namedtuple("Construct", "start end name shown code boundary title un
 # text: the template with its comments blanked. shape: the text with each construct filled. constructs: by start.
 Template = namedtuple("Template", "text shape constructs")
 
+# a class attribute, or a string of classes in code. certain: no condition decides whether the element has it
+ClassString = namedtuple("ClassString", "pos value certain", defaults=(True,))
+
 OPENER = re.compile(r"@?(?:\{\{\{|\{\{(?!--)|\{!!)|\{\{--|<\?(?:php\b|=)|@@\w+|(?<!\w)@\w+(?:::\w+)?")
 PHP_TAG = re.compile(r"<\?(?:php\b|=|(?=\s))", re.I)
 PRINTS = re.compile(r"(?<![\w$>:\\])(?:echo|print|printf|the_\w+|_ex?|esc_\w+_e)\b")  # the_title() and _e() of WordPress
 ARGUMENTS = re.compile(r"[ \t]*\(")
 CLOSER = {"{{{": "}}}", "{{": "}}", "{!!": "!!}"}
-CLASS_LIST = re.compile(r"%s|[()\[\]{},]|=>" % phpcode.SKIPPED, re.S)
+TOKEN = re.compile(r"%s|(?<![\w$>:])(?:match|array)\s*\(|\?(?:\??->|\?|:)?|[()\[\]{},]|=>" % phpcode.SKIPPED, re.S)
+BAG = re.compile(r"%s|(?P<bag>(?:\$|->)attributes\b)" % phpcode.SKIPPED, re.S)  # not in a string or a comment
+CALL = re.compile(r"\s*\??->\s*(\w+)\s*(?=\()")
+PASSED_ON = re.compile(r"""(?<![\w:-]):attributes\s*=\s*(?:"([^"]*)"|'([^']*)')""")
 ONE_STRING = re.compile(r"""\s*(?:'([^'\\]*)'|"([^"\\$]*)")\s*""")
 TITLE = re.compile(r"""\(\s*(['"])title\1\s*([,)])""")
+DEEPEST = 20  # brackets in brackets that the arguments of a call are read through
 UNCLOSED = 50  # directives whose parenthesis never closes, after which a template's arguments are not read
 
 # directives that show nothing themselves; so do @else…, @end… and any @name with an @endname. Another directive
@@ -52,21 +59,134 @@ def read(text, ext=EXT):
     return _Reader(text, OPENER if ext == EXT else PHP_TAG).template()
 
 
-def class_strings(text, start, end):
-    """(offset, string) of every class string in the arguments of @class: the elements of its array, and the keys
-    of the ones with a condition."""
-    depth, condition = 0, False
-    for m in CLASS_LIST.finditer(text, start, end):
-        token = m.group(0)
-        if token in "([{":
-            depth += 1
-        elif token in ")]}":
-            depth -= 1
-        elif token in (",", "=>"):
-            if depth <= 1:
-                condition = token == "=>"
-        elif token[0] in "'\"" and not condition:
-            yield m.start(), token[1:-1]
+def class_strings(template):
+    """The ClassStrings in the arguments of @class, and of merge() and class() on an attribute bag, printed or passed
+    on: `{{ $attributes->merge([…]) }}`, `{{ $slot->attributes->class([…]) }}`,
+    `:attributes="$attributes->class([…])"`."""
+    text = template.text
+    for construct in template.constructs.values():
+        if not construct.code:
+            continue
+        if construct.name == "class":
+            yield from _Arguments(text, *construct.code).classes()
+        elif not text.startswith("@{", construct.start):  # `@{{ … }}` shows its code
+            yield from _bag(text, *construct.code)
+    for m in PASSED_ON.finditer(template.shape):
+        yield from _bag(text, *m.span(m.lastindex))
+
+
+def _bag(text, start, end):
+    """The class strings given to the attribute bags of the PHP between start and end, through every chained call."""
+    i = start
+    while True:
+        m = BAG.search(text, i, end)
+        if not m:
+            return
+        i = m.end()
+        call = m.group("bag") and CALL.match(text, i, end)
+        while call:
+            close = phpcode.closing(text, call.end(), end)
+            if not close:
+                return
+            if call.group(1) == "class":
+                yield from _Arguments(text, call.end() + 1, close - 1).classes()
+            elif call.group(1) == "merge":
+                yield from _Arguments(text, call.end() + 1, close - 1).merged()
+            i = close
+            call = CALL.match(text, i, end)
+
+
+class _Arguments:
+    """The arguments of a call, cut into tokens: strings, brackets, commas, `=>` and the marks of a condition.
+
+    An array is a list of classes, `['p-4', 'mt-2' => $a]`, whose keys are classes; a map read by its key,
+    `['sm' => 'p-2', 'lg' => 'p-4'][$size]`, or the arms of a match, whose values are; or an index, `$sizes['sm']`,
+    which holds none. A string that a condition picks, or in the brackets of a call, is not certain."""
+
+    def __init__(self, text, start, end):
+        self.text, self.tokens, self.closes, opened = text, [], {}, []
+        for m in TOKEN.finditer(text, start, end):
+            token = m.group(0)
+            if token[0] in "/#<" or token.endswith("->"):  # a comment, a heredoc, `?->`
+                continue
+            if token[0] not in "'\"":
+                if token[-1] in "([{":
+                    opened.append(len(self.tokens))
+                elif token in ")]}" and opened:
+                    self.closes[opened.pop()] = len(self.tokens)
+            self.tokens.append((m.start(), token))
+
+    def classes(self):
+        """The strings of a list of classes, or of the string given in its place."""
+        return [c for _, _, i, stop in self.entries(0, len(self.tokens)) for c in self.strings(i, stop)]
+
+    def merged(self):
+        """The strings of the `class` in the attributes given to merge()."""
+        return self.attributes(0, len(self.tokens), True)
+
+    def entries(self, i, stop):
+        """(key, arrow, start, end) for each entry between two tokens: where its key starts and the `=>` after it, both
+        None without a key, then where its value starts and ends."""
+        key, arrow, start = None, None, i
+        while i < stop:
+            token = self.tokens[i][1]
+            if token == ",":
+                yield key, arrow, start, i
+                key, arrow, start = None, None, i + 1
+            elif token == "=>" and arrow is None:
+                key, arrow, start = start, i, i + 1
+            i = self.closes.get(i, i) + 1
+        yield key, arrow, start, stop
+
+    def is_index(self, i):
+        """True when the bracket at i holds an index, `$sizes['sm']`."""
+        return i < len(self.tokens) and self.tokens[i][1] == "[" and \
+            re.search(r"[\w\])}'\"]\s*\Z", self.text[max(0, self.tokens[i][0] - 20):self.tokens[i][0]]) is not None
+
+    def strings(self, i, stop, certain=True, depth=0):
+        """The class strings of the value between two tokens."""
+        found = []
+        while i < stop:
+            pos, token = self.tokens[i]
+            close = self.closes.get(i, i)
+            if token[0] in "'\"":
+                found.append(ClassString(pos, token[1:-1], certain))
+            elif token == "?":  # what comes before it is the condition
+                found, certain = [], False
+            elif token in ("??", "?:"):
+                certain = False
+            elif close > i and depth < DEEPEST and not token.startswith("match") and not self.is_index(i):
+                array, arms = token == "[" or token.startswith("array"), token == "{"
+                keyed = arms or array and self.is_index(close + 1)
+                for key, arrow, start, end in self.entries(i + 1, close):
+                    if arrow is None and not arms:
+                        found += self.strings(start, end, certain and array and not keyed, depth + 1)
+                    elif arrow is not None and keyed:
+                        found += self.strings(start, end, False, depth + 1)
+                    elif array:
+                        found += self.strings(key, arrow, False, depth + 1)
+            i = close + 1
+        return found
+
+    def attributes(self, i, stop, certain, depth=0):
+        """The strings of the `class` in each array between two tokens: one array, those that a condition, a match or a
+        key picks from, or those joined with `+` or array_merge()."""
+        found = []
+        while i < stop:
+            token = self.tokens[i][1]
+            close = self.closes.get(i, i)
+            if token in ("?", "??", "?:"):
+                certain = False
+            elif close > i and depth < DEEPEST and token[0] not in "'\"" and not token.startswith("match") \
+                    and not self.is_index(i):
+                keyed = token == "{" or self.is_index(close + 1)
+                for key, arrow, start, end in self.entries(i + 1, close):
+                    if keyed or token == "(":
+                        found += self.attributes(start, end, certain and not keyed, depth + 1)
+                    elif arrow is not None and arrow == key + 1 and self.tokens[key][1][1:-1] == "class":
+                        found += self.strings(start, end, certain)
+            i = close + 1
+        return found
 
 
 class _Reader:

@@ -73,7 +73,15 @@ document's title, Next.js metadata, the head or meta of a route, the title of a 
 <Layout> component), attributes no reader sees as text (alt, aria-*, data-*, key) and the title of an
 HTML element give no hit.
 In a Blade template {{ }}, {!! !!} and directives are part of the text too, {{-- --}} comments are
-dropped by every rule, and @section('title', ...) is the document's title.
+dropped by every rule, and @section('title', ...) is the document's title. Classes are also read
+from an attribute bag, $attributes or a slot's ($slot->attributes), printed or passed on in
+:attributes="...": the class key of ->merge([...]) and the list of ->class([...]), chained or not,
+also when a condition, a match or a key ([...][$size]) picks one. A variable in either ($classes) is
+not followed. low-contrast, bypass, role-drift and role-split read the class strings of one element
+together (class, @class, the bag); low-contrast pairs a class under a condition only with those no
+other condition replaces, and never pairs across strings a colour that a class it cannot read
+(text-primary, a gradient) replaces. bypass misses a link styled as a button whose background is under
+a condition in every case: a menu link with a background for the current page reads the same.
 A PHP file is markup outside its PHP tags. In its code only strings are read, in every class, by this
 script alone (no php binary); a file in a test or migration folder is skipped (ADR 0028).
 missing-viewport gives no hit on a Blade or PHP template whose head has an @include, an <x-...>
@@ -94,6 +102,7 @@ import posixpath
 import re
 import subprocess
 import sys
+from collections import Counter, defaultdict, namedtuple
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -102,6 +111,7 @@ import builtstrings  # noqa: E402  (strings that code builds)
 import learn  # noqa: E402  (a copy of ai-slop-prose's learn.py, kept equal by release.py --sync)
 import pieces  # noqa: E402  (the parts of a text)
 import textnodes  # noqa: E402  (text nodes and the values in them)
+from blade import ClassString  # noqa: E402
 EXTS = {".html", ".htm", ".css", ".scss", ".less", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".vue", ".svelte", ".astro",
         blade.EXT, blade.PHP_EXT}
 STYLE_EXTS = {".css", ".scss", ".less"}
@@ -189,12 +199,48 @@ BLOCK_COMMENT = re.compile(r"/\*.*?\*/|<!--.*?-->", re.S)
 LINE_COMMENT = re.compile(r"""(?<![:\w/'"\\])//[^\n]*""")  # not in plain CSS; `https://` and `'//cdn'` stay code
 
 
+# The class strings of one element. parts: the same classes when they come from several strings, a class attribute cut
+# where a condition decides on some of it; what shares a pos comes from one attribute.
+Element = namedtuple("Element", "strings parts", defaults=((),))
+
+# the end of a tag: not the arrow of `=>` or `->`, but the end of a comment
+TAG_END = re.compile(r"(?<![-=])>|(?<=--)>")
+ANGLE = re.compile("<|" + TAG_END.pattern)
+LONGEST_TAG = 1500  # characters after a class string in which its tag ends
+
 def spans_mask(spans, length):
     """A byte per character, 1 inside any of the (start, end) spans."""
     mask = bytearray(length)
     for start, end in spans:
         mask[start:end] = b"\1" * (end - start)
     return mask
+
+
+def between(spans, start, end):
+    """The spans, sorted (start, end, …) tuples that do not overlap, that share a character with start to end."""
+    i = bisect.bisect_right(spans, start, key=lambda s: s[1])
+    return spans[i:bisect.bisect_left(spans, end, i, key=lambda s: s[0])]
+
+
+def conditional_spans(constructs, ends, start, stop):
+    """The (start, end) of each stretch between start and stop that a directive such as @if decides on, from the
+    constructs there. ends: the names of every @end… of the file, which tell a block from a directive of its own."""
+    spans, depth = [], 0
+    for c in constructs:
+        name = c.name
+        if name.startswith("end"):
+            step = -1
+        elif name.startswith("else") or name in ("case", "default") or name == "empty" and not c.code:
+            step = 0
+        elif name != "php" and ("end" + name in ends or name in ("hassection", "sectionmissing")
+                                or name.startswith("unless") and "end" + name[6:] in ends):
+            step = 1
+        else:
+            continue
+        if depth or step < 1:  # without an opening known, what comes before is under a condition too
+            spans.append((start, c.start))
+        depth, start = max(depth + step, 0 if step else 1), c.end
+    return spans + [(start, stop)] if depth else spans
 
 
 class Source:
@@ -215,7 +261,11 @@ class Source:
         self.starts = [0] + [m.end() for m in re.finditer(r"\n", text)]
         code = self.template.constructs.values() if self.ext == blade.PHP_EXT else ()
         self._code = spans_mask([(c.start, c.end) for c in code], len(text)) if code else None
-        self.classes = [c for c in self._classes() if not self._code or not self._code[c[0]]]
+        self._attributes = {}  # a class attribute's offset -> the (start, end) of its value
+        strings = [c for c in self._classes() if not self._code or not self._code[c.pos]]
+        self.classes = [(c.pos, c.value) for c in strings]
+        self._ends = {}  # a class string's offset -> where the last one of its element ends, when it has several
+        self.elements = list(self._elements(strings)) if self.ext == blade.EXT else [Element([c]) for c in strings]
         self.css = list(self._css())
         self.texts, self.built, unseen = [], [], []
         if self.ext not in STYLE_EXTS:
@@ -236,43 +286,98 @@ class Source:
         if self.ext in STYLE_EXTS:
             return
         for m in CLASS_ATTR.finditer(self.shape):
+            self._attributes[m.start()] = m.span(m.lastindex)
             value = self.text[slice(*m.span(m.lastindex))]
             shape = m.group(m.lastindex).strip()
             angular = m.group(0).startswith("[")
             binding = angular or m.group(0).startswith(":") or shape[:1] in ("[", "{") or \
                 shape and not shape.strip(blade.START + blade.FILL + " \n")  # nothing but echoes
-            inner = list(STRING.finditer(value)) if binding else []
+            inner = self._strings(m.start(), *m.span(m.lastindex)) if binding else []
             if inner:  # a binding such as :class="['a b', cond && 'c']": read its string literals
-                for s in inner:
-                    yield m.start(), next(g for g in s.groups() if g is not None)
+                yield from inner
             elif not angular:  # [class]="name" holds an expression, not a class
-                yield m.start(), value
-        for construct in self.template.constructs.values() if self.template else ():
-            if construct.name == "class" and construct.code:
-                yield from blade.class_strings(self.text, *construct.code)
+                yield ClassString(m.start(), value, not self._is_code(m.start()))
+        read = set()
+        if self.template:
+            attribute = spans_mask(self._attributes.values(), len(self.text))  # an attribute bag in one was read with it
+            for found in blade.class_strings(self.template):
+                if not attribute[found.pos]:
+                    read.add(found.pos)
+                    yield found
         for m in re.finditer(r"<[A-Za-z][^<>]*\bclass:[^<>]*>", self.text):  # Svelte class:name={cond} directives
             names = re.findall(r"(?<![\w-])class:([^\s=>{}]+)", m.group(0))
             if names:
-                yield m.start(), " ".join(names)
+                yield ClassString(m.start(), " ".join(names))
         yield from self._class_flags()
         for m in CLASS_CALL.finditer(self.text):
             call = balanced(self.text, m.end() - 1, 2000)
             for s in STRING.finditer(call):
-                yield m.end() - 1 + s.start(), next(g for g in s.groups() if g is not None)
+                pos = m.end() - 1 + s.start()
+                if pos not in read:
+                    yield ClassString(pos, next(g for g in s.groups() if g is not None), False)
+
+    def _elements(self, strings):
+        """The Elements of a Blade template: the class strings in one opening tag together."""
+        tags = defaultdict(list)
+        for found in sorted(strings, key=lambda c: c.pos):
+            tag = self.tag_start(found.pos)
+            tags[tag, found.pos if tag is None else None].append(found)
+        constructs = list(self.template.constructs.values())
+        ends = {c.name for c in constructs if c.name.startswith("end")}
+        for (tag, _), element in tags.items():
+            if tag is None or len(element) == 1:
+                yield Element(element)
+                continue
+            last = element[-1].pos + len(element[-1].value)
+            self._ends.update((c.pos, last) for c in element)
+            stop = TAG_END.search(self.shape, last, last + LONGEST_TAG)
+            stop = stop.start() if stop else last
+            held = conditional_spans(between(constructs, tag, stop), ends, tag, stop)
+            element = [c._replace(certain=c.certain and not between(held, c.pos, c.pos + 1)) for c in element]
+            yield Element(element, [part for c in element for part in self._parts(c, held, constructs)])
+
+    def _parts(self, string, held, constructs):
+        """The ClassStrings of a class string of an element. The value of an attribute is cut in what the element always
+        has, and what a condition decides on: a stretch in held, a string in an echo or in code."""
+        start, end = self._attributes.get(string.pos, (0, 0))
+        if string.value != self.text[start:end]:  # not an attribute, or a string of the code in one
+            return [string]
+        if self._is_code(string.pos):
+            return self._strings(string.pos, start, end)
+        always, parts, i = [], [], start
+        for span in between(held, start, end):
+            a, b = max(span[0], start), min(span[1], end)
+            always.append(self.shape[i:a])
+            parts.append(ClassString(string.pos, self.shape[a:b], False))
+            i = b
+        parts.append(ClassString(string.pos, " ".join(always + [self.shape[i:end]])))
+        for echo in between(constructs, start, end):
+            if not echo.name:
+                parts += self._strings(string.pos, echo.start, echo.end)
+        return parts
+
+    def _is_code(self, pos):
+        """True when the class attribute at pos holds an expression of Alpine or Vue: `x-bind:class`, `v-bind:class`."""
+        return self.shape[pos - 1:pos] == ":" or self.shape[pos:pos + 1] == ":"
+
+    def _strings(self, pos, start, end):
+        """The strings in the code between start and end, as ClassStrings at pos that a condition picks from."""
+        return [ClassString(pos, next(g for g in s.groups() if g is not None), False)
+                for s in STRING.finditer(self.text, start, end)]
 
     def _class_flags(self):
         """The names of Angular's [class.name]="condition" bindings, those of one element as one string."""
         start, end, names = 0, 0, []
         for m in CLASS_FLAG.finditer(self.text):
             if names and re.search(r"[<>]", QUOTED.sub("", self.text[end:m.start()])):  # another element
-                yield start, " ".join(names)
+                yield ClassString(start, " ".join(names))
                 names = []
             if not names:
                 start = m.start()
             names.append(m.group(1))
             end = m.end()
         if names:
-            yield start, " ".join(names)
+            yield ClassString(start, " ".join(names))
 
     def _css(self):
         """Spans that hold CSS or style values: whole stylesheets and scripts, style blocks and attributes."""
@@ -310,17 +415,27 @@ class Source:
 
     def end_of(self, pos, match):
         """The offset where a hit ends: with the text it reports, or with its match, which a rule on classes finds
-        after pos; pos when the file does not hold the match as printed."""
+        after pos. A match the file does not hold as printed ends at pos, or with the last class string of its
+        element when that has several."""
         if pos in self._shown:
             return self._shown[pos]
         start = self.text.find(match, pos, pos + len(match) + 2000)
-        return start + len(match) if start >= 0 else pos
+        return start + len(match) if start >= 0 else self._ends.get(pos, pos)
+
+    @functools.cached_property
+    def _angles(self):
+        return [m.start() for m in ANGLE.finditer(self.shape)]
+
+    def tag_start(self, pos):
+        """Where the opening tag that holds pos starts, or None. The arrows of code do not end a tag."""
+        i = bisect.bisect_left(self._angles, pos) - 1
+        return self._angles[i] if i >= 0 and self.shape[self._angles[i]] == "<" else None
 
     def tag_at(self, pos):
-        """The opening tag that contains pos."""
-        start = self.shape.rfind("<", 0, pos)
-        end = self.shape.find(">", pos)
-        return self.text[start:end + 1] if start >= 0 and end >= 0 else ""
+        """The opening tag that holds pos, up to pos when its end is far, or ""."""
+        start = self.tag_start(pos)
+        end = TAG_END.search(self.shape, pos, pos + LONGEST_TAG)
+        return "" if start is None else self.text[start:end.end() if end else pos]
 
     def find_css(self, pattern, flags=re.I):
         for offset, text in self.css:
@@ -482,26 +597,104 @@ def blend(fg, bg, alpha):
     return tuple(round(alpha * f + (1 - alpha) * b) for f, b in zip(fg, bg))
 
 
-def large_text(value):
-    """WCAG large text: 24px and up, or 18.66px and up in bold (text-xl is 20px)."""
-    t = tokens(value)
-    bold = bool(t & {"font-semibold", "font-bold", "font-extrabold", "font-black"})
-    return any(re.match(r"^text-[2-9]xl$", x) for x in t) or ("text-xl" in t and bold)
+BIG = {"text-%dxl" % n for n in range(2, 10)}
+BOLD = {"font-semibold", "font-bold", "font-extrabold", "font-black"}
+LARGE_CLASSES = BIG | BOLD | {"text-xl"}
 
 
-def pairs(value):
-    """(text colour, alpha, background colour) per variant group ('' and 'dark:') of one class string."""
-    groups = {}
-    for t in value.split():
-        # a palette name (text-gray-400) or an arbitrary hex value (text-[#d97757]), with an optional /alpha
-        m = re.match(r"^((?:dark:)?)(text|bg)-([a-z]+(?:-\d{2,3})?|\[#[0-9a-fA-F]{3,8}\])(?:/(\d{1,3}))?$", t)
-        colour = m and (palette().get(m.group(3)) or (m.group(3)[1:-1] if m.group(3).startswith("[") else None))
-        if colour and rgb_of(colour):
-            alpha = (int(m.group(4)) / 100 if m.group(4) else 1.0) * alpha_of(colour)
-            groups.setdefault(m.group(1), {})[m.group(2)] = (rgb_of(colour), alpha, t)
-    for g in groups.values():
-        if "text" in g and "bg" in g and g["bg"][1] == 1.0:
-            yield g["text"], g["bg"]
+def large_text(t):
+    """WCAG large text: 24px and up, or 18.66px and up in bold (text-xl is 20px). t: a set of classes."""
+    return bool(t & BIG) or "text-xl" in t and bool(t & BOLD)
+
+
+# A text or background colour a class sets. name: the class. pos: its class string's.
+Colour = namedtuple("Colour", "rgb alpha name pos")
+
+COLOUR_CLASS = re.compile(r"^((?:dark:)?)(!?)(text|bg)-(.*)$")
+# a palette name (text-gray-400) or an arbitrary hex value (text-[#d97757]), with an optional /alpha
+READ_COLOUR = re.compile(r"^([a-z]+(?:-\d{2,3})?|\[#[0-9a-fA-F]{3,8}\])(?:/(\d{1,3}))?$")
+# what follows text- or bg- in a class that sets no colour
+NO_COLOUR = {
+    "text": re.compile(r"(?:(?:\d*x+[sl]|sm|md|base|lg)(?:/.*)?|left|center|right|justify|start|end|wrap|nowrap|balance|"
+                       r"pretty|ellipsis|clip|shadow(?:-.*)?|[\[(](?:length:|[\d.]|clamp|calc|min|max).*)$"),
+    "bg": re.compile(r"(?:auto|cover|contain|fixed|local|scroll|none|(?:no-)?repeat(?:-(?:x|y|round|space))?|"
+                     r"(?:center|(?:top|bottom)(?:-(?:left|right))?|(?:left|right)(?:-(?:top|bottom))?)|"
+                     r"(?:origin|clip|blend|size|position)-.*|[\[(](?:length|size|position):.*)$")}
+
+
+def colours_set(string):
+    """{(variant, "text" or "bg"): [each Colour the class string sets there]}, the variant "" or "dark:". A colour the
+    scanner cannot read, a project's `text-primary` or a gradient, has no rgb."""
+    found = {}
+    for t in string.value.split():
+        m = COLOUR_CLASS.match(t)
+        if not m or NO_COLOUR[m.group(3)].match(m.group(4)):
+            continue
+        read = not m.group(2) and READ_COLOUR.match(m.group(4))
+        colour = read and (read.group(1)[1:-1] if read.group(1).startswith("[") else palette().get(read.group(1)))
+        rgb = colour and rgb_of(colour) or None
+        alpha = (int(read.group(2)) / 100 if read.group(2) else 1.0) * alpha_of(colour) if rgb else 1.0
+        found.setdefault((m.group(1), m.group(3)), []).append(Colour(rgb, alpha, t, string.pos))
+    return found
+
+
+def only(colours):
+    """The one colour of a list, or None when they differ, so the order in the stylesheet decides, or it is not read."""
+    return colours[0] if colours and len({c.name for c in colours}) == 1 and colours[0].rgb else None
+
+
+def faint(text, back, large):
+    """The match of a text colour too faint on a background, or None. A translucent background shows what is behind it,
+    so there is nothing to measure."""
+    if text and back and back.alpha == 1.0:
+        ratio = contrast(blend(text.rgb, back.rgb, text.alpha), back.rgb)
+        if ratio < (3.0 if large else 4.5):
+            return "%s on %s %.1f:1" % (text.name, back.name, ratio)
+    return None
+
+
+def faint_classes(element):
+    """(offset, match) for each text colour too faint on its background in the classes of one element."""
+    always = set().union(*(tokens(c.value) for c in element.strings if c.certain)) & LARGE_CLASSES
+    seen = set()
+    for string in element.strings:  # what one string says on its own; its last class wins
+        own = {key: next((c for c in reversed(colours) if c.rgb), None) for key, colours in colours_set(string).items()}
+        for variant in ("", "dark:"):
+            match = faint(own.get((variant, "text")), own.get((variant, "bg")),
+                          large_text(always | tokens(string.value) & LARGE_CLASSES))
+            if match:
+                seen.add(match)
+                yield string.pos, match
+    for text, back, large in joined_colours(element.parts, always):
+        match = text.pos != back.pos and faint(text, back, large)
+        if match and match not in seen:
+            seen.add(match)
+            yield min(text.pos, back.pos), match
+
+
+def joined_colours(parts, always):
+    """(text, background, large text or not) for each two colours that parts of an element give it together: two that it
+    always has, or one under a condition with one it always has that no other condition may replace."""
+    certain, others, setters = defaultdict(list), [], Counter()
+    for part in parts:
+        own = colours_set(part)
+        if part.certain:
+            for key, colours in own.items():
+                certain[key] += colours
+        else:
+            others.append((part, own))
+            setters.update(own.keys())
+    for variant in ("", "dark:"):
+        text, back = only(certain[variant, "text"]), only(certain[variant, "bg"])
+        if text and back:
+            yield text, back, large_text(always)
+        for part, own in others:
+            if (variant, "text") not in own and (variant, "bg") not in own:
+                continue
+            colours = {kind: only(own[variant, kind]) if (variant, kind) in own
+                       else None if setters[variant, kind] else fixed for kind, fixed in (("text", text), ("bg", back))}
+            if colours["text"] and colours["bg"]:
+                yield colours["text"], colours["bg"], large_text(always | tokens(part.value) & LARGE_CLASSES)
 
 
 NOT_TEXT = r"(?:^|[\s>+~,(])(?:hr|svg|path|img)\b|icon|social-link|::?(?:before|after)\b"
@@ -509,12 +702,11 @@ NOT_TEXT = r"(?:^|[\s>+~,(])(?:hr|svg|path|img)\b|icon|social-link|::?(?:before|
 
 @rule("colour", "M")
 def r_low_contrast(src):
-    for pos, value in src.classes:
-        large = large_text(value)
-        for (fg, alpha, ft), (bg, _, bt) in pairs(value):
-            ratio = contrast(blend(fg, bg, alpha), bg)
-            if ratio < (3.0 if large else 4.5):
-                yield pos, "%s on %s %.1f:1" % (ft, bt, ratio)
+    for element in src.elements:
+        for pos, match in faint_classes(element):
+            tag = element_at(src, pos)
+            if not tag or input_type(*tag) not in TEXTLESS_INPUT:
+                yield pos, match
     for pos, selector, body in css_blocks(src):
         if re.search(NOT_TEXT, selector, re.I):  # colour on icons and rules is not text contrast
             continue
@@ -1082,6 +1274,7 @@ ROLES = {"input": "text field", "textarea": "text field", "select": "text field"
          "button": "action", "card": "container", "badge": "status label", "chip": "status label",
          "tag": "status label"}
 NOT_TEXT_INPUT = {"checkbox", "radio", "hidden", "range", "file", "color", "image", "submit", "button", "reset"}
+TEXTLESS_INPUT = {"checkbox", "radio", "range", "color"}  # `text-` is the colour of the mark there
 PLAIN_PREFIX = re.compile(r"^(?:dark|sm|md|lg|xl|2xl|(?:max|min)-\w+)$")
 CSS_PROPS = {"border-radius": "radius", "height": "height", "min-height": "height", "border": "border",
              "border-width": "border", "border-color": "border"}
@@ -1241,53 +1434,62 @@ def in_system(path, system):
 
 def element_at(src, pos):
     """(tag name, opening tag text) of the element whose opening tag holds pos, or None."""
-    start = src.shape.rfind("<", 0, pos)
-    if start < 0 or ">" in src.shape[start:pos].replace("=>", ""):
-        return None
-    m = re.match(r"<([A-Za-z][\w.:-]*)", src.text[start:])
-    if not m:
-        return None
-    end = re.search(r"(?<!=)>", src.shape[pos:pos + 1500])
-    return m.group(1), src.text[start:pos + (end.end() if end else 0)]
+    tag = src.tag_at(pos)
+    m = re.match(r"<([A-Za-z][\w.:-]*)", tag)
+    return (m.group(1), tag) if m else None
 
 
-def raw_role(name, tag, value):
+def attribute_word(tag, name):
+    """The word an opening tag gives an attribute, in lower case, also when an attribute bag sets it; None without."""
+    m = re.search(r"""(?<![\w$:.-])%s['"]?\s*=>?\s*["']?(\w+)""" % name, tag)
+    return m.group(1).lower() if m else None
+
+
+def input_type(name, tag):
+    """The type of an <input>; None for another element."""
+    return (attribute_word(tag, "type") or "text") if name.lower() == "input" else None
+
+
+def looks_like_button(value):
+    t = value.split()
+    return any(re.match(r"^bg-(?!transparent\b|none\b)", x) for x in t) and any(x.startswith("px-") for x in t) \
+        and any(re.match(r"^rounded", x) for x in t)
+
+
+def raw_role(name, tag, strings):
     """The kind of system component a raw element stands for (input, textarea, select, button), or None."""
     lower = name.lower()
     if lower == "input":
-        kind = re.search(r"""\btype\s*=\s*["']?(\w+)""", tag)
-        kind = kind.group(1).lower() if kind else "text"
+        kind = input_type(name, tag)
         return "button" if kind in ("submit", "button", "reset") else None if kind in NOT_TEXT_INPUT else "input"
     if lower in ("textarea", "select"):
         return lower
-    if lower == "button" or re.search(r"""\brole\s*=\s*["']button""", tag):
+    if lower == "button" or attribute_word(tag, "role") == "button":
         return "button"
-    if lower == "a":
-        t = value.split()
-        if any(re.match(r"^bg-(?!transparent\b|none\b)", x) for x in t) and any(x.startswith("px-") for x in t) \
-                and any(re.match(r"^rounded", x) for x in t):
+    if lower == "a":  # a background only the current page's link has does not make a button
+        looks = [" ".join(c.value for c in strings if c.certain)] + [c.value for c in strings if not c.certain]
+        if any(map(looks_like_button, looks)):
             return "button"
     return None
 
 
 def role_uses(src, system):
-    """(pos, role, component name or None, kind or None, props {prop: [tokens]}) for every class string on a
-    role's element: a system component, or a raw element (input, textarea, select, button)."""
+    """(pos, role, component name or None, kind or None, props {prop: [tokens]}) for every element of a role
+    with classes: a system component, or a raw element (input, textarea, select, button)."""
     names = {n: (role, kind) for role, e in (system or {}).get("roles", {}).items() for n, kind in e["names"].items()}
-    for pos, value in src.classes:
-        found = element_at(src, pos)
+    for strings, _ in src.elements:
+        found = element_at(src, strings[0].pos)
         if not found:
             continue
         name, tag = found
-        props = {}
-        for t in value.split():
-            hit = role_prop(t)
-            if hit:
-                props.setdefault(hit[0], []).append(hit[1])
+        styles = [(hit, c.pos) for c in strings for hit in map(role_prop, c.value.split()) if hit]
+        pos, props = styles[0][1] if styles else strings[0].pos, {}
+        for prop, t in dict.fromkeys(hit for hit, _ in styles):  # once each: conditions can share a class
+            props.setdefault(prop, []).append(t)
         if name in names:
             yield pos, names[name][0], name, names[name][1], props
             continue
-        raw = raw_role(name, tag, value)
+        raw = raw_role(name, tag, strings)
         if raw:
             yield pos, ROLES[raw], None, raw, props
 

@@ -6,29 +6,31 @@ AI-era: 96 fetched, 59 usable. Human: 205 fetched, 136 usable.
 
 The shipped tier comes from judged precision (ADR 0011): S needs 90% of at least 8 judged hits, M 70% of at least 8; a rule with fewer judged hits ships at W, whatever its designed tier, except the system rules, which compare a file with the project's own components and keep their designed tier until judged (ADR 0021). Page rates say how often a pattern turns up, not whether a hit is real. Label agreement reads slop-cop's labels for the AI-era pages: *present* is the share of pages labelled present where the rule fired, *absent* the share of pages labelled absent where it fired anyway.
 
-An archived page has its values already printed. For the rules that also read values and strings built by code (`emoji-icon`, `glued-arrow`, `middot-meta`, `word-dash-label`), the precision adds hits judged by reading them in public Laravel and frontend repositories, pinned by commit (ADR 0028); the comments above `PRECISION` in `scripts/calibrate_design.py` name each repository, its commit, the counts and every false positive.
+An archived page has its values already printed. For the rules that also read values and strings built by code (`emoji-icon`, `glued-arrow`, `middot-meta`, `word-dash-label`), the precision adds hits judged by reading them in public Laravel and frontend repositories, pinned by commit (ADR 0028); the comments above `PRECISION` in `scripts/calibrate_design.py` name each repository, its commit, the counts and every false positive. The same holds for the classes a Blade component gives its attribute bag, with `merge` or `class`, which a page has already printed: hits of `low-contrast`, `purple-gradient`, `transition-all` and `bypass` judged there are in the counts.
+
+*Not counted* marks a rule whose only judged hits come from those Blade components. They are one framework and the rule reads every one, so they set no tier: it ships as if none were judged, until hits from elsewhere are (ADR 0028).
 
 The counts leave out the hits that a fix removed after they were judged, so they flatter the rule. For `middot-meta`, the rule fixed most often, the hits drawn after the last fix give the fairer rate: JavaScript frameworks and Blade, 45 of 48; PHP classes, 10 of 12; attributes and conditional text (issue #95), 38 of 40.
 
 | rule | category | designed | human pages | AI-era pages | label agreement | precision | shipped |
 |---|---|---|---|---|---|---|---|
-| purple-gradient | colour | M | 1/136 (0.7%) | 8/59 (13.6%) | gradients: present 7/21 (33.3%), absent 0/1 (0.0%); purple_accent: present 1/4 (25.0%), absent 1/3 (33.3%) | 7/8 | M |
-| stock-swatch | colour | W | 0/136 (0.0%) | 4/59 (6.8%) | purple_accent: present 1/4 (25.0%), absent 1/3 (33.3%) | none judged | W |
+| purple-gradient | colour | M | 1/136 (0.7%) | 8/59 (13.6%) | gradients: present 7/21 (33.3%), absent 0/1 (0.0%); purple_accent: present 1/4 (25.0%), absent 1/3 (33.3%) | 8/9 | M |
+| stock-swatch | colour | W | 0/136 (0.0%) | 4/59 (6.8%) | purple_accent: present 1/4 (25.0%), absent 1/3 (33.3%) | not counted: 12/12 | W |
 | cream-clay | colour | W | 0/136 (0.0%) | 0/59 (0.0%) | no label | none judged | W |
 | pure-black-white | colour | W | 105/136 (77.2%) | 37/59 (62.7%) | no label | none judged | W |
 | near-black | colour | W | 26/136 (19.1%) | 15/59 (25.4%) | no label | none judged | W |
-| low-contrast | colour | M | 62/136 (45.6%) | 12/59 (20.3%) | no label | 26/27 | S |
+| low-contrast | colour | M | 62/136 (45.6%) | 12/59 (20.3%) | no label | 44/46 | S |
 | reflex-font | type | W | 43/136 (31.6%) | 27/59 (45.8%) | slop_fonts: present 8/12 (66.7%), absent 1/1 (100.0%) | none judged | W |
 | accent-word-heading | type | W | 8/136 (5.9%) | 9/59 (15.3%) | no label | none judged | W |
 | eyebrow | type | W | 0/136 (0.0%) | 10/59 (16.9%) | hero_eyebrow_pill: present 5/12 (41.7%), absent n/a; all_caps_headings: present 2/6 (33.3%), absent 2/2 (100.0%) | 7/8 | M |
-| tracked-caps | type | W | 0/136 (0.0%) | 18/59 (30.5%) | all_caps_headings: present 2/6 (33.3%), absent 2/2 (100.0%) | none judged | W |
-| mono-label | type | W | 0/136 (0.0%) | 8/59 (13.6%) | no label | none judged | W |
+| tracked-caps | type | W | 0/136 (0.0%) | 18/59 (30.5%) | all_caps_headings: present 2/6 (33.3%), absent 2/2 (100.0%) | not counted: 20/20 | W |
+| mono-label | type | W | 0/136 (0.0%) | 8/59 (13.6%) | no label | not counted: 3/8 | W |
 | gradient-text | surface | M | 2/136 (1.5%) | 15/59 (25.4%) | no label | 8/8 | S |
-| glass-card | surface | W | 3/136 (2.2%) | 14/59 (23.7%) | glassmorphism: present 4/8 (50.0%), absent 0/2 (0.0%) | none judged | W |
-| coloured-glow | surface | W | 20/136 (14.7%) | 15/59 (25.4%) | colored_glows: present 2/4 (50.0%), absent 0/1 (0.0%) | none judged | W |
+| glass-card | surface | W | 3/136 (2.2%) | 14/59 (23.7%) | glassmorphism: present 4/8 (50.0%), absent 0/2 (0.0%) | not counted: 6/8 | W |
+| coloured-glow | surface | W | 20/136 (14.7%) | 15/59 (25.4%) | colored_glows: present 2/4 (50.0%), absent 0/1 (0.0%) | not counted: 4/4 | W |
 | accent-stripe | surface | M | 6/136 (4.4%) | 5/59 (8.5%) | accent_stripe: present 2/10 (20.0%), absent 1/4 (25.0%) | 8/8 | S |
 | shadcn-card | surface | W | 0/136 (0.0%) | 1/59 (1.7%) | shadcn_signature: present 1/11 (9.1%), absent 0/1 (0.0%) | none judged | W |
-| uniform-radius | surface | W | 9/136 (6.6%) | 4/59 (6.8%) | no label | none judged | W |
+| uniform-radius | surface | W | 9/136 (6.6%) | 4/59 (6.8%) | no label | not counted: 0/1 | W |
 | soft-shadow | surface | W | 2/136 (1.5%) | 1/59 (1.7%) | no label | none judged | W |
 | icon-card-grid | layout | W | 0/136 (0.0%) | 2/59 (3.4%) | icon_card_grid: present 2/22 (9.1%), absent 0/2 (0.0%) | none judged | W |
 | numbered-markers | layout | W | 3/136 (2.2%) | 8/59 (13.6%) | numbered_steps: present 5/11 (45.5%), absent n/a | none judged | W |
@@ -40,7 +42,7 @@ The counts leave out the hits that a fix removed after they were judged, so they
 | glued-arrow | glyph | W | 2/136 (1.5%) | 15/59 (25.4%) | no label | 30/30 | S |
 | word-dash-label | glyph | W | 4/136 (2.9%) | 0/59 (0.0%) | no label | 18/21 | M |
 | pulsing-dot | glyph | W | 0/136 (0.0%) | 6/59 (10.2%) | no label | none judged | W |
-| transition-all | motion | M | 57/136 (41.9%) | 34/59 (57.6%) | no label | 8/8 | S |
+| transition-all | motion | M | 57/136 (41.9%) | 34/59 (57.6%) | no label | 54/54 | S |
 | reveal-every-section | motion | W | 0/136 (0.0%) | 2/59 (3.4%) | no label | none judged | W |
 | bounce-easing | motion | W | 6/136 (4.4%) | 6/59 (10.2%) | no label | none judged | W |
 | hover-scale | motion | W | 0/136 (0.0%) | 5/59 (8.5%) | no label | none judged | W |
@@ -50,13 +52,13 @@ The counts leave out the hits that a fix removed after they were judged, so they
 | dead-link | placeholder | M | 71/136 (52.2%) | 6/59 (10.2%) | no label | 8/8 | S |
 | missing-viewport | responsive | M | 22/136 (16.2%) | 0/59 (0.0%) | no label | 8/8 | S |
 | fixed-width | responsive | W | 45/136 (33.1%) | 15/59 (25.4%) | no label | none judged | W |
-| unprefixed-grid | responsive | W | 0/136 (0.0%) | 2/59 (3.4%) | no label | none judged | W |
+| unprefixed-grid | responsive | W | 0/136 (0.0%) | 2/59 (3.4%) | no label | not counted: 0/1 | W |
 | hover-only | responsive | W | 46/136 (33.8%) | 21/59 (35.6%) | no label | none judged | W |
-| tiny-text | responsive | W | 59/136 (43.4%) | 36/59 (61.0%) | no label | none judged | W |
-| viewport-width | responsive | W | 19/136 (14.0%) | 3/59 (5.1%) | no label | none judged | W |
-| bypass | system | M | 0/136 (0.0%) | 0/59 (0.0%) | no label | none judged | M |
+| tiny-text | responsive | W | 59/136 (43.4%) | 36/59 (61.0%) | no label | not counted: 10/10 | W |
+| viewport-width | responsive | W | 19/136 (14.0%) | 3/59 (5.1%) | no label | not counted: 3/3 | W |
+| bypass | system | M | 0/136 (0.0%) | 0/59 (0.0%) | no label | 2/2 | M |
 | role-drift | system | M | 0/136 (0.0%) | 0/59 (0.0%) | no label | none judged | M |
-| repeated-class-string | duplication | W | 18/136 (13.2%) | 20/59 (33.9%) | no label | none judged | W |
+| repeated-class-string | duplication | W | 18/136 (13.2%) | 20/59 (33.9%) | no label | not counted: 44/44 | W |
 | duplicate-css-block | duplication | W | 74/136 (54.4%) | 33/59 (55.9%) | no label | none judged | W |
 | untokened-colour | duplication | W | 77/136 (56.6%) | 21/59 (35.6%) | no label | none judged | W |
-| role-split | duplication | W | 0/136 (0.0%) | 0/59 (0.0%) | no label | none judged | W |
+| role-split | duplication | W | 0/136 (0.0%) | 0/59 (0.0%) | no label | not counted: 5/6 | W |

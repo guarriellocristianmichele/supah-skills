@@ -445,6 +445,105 @@ class Blade(unittest.TestCase):
             self.scan(text)
 
 
+class Php(unittest.TestCase):
+    """middot-meta on the strings of PHP classes, and PHP templates read as markup."""
+
+    LARAVEL = os.path.join(FIX, "platforms", "laravel")
+
+    def hits(self, *parts, env=None):
+        result, code = scan(os.path.join(self.LARAVEL, *parts), env=env)
+        self.assertIsNone(result["skipped"])
+        return [(h["line"], h["rule"], h["match"]) for h in result["hits"]]
+
+    def matches(self, code, name="a.php"):
+        with tempfile.TemporaryDirectory() as d:
+            return [h["match"] for h in scan(write(d, name, code))[0]["hits"] if h["rule"] == "middot-meta"]
+
+    def test_the_class_example_of_issue_95(self):
+        self.assertEqual(self.hits("app", "Support", "Facts.php"), [(9, "middot-meta", 'implode(" · ", [$a, $b])')])
+
+    def test_every_built_form_in_and_out_of_a_ui_folder(self):
+        self.assertEqual(self.hits("app", "Enums", "Size.php"), [
+            (15, "middot-meta", "$this->name . ' · ' . $stock . ' pieces'"),
+            (16, "middot-meta", "'%s · %d piece'")])
+        self.assertEqual(self.hits("app", "Models", "Order.php"), [
+            (11, "middot-meta", '"{$this->name} · {$this->details["colour"]} · $size"'),
+            (18, "middot-meta", "{$this->name} · $this->size"),
+            (25, "middot-meta", "{$this->name} · {$this->size}")])
+        self.assertEqual(self.hits("app", "Filament", "Resources", "OrderResource.php"), [
+            (14, "middot-meta", "$record->size.' · '.$record->stock"),
+            (20, "middot-meta", '"Order {$this->record->id} · {$this->record->name}"')])
+        self.assertEqual(self.hits("app", "Livewire", "Cart.php"), [(14, "middot-meta", "{{ $count }} · {{ $total }}")])
+
+    def test_each_way_to_put_a_value_in_a_string(self):
+        for built in ('"$a · $b"', '"$a->name · {$b}"', '"$a[0] · $b[key]"', '"${a} · ${b}"', '"{$a["b"]} · {$c->d(")")}"',
+                      '"{$a} \\u{b7} \\"$b\\""', "'<b>' . $a . ' · ' . $b . '</b>'", "$a . ' · ' . sprintf('%s', $b)",
+                      "Str::of($a) . ' · '", "vsprintf('%1$s · %2$05.2f', $x)", "sprintf('%s'.' · '.'%s', $a, $b)"):
+            expected = built if "vsprintf" not in built else "'%1$s · %2$05.2f'"
+            expected = expected if "'.' · '.'" not in built else "'%s'.' · '.'%s'"
+            self.assertEqual(self.matches("<?php\nreturn %s;\n" % built), [expected])
+        self.assertEqual(self.matches('<?php\nreturn "{$x->implode(\' · \')} in stock";\n'), ["$x->implode(' · ')"])
+        self.assertEqual(self.matches("{{ \"{$a} · {$b}\" }}\n", "a.blade.php"), ['"{$a} · {$b}"'])
+        for text in ("'Red · Size M'", "explode(' · ', $a)", '"\\$a · \\$b"', "'$a · $b'", "sprintf($format, 'Red · Blue')"):
+            self.assertEqual(self.matches("<?php\nreturn %s;\n" % text), [])
+
+    def test_comments_exceptions_logs_and_console_output_give_no_hit(self):
+        for parts in (("app", "Services", "Courier.php"), ("app", "Services", "CourierRefused.php"),
+                      ("app", "Console", "Commands", "SyncOrders.php"), ("app", "Http", "Controllers", "OrderController.php")):
+            self.assertEqual(self.hits(*parts), [])
+        self.assertEqual(self.matches("<?php // {$a} · ?>\n<?php /* ?> <p>$a · $b</p> */ $c = '?>';\n// \"$a · $b\"\n"), [])
+        self.assertEqual(self.matches("<?php\nclass Seed { function run() { $this->command->info(\"$a · $b\"); } }\n"), [])
+        # the same names outside a command are the project's own
+        self.assertEqual(self.matches("<?php\nclass Row { function a() { $this->line(\"$a · $b\"); } }\n"), ['"$a · $b"'])
+
+    def test_tests_and_migrations_give_no_hit(self):
+        for parts in (("tests", "Feature", "OrderTest.php"),
+                      ("database", "migrations", "2026_01_01_000000_create_orders_table.php")):
+            result, code = scan(os.path.join(self.LARAVEL, *parts))
+            self.assertEqual((code, result["skipped"], result["hits"]), (0, "a PHP test or migration", []))
+        with tempfile.TemporaryDirectory() as d:  # the folders above the project do not count, and pages of tests do
+            for folder, skipped in (("tests/shop/app", None), ("tests/shop/tests", "a PHP test or migration"),
+                                    ("tests/shop/app/Filament/Resources/Tests", None)):
+                os.makedirs(os.path.join(d, folder), exist_ok=True)
+                write(os.path.join(d, "tests", "shop"), "composer.json", "{}")
+                path = write(os.path.join(d, folder), "Row.php", '<?php return "$a · $b";\n')
+                self.assertEqual(scan(path)[0]["skipped"], skipped, folder)
+
+    def test_a_template_with_markup_outside_its_php_tags_is_read_as_markup(self):
+        self.assertEqual(self.hits("public", "receipt.php"), [
+            (13, "transition-all", "transition-all"),
+            (13, "middot-meta", "<?= $order->name ?> · <?= $order->size ?>"),
+            (14, "middot-meta", "<?php echo $order->name; ?> · <?php echo $order->size; ?>"),
+            (16, "middot-meta", "implode(' · ', $facts)")])
+
+    def test_only_the_strings_a_reader_sees_are_read_in_code(self):
+        code = """<?php
+return ['class' => 'transition-all', 'color' => '#000', 'name' => 'John Doe', 'href' => 'href="#"',
+    'html' => '<a class="transition-all" href="#">Open →</a>'];
+"""
+        with tempfile.TemporaryDirectory() as d:
+            hits = scan(write(d, "config.php", code))[0]["hits"]
+        self.assertEqual([(h["line"], h["rule"], h["match"]) for h in hits], [(3, "glued-arrow", "Open →")])
+
+    def test_the_hits_are_the_same_without_a_php_binary(self):
+        with tempfile.TemporaryDirectory() as d:
+            fake = write(d, "php.bat" if os.name == "nt" else "php", "exit 1\n")
+            os.chmod(fake, 0o755)
+            for parts in (("app", "Models", "Order.php"), ("public", "receipt.php")):
+                results = [self.hits(*parts, env=env) for env in (None, {"PATH": ""}, {"PATH": d})]
+                self.assertTrue(results[0])
+                self.assertEqual(results[1:], results[:1] * 2)
+
+    def test_long_and_unclosed_code_is_read_in_linear_time(self):
+        # run() stops the scan after 60 seconds
+        for text in ('"{$a[' * 20000, '"$a · ' * 20001, "<<<A\n{$a[" * 20000 + "\nA", "<<<A\n" * 20000, "/* · " * 20000,
+                     "<<<A\n{$a" * 9000 + "\nA" + " x'y' " * 9000 + "}" * 9000,
+                     "' · " * 20001, "'<b>$a</b>' . " * 20000, "<<<A\n<b>\nA;\n" * 10000, "?> · <?php " * 20000,
+                     "$a . ' · ' . " * 9000, "'<b>{{ ' . " * 9000, "sprintf('%s · ', " * 9000, "?><head><? " * 5000,
+                     "$this->info(" * 9000 + "' · ' . $a"):
+            self.matches("<?php class A extends Command {" + text)
+
+
 class BuiltText(unittest.TestCase):
     """middot-meta on strings that code builds: join and implode, template literals and concatenations."""
 
@@ -710,9 +809,9 @@ class Surfaces(unittest.TestCase):
     def test_blade_templates_are_grouped_by_directory_and_scanned(self):
         data, units, code = inventory("laravel")
         self.assertEqual((code, data["framework"], data["fallback"]), (0, None, "directories"))
-        self.assertEqual(units, {"resources": ("directory", [
+        self.assertEqual(units["resources"], ("directory", [
             "resources/css/app.css", "resources/views/components/card.blade.php",
-            "resources/views/orders/index.blade.php", "resources/views/orders/show.blade.php"])})
+            "resources/views/orders/index.blade.php", "resources/views/orders/show.blade.php"]))
         self.assertEqual([(s["file"].split("laravel/")[1], s["reason"]) for s in data["skipped"]],
                          [("resources/views/vendor/mail/header.blade.php", "vendored or generated")])
         with tempfile.TemporaryDirectory() as d:
@@ -721,10 +820,26 @@ class Surfaces(unittest.TestCase):
             out = run("--surfaces", surfaces, "--out", hits, cwd=os.path.join(PLATFORMS, "laravel"))
             self.assertEqual(out.returncode, 0, out.stderr)
             with open(hits, encoding="utf-8") as f:
-                files = [r for u in json.load(f)["units"] for r in u["files"]]
+                files = [r for u in json.load(f)["units"] if u["unit"] == "resources" for r in u["files"]]
         self.assertEqual([(r["file"], h["rule"]) for r in files for h in r["hits"]], [
             ("resources/views/components/card.blade.php", "transition-all"),
             ("resources/views/orders/show.blade.php", "middot-meta")])
+
+    def test_a_php_file_is_in_the_inventory_only_when_it_shows_something(self):
+        # left out: a controller, a command, services and a model with none of it, tests and migrations
+        _, units, _ = inventory("laravel")
+        self.assertEqual({u: files for u, (_, files) in units.items() if u != "resources"}, {
+            "app": ["app/Enums/Size.php", "app/Filament/Resources/OrderResource.php", "app/Livewire/Cart.php",
+                    "app/Models/Order.php", "app/Support/Facts.php", "app/View/Components/Badge.php"],
+            "public": ["public/receipt.php"]})
+
+    def test_php_next_to_a_javascript_framework_is_no_route_and_no_import(self):
+        framework, units = self.tree({
+            "package.json": '{"dependencies": {"next": "1"}}', "pages/index.tsx": "import x from '../lib/x';\n",
+            "lib/x.ts": "export default 1;\n", "lib/x.php": "<p>x</p>\n", "pages/old.php": "<p>x</p>\n",
+            "vendor/a/b.php": "<p>x</p>\n", "tests/a.php": "<p>x</p>\n"})
+        self.assertEqual((framework, units), ("nextjs", {"/": ["lib/x.ts", "pages/index.tsx"],
+                                                         "shared": ["lib/x.php", "pages/old.php"]}))
 
     def tree(self, files):
         d = tempfile.mkdtemp()

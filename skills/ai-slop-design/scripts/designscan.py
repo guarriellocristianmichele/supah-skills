@@ -12,7 +12,8 @@
       Inventory of surfaces as JSON: the framework detected from package.json (Next.js, Nuxt,
       SvelteKit, Astro, react-router), each route with the files only it reaches, the shared unit
       (files reached by several routes or by none), or units by directory when no route convention
-      matches. Every frontend file is in exactly one unit. With --out the JSON goes to FILE and
+      matches. Every frontend file is in exactly one unit; a plain PHP file is listed only when it
+      has markup, a UI class (Filament, Livewire, a view component) or a hit. With --out the JSON goes to FILE and
       one line is printed: surfaces, shared units, frontend files and the framework.
   designscan.py --surfaces INVENTORY --out HITS [--keep FILE]
       Scan every file of the inventory in one run, write the results grouped by unit to HITS
@@ -53,17 +54,20 @@
       supah-skills/design); --no-learn ignores it in a file scan (ADR 0018).
 
 A reflex is a design choice that appears whatever the subject. The scanner reads HTML, CSS,
-SCSS, JSX/TSX, Vue, Svelte, Astro and Blade (.blade.php) source: class strings (class, className,
+SCSS, JSX/TSX, Vue, Svelte, Astro, Blade (.blade.php) and PHP source: class strings (class, className,
 :class, @class, cn, clsx, twMerge, cva), CSS declarations and style objects, and visible text. It
 never renders.
 An interpolation in braces is part of the text that holds it, so the text rules also match a
 separator, an arrow or an emoji next to a value, and a hit prints the source as written.
-middot-meta also reads the strings that code builds, in an interpolation, a script file or a script
-block: a middot given to join or implode, or between the values of a template literal or a
-concatenation. Text for developers (exceptions, logs, console output), the document's title and
-attributes no reader sees as text (alt, aria-*, key) give no hit.
+middot-meta also reads the strings that code builds, in an interpolation, a script file, a script
+block or a PHP class: a middot given to join or implode, or between the values of a template literal,
+an interpolated string, a sprintf format or a concatenation. Text for developers (exceptions, logs,
+console output), the document's title and attributes no reader sees as text (alt, aria-*, key) give
+no hit.
 In a Blade template {{ }}, {!! !!} and directives are part of the text too, {{-- --}} comments are
 dropped by every rule, and @section('title', ...) is the document's title.
+A PHP file is markup outside its PHP tags. In its code only strings are read, in every class, by this
+script alone (no php binary); a file in a test or migration folder is skipped (ADR 0028).
 A file that is not UTF-8 is read as cp1252 (or Latin-1), and the scan names it with the encoding.
 
 Tiers: S = one hit is enough; M = fix unless there is a keep reason; W = review only.
@@ -72,6 +76,7 @@ The scanner finds candidates; whether a hit is a reflex is decided by reading it
 """
 import argparse
 import bisect
+import functools
 import json
 import os
 import posixpath
@@ -81,14 +86,15 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import blade  # noqa: E402  (Blade templates: their values, directives and PHP)
+import blade  # noqa: E402  (Blade and PHP templates: their values, directives and PHP)
 import builtstrings  # noqa: E402  (strings that code builds)
 import learn  # noqa: E402  (a copy of ai-slop-prose's learn.py, kept equal by release.py --sync)
 import textnodes  # noqa: E402  (text nodes and the values in them)
 EXTS = {".html", ".htm", ".css", ".scss", ".less", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".vue", ".svelte", ".astro",
-        blade.EXT}
+        blade.EXT, blade.PHP_EXT}
 STYLE_EXTS = {".css", ".scss", ".less"}
-MARKUP_EXTS = {".html", ".htm", ".vue", ".svelte", ".astro", blade.EXT}
+PHP_EXTS = {blade.EXT, blade.PHP_EXT}
+MARKUP_EXTS = {".html", ".htm", ".vue", ".svelte", ".astro"} | PHP_EXTS
 
 
 def split_ext(path):
@@ -147,25 +153,28 @@ class Source:
     """One file, with its class strings, its CSS text and its visible text, each with offsets.
 
     shape is what a pattern that looks for tags and attributes runs on: the text, with the PHP of a Blade template
-    filled in (blade.py), at the same offsets. A match is printed from text."""
+    or a PHP file filled in (blade.py), at the same offsets. A match is printed from text."""
 
     def __init__(self, text, path):
         self.path = path
         self.ext = split_ext(path)[1]
         self.lines = text.split("\n")
-        self.template = blade.read(text) if self.ext == blade.EXT else None
+        self.template = blade.read(text, self.ext) if self.ext in PHP_EXTS else None
         if self.template:
             text = self.template.text  # its comments are blank
         self.text = text
         self.shape = self.template.shape if self.template else text
         self.starts = [0] + [m.end() for m in re.finditer(r"\n", text)]
-        self.classes = list(self._classes())
+        code = self.template.constructs.values() if self.ext == blade.PHP_EXT else ()
+        self._code = spans_mask([(c.start, c.end) for c in code], len(text)) if code else None
+        self.classes = [c for c in self._classes() if not self._code or not self._code[c[0]]]
         self.css = list(self._css())
         self.texts, self.built, unseen = [], [], []
         if self.ext not in STYLE_EXTS:
             page = textnodes.read(text, self.ext, self.template)
             self.built, unseen = builtstrings.read(text, [builtstrings.Code(*code) for code in page.codes])
             self.texts, unseen = page.texts, page.unseen + unseen
+        self._shown = {t.pos for t in self.texts + self.built}
         self._unseen = spans_mask(unseen, len(text))
         self._prose = None
 
@@ -223,6 +232,11 @@ class Source:
     def unseen(self, pos):
         """True when pos sits in code whose text the page does not show: a log, an exception, the document's title."""
         return bool(self._unseen[pos])
+
+    def is_read(self, pos):
+        """False when pos sits in the code of a plain PHP file, outside the strings a reader sees: the code of a
+        class is not markup, so a rule that searches the text finds nothing there."""
+        return not self._code or not self._code[pos] or pos in self._shown
 
     def tag_at(self, pos):
         """The opening tag that contains pos."""
@@ -885,7 +899,7 @@ HEAD = re.compile(r"<(?:html|head)\b(.*?)(?:</head|<body|\Z)", re.S | re.I)
 @rule("responsive", "M")
 def r_missing_viewport(src):
     head = HEAD.search(src.text) if src.template else None
-    if head and re.search(r"@include|<x-", head.group(1)):  # the partial holds the tag
+    if head and re.search(r"@include|<x-|<\?(?:php\b|=)?[^?]*\b(?:include|require|\w*head\s*\()", head.group(1)):  # the partial holds the tag
         return
     m = re.search(r"<head\b|<html\b", src.text, re.I)
     if m and src.ext in MARKUP_EXTS and not re.search(r"<meta\b[^>]*name\s*=\s*[\"']?viewport", src.text, re.I):
@@ -1035,14 +1049,16 @@ def system_dir(folder):
 
 def project_root(folder):
     """The nearest folder at or above folder with a package.json or a .git, for paths a person recognises."""
-    top = folder
-    while True:
-        if os.path.isfile(os.path.join(top, "package.json")) or os.path.exists(os.path.join(top, ".git")):
-            return top
-        parent = os.path.dirname(top)
-        if parent == top:
-            return folder
-        top = parent
+    return find_root(folder) or folder
+
+
+@functools.lru_cache(maxsize=None)
+def find_root(folder, names=("package.json", ".git")):
+    """The nearest folder at or above folder that holds one of names, or None."""
+    if any(os.path.exists(os.path.join(folder, name)) for name in names):
+        return folder
+    parent = os.path.dirname(folder)
+    return find_root(parent, names) if parent != folder else None
 
 
 def load_system(root, folder):
@@ -1053,7 +1069,7 @@ def load_system(root, folder):
         dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
         for name in sorted(files):
             path = os.path.join(top, name)
-            if split_ext(name)[1] not in EXTS:
+            if split_ext(name)[1] not in EXTS - {blade.PHP_EXT}:
                 continue
             first = os.path.relpath(path, folder).replace("\\", "/").split("/")[0]
             stem = split_ext(first)[0]
@@ -1299,6 +1315,25 @@ def run_hits(sources):
 
 # --- scanning -----------------------------------------------------------------------------
 
+# a folder of tests or migrations, unless a folder of pages holds it: app/Filament/Resources/Tests is a surface
+TEST_DIR = re.compile(r"(?:(?!(?:filament|livewire|views)/)[^/]+/)*?(?:tests?|migrations)/", re.I)
+
+
+def is_php_test(path):
+    """True for a plain PHP file in its project's test or migration folders, which no reader sees."""
+    if split_ext(path)[1] != blade.PHP_EXT:
+        return False
+    full = os.path.abspath(path)
+    root = find_root(os.path.dirname(full), ("composer.json", "package.json", ".git"))
+    return TEST_DIR.match((os.path.relpath(full, root) if root else path).replace("\\", "/")) is not None
+
+
+def file_hits(src):
+    """(offset, rule, matched text) for every hit of the rules that read one file."""
+    return [(pos, name, match) for name, (_, _, check) in RULES.items() if check
+            for pos, match in check(src) if src.is_read(pos)]
+
+
 def scan_many(files, keep=None, model=None):
     """Scan (text, path) pairs as one run: per-file rules, then duplication across every file of the run.
     With a learned model, a rule's tier and context suppressions come from the user's verdicts."""
@@ -1312,10 +1347,12 @@ def scan_many(files, keep=None, model=None):
         if split_ext(path)[1] not in EXTS:
             result["skipped"] = "not a frontend source file"
             continue
+        if is_php_test(path):
+            result["skipped"] = "a PHP test or migration"
+            continue
         src = Source(text, path)
         sources.append(src)
-        raw[path] = [(pos, name, match, None) for name, (_, _, check) in RULES.items() if check
-                     for pos, match in check(src)]
+        raw[path] = [hit + (None,) for hit in file_hits(src)]
     for src, pos, rule, match, detail in run_hits(sources):
         raw[src.path].append((pos, rule, match, detail))
     by_path = {s.path: s for s in sources}
@@ -1435,8 +1472,27 @@ def find_exe(name):
     raise FileNotFoundError("%s: not found on PATH" % name)
 
 
+# a PHP file that builds a page: it imports or extends a class of Filament, Livewire or Laravel's view components,
+# or sits in the namespace a project gives them
+UI_CLASS = re.compile(r"^[ \t]*(?:use\s+(?:function\s+)?\\?(?:(?:Filament|Livewire)\b|Illuminate\\View\\Component\b)|"
+                      r"namespace\s+(?:\w+\\)*(?:Filament|Livewire|View\\Components)\b)|"
+                      r"\bextends\s+\\?(?:Filament|Livewire|Illuminate\\View)\\", re.M)
+PHP_MARKUP = re.compile(r"</?[A-Za-z][^<>]*>|<!doctype", re.I)
+
+
+def php_shows_ui(path):
+    """True for a PHP file an audit judges: it has markup outside its PHP tags, a UI class or a hit. Every other
+    class is left out, so no worker is sent to read a controller."""
+    try:
+        src = Source(read(path), path)
+    except OSError:
+        return False
+    return bool(PHP_MARKUP.search(src.shape) or UI_CLASS.search(src.text) or file_hits(src))
+
+
 def list_files(root):
-    """Frontend files under root, relative and with forward slashes, plus the ones left out and why."""
+    """Frontend files under root, relative and with forward slashes, plus the ones left out and why. A PHP file
+    is there only when it shows something (php_shows_ui)."""
     try:
         out = subprocess.run([find_exe("git"), "-C", root, "ls-files", "-co", "--exclude-standard", "-z"],
                              capture_output=True, timeout=120)
@@ -1454,7 +1510,12 @@ def list_files(root):
         if split_ext(name)[1] not in EXTS or name.endswith(".d.ts") or \
                 any(p.startswith(".") or p == "node_modules" for p in parts[:-1]):
             continue
-        if any(p in SKIP_DIRS for p in parts[:-1]):
+        if split_ext(name)[1] == blade.PHP_EXT:
+            full = os.path.join(root, name)
+            if not (any(p in SKIP_DIRS for p in parts[:-1]) or TEST_DIR.match(name) or is_php_test(full)) \
+                    and php_shows_ui(full):
+                kept.append(name)
+        elif any(p in SKIP_DIRS for p in parts[:-1]):
             skipped.append({"file": name, "reason": "vendored or generated"})
         elif re.search(r"\.min\.(?:js|css)$", name):
             skipped.append({"file": name, "reason": "minified"})
@@ -1594,6 +1655,8 @@ def find_routes(framework, files):
     entries, layouts = {}, {}
     place = next((fn for name, _, fn in FRAMEWORKS if name == framework), None)
     for f in files if place else ():
+        if split_ext(f)[1] in PHP_EXTS:  # no JavaScript framework routes to it
+            continue
         d, name = posixpath.split(f)
         found = place(f, d, name, name.split(".")[0])
         if found and found[0] == "route":
@@ -1611,8 +1674,9 @@ def resolve(spec, importer, known):
         bases = [spec[1:], "public/" + spec[1:]]
     else:
         bases = next(([t + spec[len(p):] for t in targets] for p, targets in ALIASES if spec.startswith(p)), [])
+    exts = sorted(EXTS - PHP_EXTS)
     for base in (posixpath.normpath(b) for b in bases):
-        for candidate in [base] + [base + e for e in sorted(EXTS)] + [base + "/index" + e for e in sorted(EXTS)]:
+        for candidate in [base] + [base + e for e in exts] + [base + "/index" + e for e in exts]:
             if candidate in known:
                 return candidate
     return None

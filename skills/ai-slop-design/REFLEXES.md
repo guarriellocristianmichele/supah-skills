@@ -91,7 +91,7 @@ Counted across every file of one scan, so pass all the files of a feature togeth
 
 Each file is compared with the nearest design system above it: the project's shared component folder (`designscan.py system` prints it). Files inside that folder are the system itself and are never flagged.
 
-- `bypass`: a raw `<input>`, `<textarea>`, `<select>`, `<button>` or button-styled link given its own radius, height, border or focus ring where the system has the component for it. Each page then grows its own controls. Keep: `vendor` for third-party or embedded markup. Fix: the component the hit names, with the element's attributes and handlers.
+- `bypass`: a raw `<input>`, `<textarea>`, `<select>`, `<button>` or button-styled link given its own radius, height, border or focus ring where the system has the component for it. In Blade a link whose background is under a condition in every case gives no hit, because a menu link with a background for the current page has the same classes: look at those links yourself. Each page then grows its own controls. Keep: `vendor` for third-party or embedded markup. Fix: the component the hit names, with the element's attributes and handlers.
 - `role-drift`: a system component given a radius, height, border or focus value that none of its variants declares (`<Input className="rounded-full">` when the input is `rounded-md`), or a stylesheet rule for a role's selector whose value the system's own CSS never declares. Keep: `vendor`. Fix: the system's value; a deliberate difference becomes a variant of the component, asked with options first, since every surface then shares it.
 
 ## Judgment-only

@@ -357,33 +357,36 @@ def cmd_sample(args):
 # 2026-12-23, judged by the model that wrote the reading (issue #106): the classes a Blade component gives its
 # attribute bag with merge() and class(), and the class strings of one element read together, neither of which the
 # archived pages hold. 50 public Laravel repositories, 17,730 Blade templates, found with GitHub code search, cloned
-# at the commit named after each `@` and only read; 9 of them had no new hit. Every hit the scanner before the change did not report was read,
-# with no sampling, so one package can weigh much: 8 of the 20 hits of low-contrast are the form fields of
-# dcblogdev/laravel-blade-components, one class string copied.
+# at the commit named after each `@` and only read. Every hit the scanner before the change did not report was read,
+# with no sampling, so one package can weigh much: 8 of the 19 hits of low-contrast are the form fields of
+# dcblogdev/laravel-blade-components, one class string copied. The scan was run again after the review of the change.
 # - transition-all: 46 of 46 real. purple-gradient: 1 of 1 real.
-# - low-contrast: 18 of 20 real. The fps colour an icon, with no text in the element (picstome/picstome
-#   ts-avatar.blade.php:30, relaticle/relaticle workspace-logo-upload.blade.php:141). Two more fps were fixed with a
-#   test, a checkbox whose `text-` class colours its mark (cleaniquecoders/kickoff checkbox.blade.php:1,
-#   pinkary-project/pinkary.com checkbox.blade.php:3); the fix also dropped 5 such hits on a plain class="…", 4 of them
-#   in theihasan/geezap and 1 in kyledoesdev/songrank.dev, and none on the archived pages.
+# - low-contrast: 18 of 19 real. The fp colours an icon, with no text in the element (picstome/picstome
+#   ts-avatar.blade.php:30). Another of that kind no longer hits (relaticle/relaticle
+#   workspace-logo-upload.blade.php:141): its colours come from an `x-bind:class`, now read as code whose strings a
+#   condition picks from. Two more fps were fixed with a test, a checkbox whose `text-` class colours its mark
+#   (cleaniquecoders/kickoff checkbox.blade.php:1, pinkary-project/pinkary.com checkbox.blade.php:3); the fix also
+#   dropped 5 such hits on a plain class="…", 4 of them in theihasan/geezap and 1 in kyledoesdev/songrank.dev, and none
+#   on the archived pages.
 # - bypass: 2 of 2 real (velyx-labs/velyx copy-button.blade.php:18, theme-toggle.blade.php:30). The first run had 8 fps,
 #   links of a menu whose current page alone has a background, read as buttons once their strings were joined
-#   (anousss007/blatui 7, velyx-labs/velyx 1); fixed with a test. 14 hits on the strings of 5 buttons are now 5 hits, not
-#   judged again.
-# - Rules that no judged hit had measured, so they stay at W and out of PRECISION, where a sample of component libraries
-#   alone would set the tier for every framework: tracked-caps 20 of 20 real, repeated-class-string 44 of 44,
-#   stock-swatch 12 of 12, tiny-text 10 of 10, coloured-glow 4 of 4, viewport-width 3 of 3, glass-card 6 of 8 (fps: a
-#   loading layer, coollabsio/coolify loading.blade.php:4, and a bar that is sticky under a condition,
-#   reasvyn/internara navbar.blade.php:15), mono-label 3 of 8 (fps: code and a code field, govigilant/vigilant
+#   (anousss007/blatui 7, velyx-labs/velyx 1); fixed with a test. The fix misses a button whose background is under a
+#   condition in every case. Two links here have that form, a button (devawebdeveloper/bladetailui btn.blade.php:12) and
+#   a menu link (picstome/picstome app-nav-link.blade.php:15), and nothing in their classes tells them apart.
+#   14 hits on the strings of 5 buttons are now 5 hits, not judged again.
+# - Rules that no hit judged elsewhere measures are in WITHHELD, not in PRECISION (ADR 0028). The fps of glass-card: a
+#   loading layer (coollabsio/coolify loading.blade.php:4) and a bar that is sticky under a condition
+#   (reasvyn/internara navbar.blade.php:15). Of mono-label: code and a code field (govigilant/vigilant
 #   textarea.blade.php:22, monicahq/monica code-value.blade.php:18, newdebugbar/newdebugbar code-block.blade.php:9 and
-#   inspector-source-fact.blade.php:20, unoforge/flexiwind content.blade.php:34), unprefixed-grid 0 of 1 (a 12-column
-#   grid whose children set their span, moonshine-software/moonshine grid.blade.php:7) and uniform-radius 0 of 1 (the bars
-#   of a spinner, neura-ui/neura-kit index.blade.php:137).
+#   inspector-source-fact.blade.php:20, unoforge/flexiwind content.blade.php:34). Of unprefixed-grid: a 12-column grid
+#   whose children set their span (moonshine-software/moonshine grid.blade.php:7). Of uniform-radius: the bars of a
+#   spinner (neura-ui/neura-kit index.blade.php:137).
 # - role-split compares every file of a run and prints each value it found, so a value that a component adds rewrites the
 #   whole group's hits. 6 groups are new and were read, 5 of them real: danpalmieri/livewind-ui (focus of text
 #   fields), dcblogdev/laravel-blade-components (radius and focus of text fields) and pinguimdolaravel/twitter (radius of
 #   text fields and of actions). The fp is sennasolutions/ui (radius of actions), a round switch next to square tabs. The
 #   rewritten hits were not judged.
+#   The repositories with a new hit:
 #   anousss007/blatui@36cd3e1c, benjamincrozat/blog-v5@622d4303, bhonewai-bot/Laravel-Multi-Tenancy@6ba0319a,
 #   cleaniquecoders/kickoff@ee81ffc6, coollabsio/coolify@28de2d20, danpalmieri/livewind-ui@5c0e5f54,
 #   dcblogdev/laravel-blade-components@cb4d9ea5, dcplibrary/ui@cd2d9652, devawebdeveloper/bladetailui@2feb7797,
@@ -397,12 +400,23 @@ def cmd_sample(args):
 #   reasvyn/internara@0d07e348, relaticle/relaticle@1bc37a75, rkwebforge/bladewell@9e163405,
 #   sennasolutions/ui@4a2e7819, sheafui/components@9b385086, theihasan/geezap@16685384, umbrahq/ui@697cc8b0,
 #   unoforge/flexiwind@302eed95, velyx-labs/velyx@3c732820, wireui/wireui@ae524c38.
+#   With none: ashrafic/laravel-ai-orbit@84f60fc9, beerandcodeteam/workshop-crm@e098ff7a,
+#   Jakub003/larabladeui@49e90964, laravolt/laravolt@66e70da1, magweter/spacepad@220a0bf3,
+#   shopperlabs/shopper@81af803a, tallstackui/tallstackui@76898bdc. With only rewritten hits of role-split:
+#   sparrowhawk-labs/pinion-ui@0c512f43, wirechat/wirechat@824d49fe.
 PRECISION = {
     "purple-gradient": (8, 9), "gradient-text": (8, 8), "accent-stripe": (8, 8), "faux-chrome": (8, 8),
-    "emoji-icon": (21, 21), "transition-all": (54, 54), "low-contrast": (44, 47), "dead-link": (8, 8),
+    "emoji-icon": (21, 21), "transition-all": (54, 54), "low-contrast": (44, 46), "dead-link": (8, 8),
     "missing-viewport": (8, 8), "placeholder-name": (4, 4), "placeholder-phone": (1, 1),
     "eyebrow": (7, 8), "middot-meta": (151, 163), "glued-arrow": (30, 30),
     "word-dash-label": (18, 21), "bypass": (2, 2),
+}
+# (real, judged) for the rules that only the Blade components of issue #106 measure: the results note shows them, and
+# they set no tier (ADR 0028)
+WITHHELD = {
+    "tracked-caps": (20, 20), "repeated-class-string": (44, 44), "stock-swatch": (12, 12), "tiny-text": (10, 10),
+    "coloured-glow": (4, 4), "viewport-width": (3, 3), "glass-card": (6, 8), "mono-label": (3, 8),
+    "unprefixed-grid": (0, 1), "uniform-radius": (0, 1), "role-split": (5, 6),  # groups of files, for role-split
 }
 # middot-meta: hits judged after the last fix that a judged hit led to
 AFTER_LAST_FIX = {"JavaScript frameworks and Blade": (45, 48), "PHP classes": (10, 12),
@@ -418,6 +432,13 @@ def precision_tier(real, judged, designed, category=None):
         return designed if category == "system" else "W"
     share = real / judged
     return "S" if share >= S_PRECISION and judged >= MIN_JUDGED_S else "M" if share >= M_PRECISION else "W"
+
+
+def precision_text(rule):
+    """What the results note says of a rule's judged hits."""
+    if rule in PRECISION:
+        return "%d/%d" % PRECISION[rule]
+    return "not counted: %d/%d" % WITHHELD[rule] if rule in WITHHELD else "none judged"
 
 
 def pct(k, n):
@@ -457,7 +478,7 @@ def cmd_report(args):
                            "human_rate": round(h / max(1, len(human)), 4), "human_upper": round(h_up, 4),
                            "ai_rate": round(a / max(1, len(ai)), 4),
                            "labels": {k: list(v) for k, v in agree.items()}}
-        rows.append((rule, cat, designed, h, len(human), a, len(ai), agree, real, judged, tier))
+        rows.append((rule, cat, designed, h, len(human), a, len(ai), agree, tier))
     with open(OUT_JSON, "w", encoding="utf-8", newline="\n") as f:
         json.dump({"method": "ADR 0011: tier from judged precision; rates and slop-cop label agreement are context",
                    "sizes": sizes, "rules": rules_out}, f, indent=1)
@@ -491,18 +512,22 @@ def write_note(rows, sizes):
         "for the classes a Blade component gives its attribute bag, with `merge` or `class`, which a page has already "
         "printed: hits of `low-contrast`, `purple-gradient`, `transition-all` and `bypass` judged there are in the counts.",
         "",
+        "*Not counted* marks a rule whose only judged hits come from those Blade components. They are one framework and the "
+        "rule reads every one, so they set no tier: it ships as if none were judged, until hits from elsewhere are "
+        "(ADR 0028).",
+        "",
         "The counts leave out the hits that a fix removed after they were judged, so they flatter the rule. For "
         "`middot-meta`, the rule fixed most often, the hits drawn after the last fix give the fairer rate: %s." %
         "; ".join("%s, %d of %d" % (form, real, judged) for form, (real, judged) in AFTER_LAST_FIX.items()),
         "",
         "| rule | category | designed | human pages | AI-era pages | label agreement | precision | shipped |",
         "|---|---|---|---|---|---|---|---|"]
-    for rule, cat, designed, h, nh, a, na, agree, real, judged, tier in rows:
+    for rule, cat, designed, h, nh, a, na, agree, tier in rows:
         labels = "; ".join("%s: present %s, absent %s" % (k, pct(p, np_), pct(q, nq))
                            for k, (p, np_, q, nq) in agree.items()) or "no label"
         lines.append("| %s | %s | %s | %s | %s | %s | %s | %s |" % (
             rule, cat, designed, pct(h, nh), pct(a, na), labels,
-            "%d/%d" % (real, judged) if judged else "none judged", tier))
+            precision_text(rule), tier))
     with open(OUT_NOTE, "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(lines) + "\n")
 

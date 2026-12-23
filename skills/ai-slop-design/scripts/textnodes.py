@@ -5,8 +5,8 @@ node that shows a value, a middot and a value. read() finds the nodes of a file;
 Text.shown and reports Text.source, so a hit prints what the file says.
 
 Two grammars: braces (JSX, Svelte, Astro), where `{…}` holds an expression, and mustache (HTML, Vue, Angular
-and markup inside a script's strings), where `{{ … }}` and `${ … }` do. A Blade template is read by the second,
-on the shape blade.py gives it. In a script only elements and
+and markup inside a script's strings), where `{{ … }}` and `${ … }` do. A Blade template or a PHP file is read by
+the second, on the shape blade.py gives it. In a script and in PHP code only elements and
 strings with a tag in them are read, so comparisons, arrow functions and generics are never text. The code
 itself (a script, the script block of a component, the inside of an interpolation) is cut into atoms on the
 way, which builtstrings.py reads.
@@ -16,9 +16,11 @@ import re
 from collections import namedtuple
 
 import blade
+import phpcode
 
 MAX_DEPTH = 150  # nested expressions; each one is up to four Python frames
-VALUE = blade.VALUE  # stands for an interpolation in Text.shown: the value is unknown, its place is not
+MAX_LEVEL = 5  # markup in a PHP string that holds PHP with markup in a string
+VALUE = phpcode.VALUE  # stands for an interpolation in Text.shown: the value is unknown, its place is not
 
 # pos: offset of source in the file. source: the node as written, without comments. shown: the node as
 # displayed, entities decoded and each value as VALUE. tag: the element that opens right before the node,
@@ -58,7 +60,7 @@ CODE = re.compile(
     r'''|(?:(?<=[(,=:?\[!&|;])|(?<=return))\s*/(?![*/])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\[\n])+/'''  # a regex
     r'''|[{}]|%s|(?<![\w$)\]])<(?=[A-Za-z>])''' % blade.START, re.S)
 IN_TEMPLATE = re.compile(r"\\.|`|\$\{", re.S)
-MARKUP = re.compile(r"</?[A-Za-z][\w:-]*(?:\s[^<>]*)?/?>")
+MARKUP = phpcode.MARKUP
 # a comment ends at its first */ and matches in one way only: `.*?` here is exponential in adjacent comments
 JS_COMMENTS = re.compile(r"(?:\s|/\*(?:[^*]|\*(?!/))*\*/|//[^\n]*(?:\n|\Z))*")
 ONE_STRING = re.compile(r"""\s*(?:"([^"\\]*)"|'([^'\\]*)'|`([^`\\$]*)`)\s*""")
@@ -66,9 +68,9 @@ ONE_STRING = re.compile(r"""\s*(?:"([^"\\]*)"|'([^'\\]*)'|`([^`\\$]*)`)\s*""")
 CONTROL = re.compile(r"~?(?:[#:^!]|/[\w.-]+\s*~?\s*\Z|else\b|@(?:const|debug)\b)")
 
 
-def read(text, ext, template=None):
-    """The Page of a file with this extension; template is the blade.Template of a Blade file."""
-    reader = _Reader(text, ext in JSX, template)
+def read(text, ext, template=None, level=0):
+    """The Page of a file with this extension; template is the blade.Template of a Blade or PHP file."""
+    reader = _Reader(text, ext in JSX, template, level)
     if ext in SCRIPTS:
         reader.code(0, len(text), whole=True)
     else:
@@ -90,7 +92,8 @@ def shown(expression):
 
 
 class _Reader:
-    def __init__(self, text, jsx, template):
+    def __init__(self, text, jsx, template, level=0):
+        self.level = level
         self.source = text  # what a hit prints; the grammar is read from text
         self.text = text = template.shape if template else text
         self.constructs = template.constructs if template else {}  # start -> blade.Construct
@@ -158,7 +161,7 @@ class _Reader:
                     if construct.unseen or tag and tag.lower() == "title":
                         self.unseen.append((j, i))
                     if construct.code:
-                        self.codes.append(construct.code + (blade.php_atoms(self.source, *construct.code), "."))
+                        self.php(*construct.code)
                     continue
             elif text[j] == "@":
                 blank = ANGULAR_BLOCK.match(text, j, end)
@@ -207,6 +210,30 @@ class _Reader:
             return m.end(), value
         m = ONE_BRACE.match(self.text, j, end)
         return m and (m.end(), VALUE)
+
+    def php(self, start, end):
+        """Take the PHP code between start and end, and read the text nodes of its strings that hold markup."""
+        code = phpcode.read(self.source, start, end, tag=False)
+        self.codes += [(a, b, atoms, ".") for a, b, atoms in code.codes]
+        for a, b, values in code.markup if self.level < MAX_LEVEL else ():
+            page = self.php_string(self.source[a:b], [(x - a, y - a) for x, y in values])
+            self.found.update((t.pos + a, t._replace(pos=t.pos + a, plain=[(x + a, y + a) for x, y in t.plain]))
+                              for t in page.texts)
+            self.codes += [(x + a, y + a, [(i + a, j + a, [(k + a, m + a, shows) for k, m, shows in pieces])
+                                           for i, j, pieces in atoms], concat) for x, y, atoms, concat in page.codes]
+            self.unseen += [(x + a, y + a) for x, y in page.unseen]
+
+    def php_string(self, source, values):
+        """The Page of a PHP string's text. Without values it can be a Blade template, as in a Livewire class."""
+        if values:
+            constructs = {a: blade.Construct(a, b, "", VALUE, None) for a, b in values}
+            parts = phpcode.pieces(0, len(source), values)
+            shape = "".join(source[a:b] if shows is None else blade.START + blade.FILL * (b - a - 1)
+                            for a, b, shows in parts)
+            template = blade.Template(source, shape, constructs)
+        else:
+            template = blade.read(source)
+        return read(template.text, blade.EXT, template, self.level + 1)
 
     def tag(self, i, end, braces):
         """(closing, name, self-closed, end) of the tag at i, or None when `<` is text."""

@@ -324,8 +324,8 @@
     0,
     0
    ],
-   "human_rate": 0.0294,
-   "human_upper": 0.0732,
+   "human_rate": 0.0221,
+   "human_upper": 0.0628,
    "ai_rate": 0.1356,
    "labels": {
     "numbered_steps": [
@@ -383,17 +383,17 @@
    "tier": "S",
    "designed": "M",
    "precision": [
-    8,
-    8
+    20,
+    20
    ],
    "human_rate": 0.0221,
    "human_upper": 0.0628,
-   "ai_rate": 0.2203,
+   "ai_rate": 0.2542,
    "labels": {
     "sidebar_emoji": [
      1,
      1,
-     0,
+     1,
      2
     ]
    }
@@ -402,36 +402,36 @@
    "tier": "S",
    "designed": "W",
    "precision": [
-    8,
-    8
+    113,
+    123
    ],
-   "human_rate": 0.0074,
-   "human_upper": 0.0405,
-   "ai_rate": 0.3051,
+   "human_rate": 0.0147,
+   "human_upper": 0.052,
+   "ai_rate": 0.339,
    "labels": {}
   },
   "glued-arrow": {
    "tier": "S",
    "designed": "W",
    "precision": [
-    8,
-    8
+    30,
+    30
    ],
    "human_rate": 0.0147,
    "human_upper": 0.052,
-   "ai_rate": 0.2203,
+   "ai_rate": 0.2542,
    "labels": {}
   },
   "word-dash-label": {
-   "tier": "W",
+   "tier": "M",
    "designed": "W",
    "precision": [
-    0,
-    0
+    18,
+    21
    ],
-   "human_rate": 0.0221,
-   "human_upper": 0.0628,
-   "ai_rate": 0.0169,
+   "human_rate": 0.0294,
+   "human_upper": 0.0732,
+   "ai_rate": 0.0,
    "labels": {}
   },
   "pulsing-dot": {

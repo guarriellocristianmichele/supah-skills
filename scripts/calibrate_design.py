@@ -268,11 +268,74 @@ def cmd_sample(args):
 #   translucent background is not measured. The run dropped 12 hits, all text on a translucent tint of its own
 #   colour (`#22c55e on #22c55e1f`), and added 1, `rgba(0,0,0,.5)` on `#ba903b` in a loading button, judged
 #   real (chosen). A fresh sample (seed 3) judged 8 of 8 real.
+#
+# 2026-12-23, judged by the model that ran the sample (issue #102): text with values in it and strings built by code,
+# which the archived pages cannot hold (ADR 0028). The hits come from public Laravel and frontend repositories, found
+# with GitHub search, cloned at the commit named after each `@`, only read, and drawn with a seed, one hit per
+# repository first. The counts are every judged hit the shipped scanner still reports, added to the archived ones.
+# - emoji-icon: 12 of 12 real, seed 1. boostcampwm2025/web04-we-are-all-da-Vinci@5666fbdd,
+#   Eng-Hasan-Hajjar/laravel12_volunteer_and_projects@3ee89703,
+#   Eng-Hasan-Hajjar/laravel_13_Job_Platform_-Eng-Hasan-Hajjar@5d7ca301, glxaoc/biz-game@841d7f9c,
+#   H5N1v2/ioBroker.open-meteo-weather@20145414, Hin-Nattapat/agent-quest@167ce057,
+#   jontsai/openclaw-command-center@9045014f, lifeos-app/lifeos@3009bf67, Panda-995/StarKids@cd9cd3ba,
+#   penpalabs/apex@e6560317, programozas-kft/nationforge-community@27154232, themicly/shopcrafty@7104b35b.
+# - glued-arrow: 22 of 22 real. The first sample (seed 1) had 2 fps in 12, an arrow in an SVG diagram (penpalabs/apex)
+#   and one pointing at the next element of a path (SalmeronDevZone/azure-lab, 9c8e65c3); the rule was fixed and a
+#   fresh sample (seed 2) judged 12 of 12. 0xhav0c/ARGUS@8fb4ed10, 2ru17/Project-Engram@89f155e2,
+#   ahmershahdev/zovita@e80b7b00, AlphaLuppi/FAKT@9ee4c483, brennanbrown/indiepaper@147b5ac4,
+#   Carthavate/ai-engineering-arena@39754cb6, D1se0/hacknexus@02719e27, germondai/trawl@86a08f83,
+#   ilyaux/Eve-flipper@f7c63915, LeoAlecksey/opsdeck@17f301bf, mohammedelkarsh/laravel-tenant-kit@009ae49f,
+#   nextify-limited/libra@454e5c45, nirholas/crypto-data-aggregator@7cc10ee6,
+#   periclesanfe/material_estudos_ifal@94b46f53, programozas-kft/nationforge-community@27154232,
+#   ravidsrk/slop-detect@2f8a24e9, ridemountainpig/flightcn@201d4329, shopperlabs/shopper@81af803a,
+#   taovc/pr-cockpit@c635b53d, tonyzedginidze/librecalculator@9cf06531, velyx-labs/velyx@3c732820,
+#   yoanbernabeu/defifou@f0157940.
+# - word-dash-label: every dynamic hit of the sample, 13, judged 12 real; the fp is a chart legend that opens with an
+#   acronym (`AQM — peak delay`, penpalabs/apex). 0xhav0c/ARGUS@8fb4ed10, AhmedNasser-bug/finals-qb@f2280daa,
+#   DNiev/ecu-lab@6afba19b, KoNananachan/Neuberg@dc9a4f7a, lifeos-app/lifeos@3009bf67, penpalabs/apex@e6560317,
+#   strawmanode/freqscope@00cdbb1f. The archived hits were judged too. A document's title (`ALITA — …`) and a dateline
+#   over 100 characters gave no reflex, so the rule skips both; of the 8 hits left 6 are real, the fps a dateline
+#   (`LOS ANGELES — Taylor Swift…`) and a company's name (`ATE – Avenir Télématique`).
+# - middot-meta: 105 of 115 real: Blade 10 of 10, PHP classes 25 of 28, JavaScript frameworks (React, Vue, Svelte,
+#   Angular, Astro) and scripts 70 of 77. Five more fps were fixed with a test each time, and fresh samples judged
+#   (seeds 1 to 5; the last draws hits across repositories, without the one-per-repository order): a console class
+#   (Heyosseus/sloppy ReviewFormatter.php:186), Markdown (pushery/sqlens-for-laravel RemediationRenderer.php:144 and
+#   RuleGuidance.php:110, anousss007/blatui RegistryDistribution.php:293) and the title of a <Head> component
+#   (Maildun/maildun tags.tsx:65). JavaScript and Blade hits judged after the last fix: 45 of 48; PHP after its last
+#   one: 10 of 12. The 10 fps left: terminal output in files that import no terminal library (fazxes/Claude-code
+#   agents.ts:29, SystemTextMessage.tsx:634 and modelOptions.ts:225, orchetron/storm App.tsx:154,
+#   pushery/sqlens-for-laravel RemediationRenderer.php:243), a Markdown report whose middot is in a plain line
+#   (Heyosseus/sloppy MarkdownFormatter.php:43), a prompt for a model (lifeos-app/lifeos context-builder.ts:508), a
+#   generated text file (D1se0/hacknexus cheatgen.ts:85), the name of a calendar event (wire-up-dev/wire-up
+#   BookingCalendarFile.php:32) and a middot as a list bullet (wbielak-stack/avionics-cards cards.ts:293).
+#   2ru17/Project-Engram@89f155e2, academico-sis/academico@aac5073a, AFA06/hyqanot-radar@5f5805d6,
+#   agentic-actions/laravel@602efa2c, ahmershahdev/zovita@e80b7b00, AlphaLuppi/FAKT@9ee4c483,
+#   anggagewor/purdia@812829dd, anousss007/blatui@36cd3e1c, ardavanshamroshan/filament-file-explorer@d5d40bd6,
+#   bridge-mind/apex-formula@e5292b85, cogsend/cogsend@6a744647, D1se0/hacknexus@02719e27, DNiev/ecu-lab@6afba19b,
+#   Eng-Hasan-Hajjar/laravel_13_cars_ai_diagnoise@cc18f424, fazxes/Claude-code@0607f147, fmoorenoo/LanzaMet@d2d7d8e0,
+#   hamzaamry/hevier@6e9d4e0b, hatemsweileh/planvio@6adf2176, Heyosseus/sloppy@9cf33a37,
+#   iriseye931-ai/rangewatch@dddf6c2d, JoaoMRB/EarthLive@7b1972af, Kisame76/filament-advanced-rich-editor@a4478781,
+#   koamishin/KoamiStarterKit@8106ca85, LeoAlecksey/opsdeck@17f301bf, LeonardLeroy/poke-agents@573f96af,
+#   liberusoftware/project-crm-laravel-php-filament@69d5b65f, lifeos-app/lifeos@3009bf67, lszyk26/wb2api@4001e83f,
+#   Maildun/maildun@15e23717, manganate006/openlmnp@21508394, mangod12/OneAlert@cb1c0ac9,
+#   marcpope/cortendesk@1c113795, matheusmongarde/central@b9184051, mbeacom/openleague@33825bfa,
+#   MingyiSecLab/Atlas@d6982d4c, momcrm/momcrm@16029812, MrAdder/filament-logger@3db88ee8,
+#   MuddyWinds/Readback@a1b0d858, notivn/AIEV@e40fe034, orchetron/storm@ca47e22e, packstub/filament-agents@8168a4bb,
+#   penpalabs/apex@e6560317, programozas-kft/nationforge-community@27154232, pushery/sqlens-for-laravel@a4085d2d,
+#   ravidsrk/slop-detect@2f8a24e9, remnashop/cabinet@389ff7a2, rootprint/rootprint@5d38bcf9,
+#   SalmeronDevZone/azure-lab@9c8e65c3, sanmaxdev/linkforge@a05390f4, serhii-f8/filament-studio@b3117012,
+#   shadcnstore/shadcn-dashboard-landing-template@89c15656, shashankswe2020-ux/whoop-mcp@fb549be6,
+#   ShopDevX/adeptlydev@7527557c, Ssw7777/asset-monitor-26-9-6@1ae4d82c, swen-chan/trader-trainer@10c46354,
+#   talen8/FlecBlog@8efe6d78, tanay1337/AeroBrief@dc52aad0, taovc/pr-cockpit@c635b53d, TGrpg/tgbox@629aca44,
+#   themicly/shopcrafty@7104b35b, thesysdev/openui-f1-dashboard@278fe1b0, thomson1973/reink-weather@dfe2a980,
+#   utsaaham/arogyamandiram@4deeb778, vincenzo-afk/Developer-OS@239783bc, vincenzo-afk/ReconGPT@e4c6d4a9,
+#   wbielak-stack/avionics-cards@542ffe78, wire-up-dev/wire-up@1e7f690b, xeronsh/retraq@f9611b99.
 PRECISION = {
     "purple-gradient": (7, 8), "gradient-text": (8, 8), "accent-stripe": (8, 8), "faux-chrome": (8, 8),
-    "emoji-icon": (8, 8), "transition-all": (8, 8), "low-contrast": (26, 27), "dead-link": (8, 8),
+    "emoji-icon": (20, 20), "transition-all": (8, 8), "low-contrast": (26, 27), "dead-link": (8, 8),
     "missing-viewport": (8, 8), "placeholder-name": (4, 4), "placeholder-phone": (1, 1),
-    "eyebrow": (7, 8), "middot-meta": (8, 8), "glued-arrow": (8, 8),
+    "eyebrow": (7, 8), "middot-meta": (113, 123), "glued-arrow": (30, 30),
+    "word-dash-label": (18, 21),
 }
 S_PRECISION, M_PRECISION, MIN_JUDGED_S, MIN_JUDGED_M = 0.9, 0.7, 8, 8
 
@@ -350,6 +413,11 @@ def write_note(rows, sizes):
         "turns up, not whether a hit is real. Label agreement reads slop-cop's labels for the AI-era pages: "
         "*present* is the share of pages labelled present where the rule fired, *absent* the share of pages "
         "labelled absent where it fired anyway." % (100 * S_PRECISION, MIN_JUDGED_S, 100 * M_PRECISION, MIN_JUDGED_M),
+        "",
+        "An archived page has its values already printed. For the rules that also read values and strings built by code "
+        "(`emoji-icon`, `glued-arrow`, `middot-meta`, `word-dash-label`), the precision adds hits judged by reading them in "
+        "public Laravel and frontend repositories, pinned by commit (ADR 0028); the comments above `PRECISION` in "
+        "`scripts/calibrate_design.py` name each repository, its commit, the counts and every false positive.",
         "",
         "| rule | category | designed | human pages | AI-era pages | label agreement | precision | shipped |",
         "|---|---|---|---|---|---|---|---|"]

@@ -52,8 +52,10 @@ ANGULAR_BLOCK = re.compile(  # @if (count > 0) {   @else {   @let total = a + b;
     r"@(?:if|else(?:\s+if)?|for|empty|switch|case|default|defer|placeholder|loading|error)\b\s*"
     r"(?:\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)\s*)?\{|@let\s[^;<]*;")
 ENTITY = re.compile(r"&(?:#\d+|#[xX][0-9a-fA-F]+|[A-Za-z]\w*);")
-# an attribute whose value is not text on the page; a component may show its title, an element does not
+# an attribute whose value is not text on the page; a component may show its title, an element and a component for the
+# page's <head> do not
 UNSEEN_ATTRIBUTE = re.compile(r"(?:aria-[\w-]+|data-[\w-]+|alt|key|id|class|className|href|src|content|name)\Z")
+UNSEEN_TITLE = re.compile(r"[a-z]|(?:Head|Helmet|Seo|SEO|NextSeo)\Z")
 ATTRIBUTE_NAME = re.compile(r"([\w:-]+)\s*=\s*\Z")
 CODE = re.compile(
     r'''"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`|/\*.*?\*/|//[^\n]*'''
@@ -260,7 +262,7 @@ class _Reader:
                 continue
             name = ATTRIBUTE_NAME.search(self.text, max(0, a.start() - 60), a.start())
             if i and name and (UNSEEN_ATTRIBUTE.match(name.group(1)) or
-                               name.group(1) == "title" and m.group(2)[:1].islower()):
+                               name.group(1) == "title" and UNSEEN_TITLE.match(m.group(2))):
                 self.unseen.append((a.start(), i))
         return None
 

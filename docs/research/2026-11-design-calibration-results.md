@@ -6,6 +6,8 @@ AI-era: 96 fetched, 59 usable. Human: 205 fetched, 136 usable.
 
 The shipped tier comes from judged precision (ADR 0011): S needs 90% of at least 8 judged hits, M 70% of at least 8; a rule with fewer judged hits ships at W, whatever its designed tier, except the system rules, which compare a file with the project's own components and keep their designed tier until judged (ADR 0021). Page rates say how often a pattern turns up, not whether a hit is real. Label agreement reads slop-cop's labels for the AI-era pages: *present* is the share of pages labelled present where the rule fired, *absent* the share of pages labelled absent where it fired anyway.
 
+An archived page has its values already printed. For the rules that also read values and strings built by code (`emoji-icon`, `glued-arrow`, `middot-meta`, `word-dash-label`), the precision adds hits judged by reading them in public Laravel and frontend repositories, pinned by commit (ADR 0028); the comments above `PRECISION` in `scripts/calibrate_design.py` name each repository, its commit, the counts and every false positive.
+
 | rule | category | designed | human pages | AI-era pages | label agreement | precision | shipped |
 |---|---|---|---|---|---|---|---|
 | purple-gradient | colour | M | 1/136 (0.7%) | 8/59 (13.6%) | gradients: present 7/21 (33.3%), absent 0/1 (0.0%); purple_accent: present 1/4 (25.0%), absent 1/3 (33.3%) | 7/8 | M |
@@ -27,14 +29,14 @@ The shipped tier comes from judged precision (ADR 0011): S needs 90% of at least
 | uniform-radius | surface | W | 9/136 (6.6%) | 4/59 (6.8%) | no label | none judged | W |
 | soft-shadow | surface | W | 2/136 (1.5%) | 1/59 (1.7%) | no label | none judged | W |
 | icon-card-grid | layout | W | 0/136 (0.0%) | 2/59 (3.4%) | icon_card_grid: present 2/22 (9.1%), absent 0/2 (0.0%) | none judged | W |
-| numbered-markers | layout | W | 4/136 (2.9%) | 8/59 (13.6%) | numbered_steps: present 5/11 (45.5%), absent n/a | none judged | W |
+| numbered-markers | layout | W | 3/136 (2.2%) | 8/59 (13.6%) | numbered_steps: present 5/11 (45.5%), absent n/a | none judged | W |
 | stat-banner | layout | W | 3/136 (2.2%) | 8/59 (13.6%) | stat_banner_row: present 2/6 (33.3%), absent 0/3 (0.0%) | none judged | W |
 | vh-hero | layout | W | 1/136 (0.7%) | 4/59 (6.8%) | no label | none judged | W |
 | faux-chrome | layout | M | 4/136 (2.9%) | 5/59 (8.5%) | no label | 8/8 | S |
-| emoji-icon | glyph | M | 3/136 (2.2%) | 13/59 (22.0%) | sidebar_emoji: present 1/1 (100.0%), absent 0/2 (0.0%) | 8/8 | S |
-| middot-meta | glyph | W | 1/136 (0.7%) | 18/59 (30.5%) | no label | 8/8 | S |
-| glued-arrow | glyph | W | 2/136 (1.5%) | 13/59 (22.0%) | no label | 8/8 | S |
-| word-dash-label | glyph | W | 3/136 (2.2%) | 1/59 (1.7%) | no label | none judged | W |
+| emoji-icon | glyph | M | 3/136 (2.2%) | 15/59 (25.4%) | sidebar_emoji: present 1/1 (100.0%), absent 1/2 (50.0%) | 20/20 | S |
+| middot-meta | glyph | W | 2/136 (1.5%) | 20/59 (33.9%) | no label | 113/123 | S |
+| glued-arrow | glyph | W | 2/136 (1.5%) | 15/59 (25.4%) | no label | 30/30 | S |
+| word-dash-label | glyph | W | 4/136 (2.9%) | 0/59 (0.0%) | no label | 18/21 | M |
 | pulsing-dot | glyph | W | 0/136 (0.0%) | 6/59 (10.2%) | no label | none judged | W |
 | transition-all | motion | M | 57/136 (41.9%) | 34/59 (57.6%) | no label | 8/8 | S |
 | reveal-every-section | motion | W | 0/136 (0.0%) | 2/59 (3.4%) | no label | none judged | W |

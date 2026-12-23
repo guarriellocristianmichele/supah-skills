@@ -3,11 +3,13 @@
 A separator between values is often not in the page's markup but in its code: passed to join or implode, or
 between the values of a template literal, a concatenation or a sprintf format. read() finds those strings in code that a reader
 of the language has cut into atoms, and the spans of code whose text the page does not show: exceptions,
-logs, console output and the document's title.
+logs, console output, the document's title and what a framework puts in the page's <head>.
 
 A language gives its atoms and its concatenation operator (Code); the rest is common to the C-like grammars,
 so `->` and `::` are member access and `Arr::join(` is a call to join. PHP adds its own calls for developers: the
-output of a console command, the log and dump helpers, and the message an exception class builds.
+output of a console command and of a class that formats for the console, the log and dump helpers, the message an
+exception class builds and the title of a Livewire view. A string of Markdown and a script that runs in a terminal give
+nothing: no page shows them.
 """
 import bisect
 import html
@@ -38,6 +40,14 @@ PREFIX = {"new", "await", "typeof", "void", "delete", "async", "clone"}
 MEMBER = {".", "?.", "->", "?->", "::", "\\"}
 SIGNS = {"!", "++", "--", "@", "#", "+", "-", "*", "/", "%"}
 
+# a script that runs in a terminal: its first line, or a library for command lines
+TERMINAL = re.compile(r"""\A#!|(?:\bfrom|\bimport|\brequire\s*\()\s*['"](?:ink|commander|yargs|chalk|picocolors|kleur|colorette|"""
+                      r"""ansi-colors|@clack/prompts|(?:@inquirer/)?prompts|inquirer|enquirer|ora|boxen|cli-table3?|@oclif/core|"""
+                      r"""blessed|terminal-kit|(?:node:)?readline)(?:/[\w./-]+)?['"]""")
+# Markdown: a report, a document or a chat message, not text of the page
+MARKDOWN = re.compile(r"\*\*|`")
+MARKDOWN_LINE = re.compile(r"(?:\\n)*(?:#{1,6}|[-*>])\s")
+
 LEVELS = {"trace", "debug", "verbose", "info", "notice", "log", "warn", "warning", "error", "fatal", "critical",
           "alert", "emergency", "success", "silly", "write"}
 LOGGER = re.compile(r"(?:(?:await|void)\s+)?\\?(?:[\w$#]+(?:\(\))?\s*(?:\??\.|\??->|::)\s*)*?"
@@ -55,8 +65,18 @@ CONSOLE = LEVELS | {"line", "comment", "question", "table", "ask", "anticipate",
                     "multiselect", "suggest", "search", "progress"}
 CONSOLE_OUTPUT = re.compile(r"\$(?:this\s*->\s*)?(?:command|output|io|components)\s*->")
 THIS = re.compile(r"\$this\s*->")
+VIEW = re.compile(r"(?:\$this\s*->\s*)?view\s*\(")  # a Livewire page: view(…)->title(…) names the document
+# a class that prints in a terminal: a console command, or one that uses the console's formatter, helpers or style
+TERMINAL_PHP = re.compile(r"^[ \t]*use\s+(?:Illuminate\\Console\\Command|Symfony\\Component\\Console\\(?:Command|Formatter|Helper|Style))\b",
+                      re.M)
 EXCEPTION_CLASS = re.compile(r"\bclass\s+\w+\s+extends\s+[\w\\]*(?:Exception|Error)\b")
 OWN_MESSAGE = re.compile(r"parent\s*::\s*__construct|new\s+(?:self|static)")
+# what a framework puts in the page's <head>: the exports of a Next.js page and of a React Router route, the head of a
+# TanStack route, and Nuxt's calls
+HEAD = {"metadata", "generateMetadata", "meta", "head"}
+HEAD_EXPORT = re.compile(r"\bexport\s+(?:const|(?:async\s+)?function)\s+\Z")
+HEAD_FUNCTION = re.compile(r"head\s*:\s*(?:\([^()]*\)|\w+)\s*=>")
+HEAD_CALLS = {"useHead", "useSeoMeta", "useServerHead", "useServerSeoMeta"}
 DOCUMENT_TITLE = re.compile(r"(?:window\s*\.\s*)?document\s*\.\s*title\s*")
 
 
@@ -67,6 +87,8 @@ def read(text, codes):
     middots = [m.start() for m in SEPARATOR.finditer(text)]
     php = middots and any(code.concat == CONCAT_PHP for code in codes)
     command, exception = php and COMMAND.search(text), php and EXCEPTION_CLASS.search(text)
+    if middots and (TERMINAL_PHP if php else TERMINAL).search(text):
+        unseen.append((0, len(text)))
     for code in codes:
         i = bisect.bisect_left(middots, code.start)
         if i < len(middots) and middots[i] < code.end:
@@ -105,6 +127,7 @@ class _Frame:
         self.after = "operator"  # what the last token was: operator, member, prefix, word, value
         self.word = ""  # the last word, a call's name when a bracket follows
         self.hidden = None  # start of a statement whose text the page does not show
+        self.head = False  # in what a framework puts in <head>: no text in its brackets is on the page
         self.separator = None  # pieces of the first separator given to join
 
 
@@ -136,6 +159,7 @@ class _Parser:
                 self.value(start, end, word=token)
                 return
             self.statement(frame, start)
+            frame.head = False
             if token == "throw":
                 frame.hidden = start
         elif token in "([{":
@@ -157,13 +181,20 @@ class _Parser:
             frame.hidden = start
         elif token == ";":
             self.statement(frame, start)
+            frame.head = False
         else:
             self.finish(frame)
+            if token == ",":
+                frame.head = False
 
     def value(self, start, end, pieces=None, word=""):
         frame = self.frames[-1]
         if frame.after in ("word", "value"):  # two values in a row: a new statement, or the body of an `if`
             self.statement(frame, start)
+            frame.head = False
+        if word in HEAD and (word != "head" and HEAD_EXPORT.search(self.text, max(0, start - 60), start) or
+                             HEAD_FUNCTION.match(self.text, start, start + 200)):
+            frame.head = True
         self.extend(frame, start, end, pieces)
         frame.after = "prefix" if word in PREFIX and frame.after != "member" else "word" if word else "value"
         frame.word = word
@@ -179,7 +210,8 @@ class _Parser:
         if bracket == "{" and frame.after in ("word", "value"):  # a block
             self.statement(frame, start)
         call = bracket == "(" and frame.after == "word"
-        self.frames.append(_Frame(start, frame.word.lower() if call else "", call and self.for_developers(frame, start)))
+        self.frames.append(_Frame(start, frame.word.lower() if call else "",
+                                  frame.head or call and self.off_page(frame, start)))
 
     def close(self, start, end):
         if len(self.frames) == 1:
@@ -194,20 +226,25 @@ class _Parser:
             self.add(frame.start, end, value + inner.separator + value)
         if inner.unseen:
             self.unseen.append((inner.opened, end))
+            if self.text[start] == "}":
+                frame.head = False
 
-    def for_developers(self, frame, end):
-        """True for a call that raises, logs or prints."""
-        if frame.word in ("log", "debug") or EXCEPTION.fullmatch(frame.word):
+    def off_page(self, frame, end):
+        """True for a call whose text is not on the page: it raises, logs, prints or fills the <head>."""
+        if frame.word in ("log", "debug") or frame.word in HEAD_CALLS or EXCEPTION.fullmatch(frame.word):
             return True
-        if self.concat == CONCAT_PHP and self.php_for_developers(frame, end):
+        if self.concat == CONCAT_PHP and self.php_off_page(frame, end):
             return True
         logger = LOGGER.match(self.text, frame.start, min(end, frame.start + 200))
         return bool(logger) and (logger.group(1) is not None or frame.word in LEVELS)
 
-    def php_for_developers(self, frame, end):
-        """True for a PHP helper that logs or dumps, a console command's output and an exception's own message."""
+    def php_off_page(self, frame, end):
+        """True for a PHP helper that logs or dumps, a console command's output, an exception's own message and the
+        document's title that a view is given."""
         word, alone = frame.word.lower(), self.text[frame.start:end].strip().lstrip("\\") == frame.word
         if alone and word in HELPERS or self.exception and OWN_MESSAGE.fullmatch(self.text[frame.start:end].strip()):
+            return True
+        if word == "title" and VIEW.match(self.text, frame.start):
             return True
         return word in CONSOLE and bool(CONSOLE_OUTPUT.match(self.text, frame.start) or self.command and (
             alone or THIS.match(self.text, frame.start)))
@@ -241,7 +278,13 @@ class _Parser:
 
     def add(self, start, end, pieces):
         plain = [(a, b) for a, b, value in pieces if value is None]
-        if separators(self.text, plain):
+        if separators(self.text, plain) and not self.markdown(pieces):
             shown = "".join(literal(self.text[a:b]) if value is None else value for a, b, value in pieces)
             tag = "title" if any(TITLE.search(self.text, a, b) for a, b in plain) else None
             self.built.append(Text(start, self.text[start:min(end, start + MAX_SOURCE)], shown, tag, plain))
+
+    def markdown(self, pieces):
+        """True when the string starts as a line of Markdown, or has bold or code in it."""
+        start, end, value = pieces[0]
+        return value is None and MARKDOWN_LINE.match(self.text, start, end) or \
+            any(MARKDOWN.search(self.text, a, b) for a, b, value in pieces if value is None)

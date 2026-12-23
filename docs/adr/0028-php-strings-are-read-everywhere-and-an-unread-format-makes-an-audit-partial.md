@@ -20,6 +20,6 @@ An audit of a Laravel and Filament application ended `COMPLETE`, while about 80 
 
 ## Consequences
 
-- A hit in a class can be a string no page shows, such as a cache key. It is judged where the string is used and kept as `fp`.
+- A hit in a class can be a string no page shows, such as a cache key or a prompt. It is judged where the string is used and kept as `fp`. A file that imports a terminal library, a string with Markdown syntax and what goes in the page's head are left out by the scanner, because the judged sample found them as repeated false positives.
 - In a class only strings are read: `middot-meta` reads what the code builds, and the text rules read the text nodes of strings that hold markup. The rules for classes, colours and styles read a `.php` file only outside its PHP tags.
 - A folder of tests or migrations is found from the project's root (`composer.json`, `package.json` or `.git`), and one inside a Filament, Livewire or views folder is a surface: a laboratory's `Resources/Tests` is read.

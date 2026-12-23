@@ -66,8 +66,9 @@ separator, an arrow or an emoji next to a value, and a hit prints the source as 
 middot-meta also reads the strings that code builds, in an interpolation, a script file, a script
 block or a PHP class: a middot given to join or implode, or between the values of a template literal,
 an interpolated string, a sprintf format or a concatenation. Text for developers (exceptions, logs,
-console output), the document's title and attributes no reader sees as text (alt, aria-*, key) give
-no hit.
+console output, a script or class that imports a terminal library), Markdown, what goes in the page's
+head (the document's title, Next.js metadata, the head or meta of a route, the title of <Head>) and
+attributes no reader sees as text (alt, aria-*, key) give no hit.
 In a Blade template {{ }}, {!! !!} and directives are part of the text too, {{-- --}} comments are
 dropped by every rule, and @section('title', ...) is the document's title.
 A PHP file is markup outside its PHP tags. In its code only strings are read, in every class, by this
@@ -787,6 +788,9 @@ def r_emoji_icon(src):
         yield m.start(), m.group(1)
 
 
+LABEL_LENGTH = 100  # characters; a longer text is prose
+TITLE_TAGS = ("title", "TITLE")  # `Page · Site` and `SITE — tagline` are the convention there
+
 # a middot between words with space around it, next to a value, or at the edge of a node, where a tag follows
 MIDDOT = re.compile(r"\S\s+·\s+\S|{v}\s*·|·\s*\$?{v}|^·|·$".replace("{v}", textnodes.VALUE))
 
@@ -796,7 +800,7 @@ def r_middot_meta(src):
     reported = set()  # a string in code can hold a text node: one separator is one hit
     for t in src.texts + src.built:
         shown = " ".join(t.shown.split())
-        if MIDDOT.search(shown) and len(shown) <= 100 and shown.strip("· ") and t.tag not in ("title", "TITLE") \
+        if MIDDOT.search(shown) and len(shown) <= LABEL_LENGTH and shown.strip("· ") and t.tag not in TITLE_TAGS \
                 and not src.unseen(t.pos):
             separators = builtstrings.separators(src.text, t.plain)
             if not separators or separators - reported:
@@ -804,18 +808,26 @@ def r_middot_meta(src):
             reported |= separators
 
 
+# an element of text right after an arrow is what the arrow points at: `Settings → <b>Users</b>` is a path, not a label
+POINTS_AT = re.compile(r"""(?:\s|\{\s*(["'`])\s*\1\s*\})*<(?:a|b|strong|em|code|kbd|samp|var|mark|span)\b(?!-)""", re.I)
+
+
 @rule("glyph", "W")
 def r_glued_arrow(src):
     for t in src.texts:
-        # a label that ends in an arrow; text that also starts with one draws a flow
-        if re.search(r"[→↗]$", t.shown) and not re.match(r"[→↗]", t.shown):
-            yield t.pos, t.source
+        # a label that ends in an arrow; text that also starts with one draws a flow, as an SVG <text> does
+        if re.search(r"[→↗]$", t.shown) and not re.match(r"[→↗]", t.shown) and t.tag not in ("text", "tspan"):
+            end = max([t.pos + len(t.source)] + [b for _, b in t.plain])  # source is shorter by its comments
+            if not POINTS_AT.match(src.shape, end):
+                yield t.pos, t.source
 
 
 @rule("glyph", "W")
 def r_word_dash_label(src):
     for t in src.texts:
-        if re.match(r"[A-Z][A-Z0-9&]+(?:\s[A-Z0-9&]+)*\s+[—–]\s+\S", t.shown):
+        # not a sentence, such as a dateline, and not the document's title
+        if len(t.shown) <= LABEL_LENGTH and t.tag not in TITLE_TAGS \
+                and re.match(r"[A-Z][A-Z0-9&]+(?:\s[A-Z0-9&]+)*\s+[—–]\s+\S", t.shown):
             yield t.pos, t.source
 
 

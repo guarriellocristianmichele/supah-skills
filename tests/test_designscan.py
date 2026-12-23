@@ -462,6 +462,22 @@ class Php(unittest.TestCase):
     def test_the_class_example_of_issue_95(self):
         self.assertEqual(self.hits("app", "Support", "Facts.php"), [(9, "middot-meta", 'implode(" · ", [$a, $b])')])
 
+    def test_the_title_of_a_livewire_page_gives_no_hit(self):
+        page = "<?php\nreturn view('a')\n  ->layout('b', ['c' => $c])\n  ->title($a . ' · ' . __('Files'));\n"
+        self.assertEqual(self.matches(page), [])
+        self.assertEqual(self.matches("<?php\nreturn $this->view('a')->title($a . ' · ' . $b);\n"), [])
+        self.assertEqual(self.matches("<?php\nNotification::make()->title($a . ' · ' . $b)->send();\n"), ["$a . ' · ' . $b"])
+
+    def test_text_built_for_a_terminal_gives_no_hit(self):
+        for head in ("use Illuminate\\Console\\Command;\nclass A extends Command", "use Symfony\\Component\\Console\\Helper\\Table;\nclass A",
+                     "use Symfony\\Component\\Console\\Formatter\\OutputFormatter;\nclass A implements Formatter"):
+            code = "<?php\n" + head + " { function a() { $line = $a . ' · ' . $b; return implode(' · ', $c); } }\n"
+            self.assertEqual(self.matches(code), [], head)
+        for text in ("'- **Level:** ' . $a . ' · ' . $b", "' · debt: `' . $a . '`'", '"## $a · $b"'):
+            self.assertEqual(self.matches("<?php\n$x[] = %s;\n" % text), [], text)
+        page = "<?php\nuse Symfony\\Component\\Console\\Output\\BufferedOutput;\nclass A extends Page { function a() { return $a . ' · ' . $b; } }\n"
+        self.assertEqual(self.matches(page), ["$a . ' · ' . $b"])
+
     def test_every_built_form_in_and_out_of_a_ui_folder(self):
         self.assertEqual(self.hits("app", "Enums", "Size.php"), [
             (15, "middot-meta", "$this->name . ' · ' . $stock . ' pieces'"),
@@ -608,6 +624,46 @@ class BuiltText(unittest.TestCase):
                                               "dialog.info(a + ' · ' + c); setError(`${a} · ${c}`);\n"),
                          ["a + ' · ' + b", "`${a} · ${b}`", "a + ' · ' + c", "`${a} · ${c}`"])
 
+    def test_a_nextjs_page_metadata_gives_no_hit_and_what_follows_is_read(self):
+        title = "title: `${a} · ${b}`, description: [a, b].join(' · ')"
+        for header in ("export const metadata = { %s }", "export const metadata: Metadata = { openGraph: { %s } };",
+                       "export const metadata = createMetadata({ %s })",
+                       "export function generateMetadata({ params }) { const { a, b } = params; return { %s }; }",
+                       "export async function generateMetadata({ params }: Props): Promise<Metadata> {\n  return { %s }\n}",
+                       "export const generateMetadata = async ({ params }: Props): Promise<Metadata> => ({ %s });"):
+            page = header % title + "\n\nfunction Page() { return show(`${c} · ${d}`) }\n"
+            self.assertEqual(self.matches("page.tsx", page), ["`${c} · ${d}`"], header)
+        self.assertEqual(self.matches("a.tsx", "const metadata = { label: `${a} · ${b}` };\n"), ["`${a} · ${b}`"])
+
+    def test_a_title_given_to_a_frameworks_head_gives_no_hit(self):
+        title = "title: `${a} · ${b}`"
+        for name, head in (("a.tsx", "createFileRoute('/a')({ head: () => ({ meta: [{ %s }] }), component: Page })"),
+                           ("a.tsx", "createFileRoute('/a')({ head: ({ data }) => { return { meta: [{ %s }] } }, b })"),
+                           ("a.tsx", "export const meta = ({ data }) => [{ %s }];"),
+                           ("a.tsx", "export function meta({ data }: Args) { return [{ %s }] }"),
+                           ("a.ts", "useHead({ %s });"), ("a.ts", "useSeoMeta({ %s })")):
+            self.assertEqual(self.matches(name, head % title + "\nshow(`${c} · ${d}`)\n"), ["`${c} · ${d}`"], head)
+        for text in ("table({ head: [`${a} · ${b}`] })", "x = { head: () => ({}), row: `${a} · ${b}` }",
+                     "const meta = `${a} · ${b}`;"):
+            self.assertEqual(self.matches("a.ts", text + "\n"), ["`${a} · ${b}`"], text)
+
+    def test_text_for_a_terminal_and_markdown_give_no_hit(self):
+        line = "const line = `${a} · ${b}`;\n"
+        for head in ("#!/usr/bin/env node\n", "import { Command } from 'commander';\n", 'import chalk from "chalk";\n',
+                     "import { Text } from 'ink';\n", "const pc = require('picocolors');\n", "import * as p from '@clack/prompts';\n"):
+            self.assertEqual(self.matches("a.ts", head + line), [], head)
+        self.assertEqual(self.matches("a.ts", "import { shrink } from './ink';\nimport { chalkboard } from 'boards';\n" + line),
+                         ["`${a} · ${b}`"])
+        for text in ("`**${a}** · ${b}`", "'- ' + a + ' · ' + b", "`## ${a} · ${b}`", "`run \\`${a}\\` · ${b}`"):
+            self.assertEqual(self.matches("a.ts", "x = %s;\n" % text), [], text)
+        for text in ("`${a} · ${b * 2}`", "`${a} - ${b} · ${c}`", "`#${a} · ${b}`", "`${[a, b].join(`-`)} · ${c}`"):
+            self.assertEqual(self.matches("a.ts", "x = %s;\n" % text), [text], text)
+
+    def test_the_title_of_a_head_component_is_the_documents(self):
+        for name in ("Head", "Helmet", "Seo", "NextSeo", "SEO"):
+            self.assertEqual(self.matches("a.tsx", "const A = () => <%s title={`${a} · ${b}`} />;\n" % name), [], name)
+        self.assertEqual(self.matches("a.tsx", "const A = () => <Heading title={`${a} · ${b}`} />;\n"), ["`${a} · ${b}`"])
+
     def test_an_attribute_counts_when_a_component_can_show_it(self):
         self.assertEqual(self.matches("a.tsx", "const A = () => <Card key={`${a}·${b}`} title={`${a} · ${b}`}>"
                                                "<img alt={a + ' · ' + b} title={a + ' · ' + b} /></Card>;\n"),
@@ -736,9 +792,28 @@ class Regressions(unittest.TestCase):
                                  ".btn { color: #fafafa; background: #ff6c36; }\n")
         self.assertEqual([r for r, _ in got], ["low-contrast"])
 
+    def test_a_dash_after_a_capital_word_is_a_label_only_when_short_and_on_the_page(self):
+        self.assertEqual([r for r, _ in self.hits("a.html", "<p>STATUS — shipped</p>\n")], ["word-dash-label"])
+        self.assertEqual(self.hits("a.html", "<title>ALITA — your chief of staff</title>\n"), [])
+        self.assertEqual(self.hits("a.html", "<p>MEXICO CITY — Mexico has accused three fashion brands of using patterns "
+                                             "that belong to its indigenous peoples, its culture ministry said.</p>\n"), [])
+
     def test_arrows_drawing_a_flow_are_not_glued_to_a_label(self):
         self.assertEqual(self.hits("a.html", '<div class="flow-arrow">→ observation →</div>\n'), [])
         self.assertEqual([r for r, _ in self.hits("a.html", '<a href="/docs">Read the guide →</a>\n')], ["glued-arrow"])
+        # what follows is what the arrow points at: a path through menus, a step of a drawing, a table of terms
+        for name, text in (("a.html", "<li>Open Settings → <b>Connectors</b> → <b>Add</b>.</li>"),
+                           ("a.html", "<p>Settings &rarr;&nbsp;<em>Users</em></p>"),
+                           ("a.html", "<svg><text x='4'>key ↗</text></svg>"),
+                           ("a.tsx", "const A = () => <div>send {n}B →{' '}<b>{ack}</b></div>;"),
+                           ("a.tsx", "const A = () => <svg><text x={4}>{key} →</text></svg>;"),
+                           ("a.blade.php", "<p>{{ $menu }} → <strong>{{ $item }}</strong></p>")):
+            self.assertEqual(self.hits(name, text + "\n"), [], text)
+        for name, text in (("a.tsx", "const A = () => <p><a>{name} →</a> <b>{size}</b></p>;"),
+                           ("a.tsx", "const A = () => <a>{name} {'→'}</a>;"),
+                           ("a.html", "<p><a>Next →</a><b>Two</b></p>"),
+                           ("a.html", "<a>Build it free →<svg viewBox='0 0 1 1'></svg></a>")):
+            self.assertEqual([r for r, _ in self.hits(name, text + "\n")], ["glued-arrow"], text)
 
     def test_custom_property_named_border_left_is_not_a_stripe(self):
         self.assertEqual(self.hits("a.css", ":root { --ifm-blockquote-border-left-width: 2px; border-radius: 4px; }\n"), [])

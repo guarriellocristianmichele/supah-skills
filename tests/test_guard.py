@@ -197,6 +197,62 @@ class DesignSystem(unittest.TestCase):
         self.assertEqual((out.returncode, out.stderr), (0, ""))
 
 
+class PhpDesign(unittest.TestCase):
+    """Blade templates and PHP classes get the design reflexes next to the code findings, on the new lines."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.app = os.path.join(HOME, "laravel")
+        os.makedirs(cls.app)
+        open(os.path.join(cls.app, "composer.json"), "w").close()
+
+    def save(self, rel, text, added=None):
+        path = os.path.join(self.app, *rel.split("/"))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+        if added is None:
+            return run("post", write(path, text))
+        return run("post", {"tool_name": "Edit", "tool_input": {"file_path": path, "old_string": "",
+                                                                 "new_string": added}})
+
+    def assertSilent(self, out):
+        self.assertEqual((out.returncode, out.stdout, out.stderr), (0, "", ""))
+
+    def test_a_blade_file_names_only_the_middot_of_the_new_line(self):
+        old = "<p>{{ $item->name }} · {{ $item->size }}</p>\n"
+        added = "<p>{{ $order->city }} · {{ $order->date }}</p>\n"
+        out = self.save("resources/views/order.blade.php", old + added, added)
+        self.assertEqual(out.returncode, 2, out.stderr)
+        self.assertEqual(len(out.stderr.strip().splitlines()), 1)
+        self.assertIn('slop-guard order.blade.php: middot-meta "{{ $order->city }} · {{ $order->date }}". ', out.stderr)
+        self.assertNotIn("$item", out.stderr)
+
+    def test_code_and_design_findings_of_a_php_class_come_in_one_line(self):
+        out = self.save("app/Filament/OrderResource.php",
+                        "<?php\n\nclass OrderResource\n{\n    // TODO: implement the filters\n"
+                        "    public function facts($a, $b)\n    {\n        return implode(' · ', [$a, $b]);\n    }\n}\n")
+        self.assertEqual(out.returncode, 2, out.stderr)
+        self.assertEqual(len(out.stderr.strip().splitlines()), 1)
+        self.assertIn("placeholder \"TODO: implement the filters\"; middot-meta \"implode(' · ', [$a, $b])\". ", out.stderr)
+
+    def test_a_php_edit_leaves_the_old_middot_alone(self):
+        added = "    public function total($a)\n    {\n        return $a * 2;\n    }\n"
+        self.assertSilent(self.save("app/Facts.php", "<?php\n\nclass Facts\n{\n    public function facts($a, $b)\n    {\n"
+                                    "        return \"$a · $b\";\n    }\n\n" + added + "}\n", added))
+
+    def test_clean_blade_and_php_writes_and_php_tests_are_silent(self):
+        middot = "<?php\n\nclass Facts\n{\n    public function facts($a, $b)\n    {\n        return \"$a · $b\";\n    }\n}\n"
+        self.assertSilent(self.save("resources/views/clean.blade.php",
+                                    "@section('title', 'Orders · Shop')\n{{-- name · size --}}\n<p>{{ $item->name }}</p>\n"))
+        self.assertSilent(self.save("app/Clean.php", middot.replace(" · ", ", ")))
+        self.assertSilent(self.save("tests/Feature/FactsTest.php", middot))
+        self.assertSilent(self.save("database/migrations/2026_01_01_facts.php", middot))
+
+    def test_a_view_format_the_scanner_cannot_read_is_silent(self):
+        self.assertSilent(self.save("templates/order.html.twig", "<p>{{ item.name }} · {{ item.size }}</p>\n"))
+
+
 class MalformedInput(unittest.TestCase):
     """A hook that crashes prints a traceback into the session; bad input is not the writer's slop."""
 

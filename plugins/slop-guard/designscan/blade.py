@@ -1,16 +1,20 @@
-"""Blade templates for designscan.py: where the values, directives and PHP of a template are. Stdlib only.
+"""Blade and PHP templates for designscan.py: where their values, directives and PHP are. Stdlib only.
 
 PHP inside markup holds `->`, `=>`, comparisons and quotes, which read as the end of a tag or of an attribute.
 read() finds each construct (an echo, a directive with its arguments, a PHP block) and gives the template's
 shape: the same text at the same offsets with every construct filled in, so a pattern for markup runs on the
 shape and what it found is sliced from the text. textnodes.py reads the nodes of the shape and asks the
-constructs what each one shows; the PHP in them is cut into atoms (php_atoms) for builtstrings.py.
+constructs what each one shows; phpcode.py reads the PHP in them. In a plain PHP file only the PHP tags are
+constructs, so a class is one construct and has no markup.
 """
 import re
 from collections import namedtuple
 
+import phpcode
+from phpcode import VALUE
+
 EXT = ".blade.php"
-VALUE = "\ufffc"  # as in textnodes.py
+PHP_EXT = ".php"
 START, FILL = "\u16a0", "\u16a1"  # a construct in the shape: letters, so it is a word in a tag, a class or a script
 
 # start, end: its place. name: a directive's name in lower case, "" for an echo or a PHP tag. shown: what it puts on
@@ -23,6 +27,8 @@ Construct = namedtuple("Construct", "start end name shown code boundary title un
 Template = namedtuple("Template", "text shape constructs")
 
 OPENER = re.compile(r"@?(?:\{\{\{|\{\{(?!--)|\{!!)|\{\{--|<\?(?:php\b|=)|@@\w+|(?<!\w)@\w+(?:::\w+)?")
+PHP_TAG = re.compile(r"<\?(?:php\b|=|(?=\s))", re.I)
+PRINTS = re.compile(r"(?<![\w$>:\\])(?:echo|print|printf|the_\w+|_ex?|esc_\w+_e)\b")  # the_title() and _e() of WordPress
 ARGUMENTS = re.compile(r"[ \t]*\(")
 CLOSER = {"{{{": "}}}", "{{": "}}", "{!!": "!!}"}
 # each alternative goes on to the end when it never closes, so no text is read twice
@@ -46,15 +52,9 @@ BOUNDARY = {"extends", "section", "show", "stop", "append", "overwrite", "push",
             "prependonce", "slot", "component", "componentfirst"}
 
 
-def read(text):
-    """The Template of a Blade file."""
-    return _Reader(text).template()
-
-
-def php_atoms(text, start, end):
-    """The strings and comments of PHP code, as the atoms of builtstrings.Code: a comment shows nothing."""
-    return [(m.start(), m.end(), [(m.start() + 1, m.end() - 1, None)] if m.group(0)[0] in "'\"" else [])
-            for m in PHP.finditer(text, start, end)]
+def read(text, ext=EXT):
+    """The Template of a Blade file, or of a PHP file."""
+    return _Reader(text, OPENER if ext == EXT else PHP_TAG).template()
 
 
 def class_strings(text, start, end):
@@ -75,8 +75,8 @@ def class_strings(text, start, end):
 
 
 class _Reader:
-    def __init__(self, text):
-        self.text = text
+    def __init__(self, text, opener):
+        self.text, self.opener = text, opener
         self.last = {closer: text.rfind(closer) for closer in ("--}}", "}}}", "}}", "!!}", "@endphp")}
         self.blocks = {name.lower() for name in re.findall(r"@end(\w+)", text)}
         self.unclosed = 0
@@ -84,7 +84,7 @@ class _Reader:
     def template(self):
         text, shape, constructs, i, copied = [], [], {}, 0, 0
         while True:
-            m = OPENER.search(self.text, i)
+            m = self.opener.search(self.text, i)
             if not m:
                 break
             i = m.end()
@@ -116,9 +116,10 @@ class _Reader:
         """The Construct that m opens, or None when it is text."""
         start, i, opener = m.start(), m.end(), m.group(0)
         if opener.startswith("<?"):
-            end = self.text.find("?>", i)
-            end, stop = (len(self.text), len(self.text)) if end < 0 else (end + 2, end)
-            return Construct(start, end, "", VALUE if opener == "<?=" else "", (i, stop))
+            php = phpcode.read(self.text, i, len(self.text))
+            stop = php.codes[-1][1]
+            prints = opener == "<?=" or PRINTS.search(self.text, i, stop)
+            return Construct(start, php.end, "", VALUE if prints else "", (i, stop))
         if opener.startswith("@@"):
             return None
         closer = CLOSER.get(opener.lstrip("@"))

@@ -1,12 +1,13 @@
 """Strings that code builds with a middot in them, for designscan.py's middot-meta. Stdlib only.
 
 A separator between values is often not in the page's markup but in its code: passed to join or implode, or
-between the values of a template literal or a concatenation. read() finds those strings in code that a reader
+between the values of a template literal, a concatenation or a sprintf format. read() finds those strings in code that a reader
 of the language has cut into atoms, and the spans of code whose text the page does not show: exceptions,
 logs, console output and the document's title.
 
 A language gives its atoms and its concatenation operator (Code); the rest is common to the C-like grammars,
-so `->` and `::` are member access and `Arr::join(` is a call to join.
+so `->` and `::` are member access and `Arr::join(` is a call to join. PHP adds its own calls for developers: the
+output of a console command, the log and dump helpers, and the message an exception class builds.
 """
 import bisect
 import html
@@ -28,6 +29,8 @@ TOKEN = re.compile(r"(?:[^\W\d]|\$)[\w$]*|\d+(?:\.\d+)?\w*|\?\?=?|\?\.(?!\d)|\?-
 TITLE = re.compile(r"<title\b", re.I)
 MAX_SOURCE = 1000  # characters of a built string's source; a hit prints 120, and `x.join().join()` repeats itself
 JOINS = {"join", "implode"}
+FORMATS = {"sprintf", "vsprintf", "printf", "vprintf"}
+CONVERSION = re.compile(r"%(?:\d+\$)?(?:[-+ 0]|'.)*\d*(?:\.\d+)?[bcdeEfFgGosuxX]")
 # words that start or cut a statement, so no value before them belongs to the string after them
 STATEMENT = {"return", "case", "const", "let", "var", "else", "do", "in", "of", "instanceof", "throw", "yield",
              "default", "export", "echo", "print"}
@@ -41,6 +44,19 @@ LOGGER = re.compile(r"(?:(?:await|void)\s+)?\\?(?:[\w$#]+(?:\(\))?\s*(?:\??\.|\?
                     r"(?:(console|process\s*\.\s*std(?:out|err))|(?:[\w$#]*(?:Log|Logger|_log|_logger)|[_$#]*(?:log|logger|winston|pino|consola)))"
                     r"(?:\(\))?\s*(?:\??\.|\??->|::)")
 EXCEPTION = re.compile(r"(?:[A-Z]\w*)?(?:Error|Exception)")
+# PHP only
+CONCAT_PHP = "."
+HELPERS = {"logger", "info", "error_log", "syslog", "trigger_error", "user_error", "dump", "dd", "ddd", "ray",
+           "var_dump", "print_r"}  # called by name alone: Laravel's info() logs
+COMMAND = re.compile(r"\bextends\s+[\w\\]*Command\b|\bArtisan::command\s*\(")
+CONSOLE = LEVELS | {"line", "comment", "question", "table", "ask", "anticipate", "confirm", "choice", "secret",
+                    "writeln", "note", "caution", "text", "title", "section", "listing", "definitionlist", "block",
+                    "intro", "outro", "spin", "task", "twocolumndetail", "bulletlist", "setmessage", "select",
+                    "multiselect", "suggest", "search", "progress"}
+CONSOLE_OUTPUT = re.compile(r"\$(?:this\s*->\s*)?(?:command|output|io|components)\s*->")
+THIS = re.compile(r"\$this\s*->")
+EXCEPTION_CLASS = re.compile(r"\bclass\s+\w+\s+extends\s+[\w\\]*(?:Exception|Error)\b")
+OWN_MESSAGE = re.compile(r"parent\s*::\s*__construct|new\s+(?:self|static)")
 DOCUMENT_TITLE = re.compile(r"(?:window\s*\.\s*)?document\s*\.\s*title\s*")
 
 
@@ -49,10 +65,12 @@ def read(text, codes):
     spans whose text the page does not show. A built string in such a span is still in built."""
     built, unseen = [], []
     middots = [m.start() for m in SEPARATOR.finditer(text)]
+    php = middots and any(code.concat == CONCAT_PHP for code in codes)
+    command, exception = php and COMMAND.search(text), php and EXCEPTION_CLASS.search(text)
     for code in codes:
         i = bisect.bisect_left(middots, code.start)
         if i < len(middots) and middots[i] < code.end:
-            parser = _Parser(text, code)
+            parser = _Parser(text, code, command, exception)
             built += parser.built
             unseen += parser.unseen
     return built, unseen
@@ -61,6 +79,13 @@ def read(text, codes):
 def separators(text, spans):
     """The offsets of the middots written in these spans."""
     return {m.start() for a, b in spans for m in SEPARATOR.finditer(text, a, b)}
+
+
+def conversions(text, start, end):
+    """The pieces of a sprintf format: VALUE for each conversion."""
+    values = [m.span() for m in CONVERSION.finditer(text, start, end)]
+    ends = [start] + [i for span in values for i in span] + [end]
+    return [(a, b, VALUE if i % 2 else None) for i, (a, b) in enumerate(zip(ends, ends[1:]))]
 
 
 def literal(source):
@@ -73,8 +98,8 @@ class _Frame:
     """What is open between two brackets: the operand being read, the chain it belongs to and the call that
     opened the bracket."""
 
-    def __init__(self, start=0, joins=False, unseen=False):
-        self.opened, self.joins, self.unseen = start, joins, unseen
+    def __init__(self, start=0, call="", unseen=False):
+        self.opened, self.joins, self.formats, self.unseen = start, call in JOINS, call in FORMATS, unseen
         self.chain = []  # finished operands: (start, end, pieces or None)
         self.start = self.end = self.pieces = None  # the operand being read
         self.after = "operator"  # what the last token was: operator, member, prefix, word, value
@@ -84,9 +109,10 @@ class _Frame:
 
 
 class _Parser:
-    def __init__(self, text, code):
+    def __init__(self, text, code, command=False, exception=False):
         self.text = text
         self.concat = code.concat
+        self.command, self.exception = command, exception  # PHP: the file's class is a console command, an exception
         self.built, self.unseen = [], []
         self.frames = [_Frame()]
         i = code.start
@@ -153,7 +179,7 @@ class _Parser:
         if bracket == "{" and frame.after in ("word", "value"):  # a block
             self.statement(frame, start)
         call = bracket == "(" and frame.after == "word"
-        self.frames.append(_Frame(start, call and frame.word.lower() in JOINS, call and self.for_developers(frame, start)))
+        self.frames.append(_Frame(start, frame.word.lower() if call else "", call and self.for_developers(frame, start)))
 
     def close(self, start, end):
         if len(self.frames) == 1:
@@ -173,8 +199,18 @@ class _Parser:
         """True for a call that raises, logs or prints."""
         if frame.word in ("log", "debug") or EXCEPTION.fullmatch(frame.word):
             return True
+        if self.concat == CONCAT_PHP and self.php_for_developers(frame, end):
+            return True
         logger = LOGGER.match(self.text, frame.start, min(end, frame.start + 200))
         return bool(logger) and (logger.group(1) is not None or frame.word in LEVELS)
+
+    def php_for_developers(self, frame, end):
+        """True for a PHP helper that logs or dumps, a console command's output and an exception's own message."""
+        word, alone = frame.word.lower(), self.text[frame.start:end].strip().lstrip("\\") == frame.word
+        if alone and word in HELPERS or self.exception and OWN_MESSAGE.fullmatch(self.text[frame.start:end].strip()):
+            return True
+        return word in CONSOLE and bool(CONSOLE_OUTPUT.match(self.text, frame.start) or self.command and (
+            alone or THIS.match(self.text, frame.start)))
 
     def operand(self, frame):
         if frame.start is not None:
@@ -195,6 +231,8 @@ class _Parser:
             return
         pieces = [p for start, end, pieces in chain for p in pieces or [(start, end, VALUE)]]
         start, end = chain[0][0], chain[-1][1]
+        if len(pieces) == 1 and frame.formats and pieces[0][2] is None:
+            pieces = conversions(self.text, *pieces[0][:2])
         if len(pieces) == 1:
             if frame.joins and not frame.separator and separators(self.text, [pieces[0][:2]]):
                 frame.separator = pieces

@@ -756,6 +756,82 @@ class Regressions(unittest.TestCase):
 
 
 PLATFORMS = os.path.join(FIX, "platforms")
+UNREAD = os.path.join(PLATFORMS, "unread")
+
+
+class UnreadFormats(unittest.TestCase):
+    """A view format the scanner cannot read is named and counted, never passed over as clean."""
+
+    def test_a_file_scan_names_an_unread_view_and_still_scans_the_rest(self):
+        twig, page = os.path.join(UNREAD, "templates", "card.html.twig"), os.path.join(FIX, "dup-a.tsx")
+        alone, both = run("--json", page), run("--json", twig, page)
+        self.assertEqual((both.returncode, both.stdout), (2, alone.stdout))
+        self.assertEqual(both.stderr.splitlines(),
+                         ["designscan.py: %s: .twig is a view format the scanner cannot read" % twig])
+
+    def test_other_types_are_skipped_as_before(self):
+        with tempfile.TemporaryDirectory() as d:
+            for name in ("tool.py", "data.json", "database.yml.erb"):
+                path = write(d, name, "a = 1\n")
+                out = run(path)
+                self.assertEqual((out.returncode, out.stdout, out.stderr),
+                                 (0, "%s: skipped, not a frontend source file\n" % path, ""), name)
+
+    def test_a_missing_view_is_reported_as_missing(self):
+        out = run("no/such/page.twig")
+        self.assertEqual((out.returncode, out.stderr), (2, "designscan.py: no/such/page.twig: no such file\n"))
+
+    def test_surfaces_counts_the_unread_views_by_extension(self):
+        with tempfile.TemporaryDirectory() as d:
+            inv = os.path.join(d, "surfaces.json")
+            out = run("surfaces", "--out", inv, cwd=UNREAD)
+            with open(inv, encoding="utf-8") as f:
+                data = json.load(f)
+        self.assertEqual((out.returncode, out.stdout.strip().split("; ")[:2]), (0, [
+            "1 surfaces, 0 shared units, 1 frontend files (directories)", "unread: .erb 2, .twig 1"]), out.stdout)
+        self.assertEqual(data["unread"], {".erb": 2, ".twig": 1})
+        self.assertEqual(data["unread_files"], ["app/views/orders/index.html.erb", "app/views/orders/show.html.erb",
+                                                "templates/card.html.twig"])
+
+    def test_surfaces_names_unread_views_under_the_root_it_was_given(self):
+        data = json.loads(run("surfaces", UNREAD).stdout)
+        self.assertTrue(all(os.path.isfile(f) for f in data["unread_files"]), data["unread_files"])
+
+    def test_the_inventory_scan_and_its_summary_name_the_unread_formats(self):
+        with tempfile.TemporaryDirectory() as d:
+            inv, hits = os.path.join(d, "surfaces.json"), os.path.join(d, "hits.json")
+            run("surfaces", "--out", inv, cwd=UNREAD)
+            scanned = run("--surfaces", inv, "--out", hits, cwd=UNREAD)
+            again = run("hits", hits)
+        line = "not read, in view formats the scanner cannot read: .erb 2, .twig 1"
+        self.assertEqual((scanned.returncode, scanned.stderr), (0, ""))
+        for out in (scanned, again):
+            self.assertIn(line, out.stdout.splitlines())
+
+    def test_a_project_the_scanner_reads_whole_names_no_unread_format(self):
+        with tempfile.TemporaryDirectory() as d:
+            inv, hits = os.path.join(d, "surfaces.json"), os.path.join(d, "hits.json")
+            counts = run("surfaces", os.path.join(PLATFORMS, "next"), "--out", inv).stdout
+            summary = run("--surfaces", inv, "--out", hits).stdout
+            with open(inv, encoding="utf-8") as f:
+                data = json.load(f)
+        self.assertEqual((data["unread"], data["unread_files"]), ({}, []))
+        self.assertNotIn("unread", counts)
+        self.assertNotIn("not read", summary)
+
+    def test_an_audit_with_an_unread_format_is_partial_and_its_worker_greps_and_renders(self):
+        audit = doc("skills", "ai-slop-design", "AUDIT.md")
+        report = audit.split("9. **Report**", 1)[1].split("\n**Completion.**", 1)[0]
+        self.assertIn("`PARTIAL: 14/14 surfaces · unread by the scanner: .twig 12, .erb 3`", report)
+        self.assertIn("One unread file is enough, even with every row judged", report)
+        self.assertIn("names every unread format", audit.split("**Completion.**", 1)[1])
+        brief = audit.split("give each this brief:", 1)[1].split("\n6. ", 1)[0]
+        for rule, char in (("middot-meta", "·"), ("glued-arrow", "→"), ("word-dash-label", "—"),
+                           ("emoji-icon", "emoji"), ("numbered-markers", "`01`")):
+            self.assertRegex(brief, "%s[^;,]*`%s`" % (char, rule))
+        self.assertLess(brief.index("Then render"), brief.index("Only then give each match one verdict"))
+        self.assertIn("**unread format**", doc("skills", "ai-slop-design", "SKILL.md").split("exit 2 when", 1)[1])
+        self.assertIn("**Unread format**:", doc("GLOSSARY.md"))
 
 
 def inventory(name):

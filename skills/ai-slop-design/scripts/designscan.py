@@ -55,6 +55,8 @@
 A reflex is a design choice that appears whatever the subject. The scanner reads HTML, CSS,
 SCSS, JSX/TSX, Vue, Svelte and Astro source: class strings (class, className, :class, cn,
 clsx, twMerge, cva), CSS declarations and style objects, and visible text. It never renders.
+An interpolation in braces is part of the text that holds it, so the text rules also match a
+separator, an arrow or an emoji next to a value, and a hit prints the source as written.
 A file that is not UTF-8 is read as cp1252 (or Latin-1), and the scan names it with the encoding.
 
 Tiers: S = one hit is enough; M = fix unless there is a keep reason; W = review only.
@@ -73,6 +75,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import learn  # noqa: E402  (a copy of ai-slop-prose's learn.py, kept equal by release.py --sync)
+import textnodes  # noqa: E402  (text nodes and the values in them)
 EXTS = {".html", ".htm", ".css", ".scss", ".less", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".vue", ".svelte", ".astro"}
 STYLE_EXTS = {".css", ".scss", ".less"}
 MARKUP_EXTS = {".html", ".htm", ".vue", ".svelte", ".astro"}
@@ -124,7 +127,7 @@ class Source:
         self.lines = text.split("\n")
         self.classes = list(self._classes())
         self.css = list(self._css())
-        self.texts = list(self._texts())
+        self.texts = [] if self.ext in STYLE_EXTS else textnodes.read(text, self.ext)
         self._prose = None
 
     def line_of(self, pos):
@@ -165,24 +168,13 @@ class Source:
             g = 1 if m.group(1) is not None else 2
             yield m.start(g), m.group(g)
 
-    def _texts(self):
-        """Visible text nodes in markup and JSX: what sits between a tag's `>` and the next `<`."""
-        if self.ext in STYLE_EXTS:
-            return
-        blanked = STYLE_BLOCK.sub(lambda m: " " * len(m.group(0)), self.text)
-        blanked = re.sub(r"<script\b.*?</script>", lambda m: " " * len(m.group(0)), blanked, flags=re.S | re.I)
-        blanked = re.sub(r"<!--.*?-->", lambda m: " " * len(m.group(0)), blanked, flags=re.S)
-        for m in re.finditer(r"(?<![=\-])>([^<>{}=;]+)<", blanked):
-            if m.group(1).strip():
-                yield m.start(1) + len(m.group(1)) - len(m.group(1).lstrip()), m.group(1).strip()
-
     def in_prose(self, pos):
         """True when pos sits in a comment or in visible text, where `#169` names an issue, not a colour."""
         if self._prose is None:
             spans = [m.span() for m in BLOCK_COMMENT.finditer(self.text)]
             if self.ext != ".css":
                 spans += [m.span() for m in LINE_COMMENT.finditer(self.text)]
-            spans += [(start, start + len(text)) for start, text in self.texts]
+            spans += [span for t in self.texts for span in t.plain]
             self._prose = bytearray(len(self.text))
             for start, end in spans:
                 self._prose[start:end] = b"\1" * (end - start)
@@ -632,7 +624,7 @@ def r_icon_card_grid(src):
 
 @rule("layout", "W")
 def r_numbered_markers(src):
-    marks = [(pos, t) for pos, t in src.texts if re.fullmatch(r"0[1-9]\.?", t)]
+    marks = [(t.pos, t.source) for t in src.texts if re.fullmatch(r"0[1-9]\.?", t.source)]
     marks += [(m.start(), m.group(1)) for m in re.finditer(r"""(?<![\w-])['"](0[1-9])['"]""", src.text)
               if src.ext not in STYLE_EXTS]
     if len({t.rstrip(".") for _, t in marks}) >= 2:
@@ -645,7 +637,7 @@ STAT = re.compile(r"\d[\d.,]*\s*[%+×xkKMB]+|\d+/\d+|\$\d[\d.,]*[kKMB]?\+?")
 
 @rule("layout", "W")
 def r_stat_banner(src):
-    stats = [(pos, t) for pos, t in src.texts if STAT.fullmatch(t)]
+    stats = [(t.pos, t.source) for t in src.texts if STAT.fullmatch(t.source)]
     for i in range(len(stats) - 2):
         if src.line_of(stats[i + 2][0]) - src.line_of(stats[i][0]) <= 20:
             yield stats[i][0], " · ".join(t for _, t in stats[i:i + 3])
@@ -689,33 +681,38 @@ EMOJI = "[\U0001f300-\U0001faff\u2600\u2601\u2614\u2615\u26a0\u26a1\u26d4\u2705\
 
 @rule("glyph", "M")
 def r_emoji_icon(src):
-    for pos, t in src.texts:
-        if re.match(EMOJI, t) or (re.search(EMOJI, t) and len(t.split()) <= 4):
-            yield pos, t
+    for t in src.texts:
+        if re.match(EMOJI, t.shown) or (re.search(EMOJI, t.shown) and len(t.shown.split()) <= 4):
+            yield t.pos, t.source
     for m in re.finditer(r"""\b(?:icon|emoji)\s*:\s*['"`](%s[^'"`]*)['"`]""" % EMOJI, src.text):
         yield m.start(), m.group(1)
 
 
+# a middot between words with space around it, next to a value, or at the edge of a node, where a tag follows
+MIDDOT = re.compile(r"\S\s+·\s+\S|{v}\s*·|·\s*\$?{v}|^·|·$".replace("{v}", textnodes.VALUE))
+
+
 @rule("glyph", "W")
 def r_middot_meta(src):
-    for pos, t in src.texts:
-        if re.search(r"\S\s+·\s+\S", t) and len(t) <= 100:
-            yield pos, t
+    for t in src.texts:
+        shown = " ".join(t.shown.split())
+        if MIDDOT.search(shown) and len(shown) <= 100 and shown.strip("· ") and t.tag not in ("title", "TITLE"):
+            yield t.pos, t.source
 
 
 @rule("glyph", "W")
 def r_glued_arrow(src):
-    for pos, t in src.texts:
+    for t in src.texts:
         # a label that ends in an arrow; text that also starts with one draws a flow
-        if re.search(r"(?:→|↗|&rarr;)$", t) and len(t) > 1 and not re.match(r"(?:→|↗|&rarr;)", t):
-            yield pos, t
+        if re.search(r"[→↗]$", t.shown) and not re.match(r"[→↗]", t.shown):
+            yield t.pos, t.source
 
 
 @rule("glyph", "W")
 def r_word_dash_label(src):
-    for pos, t in src.texts:
-        if re.match(r"[A-Z][A-Z0-9&]+(?:\s[A-Z0-9&]+)*\s+[—–]\s+\S", t):
-            yield pos, t
+    for t in src.texts:
+        if re.match(r"[A-Z][A-Z0-9&]+(?:\s[A-Z0-9&]+)*\s+[—–]\s+\S", t.shown):
+            yield t.pos, t.source
 
 
 @rule("glyph", "W")

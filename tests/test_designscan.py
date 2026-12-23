@@ -199,6 +199,140 @@ class Catalogue(unittest.TestCase):
         self.assertEqual([(h["line"], h["rule"]) for h in r["hits"]], [(2, "reflex-font")])
 
 
+class DynamicText(unittest.TestCase):
+    """Text whose values are expressions: an interpolation is part of the text node that holds it."""
+
+    TEXT_RULES = ("middot-meta", "glued-arrow", "word-dash-label", "emoji-icon")
+
+    def fixture(self, name):
+        r, _ = scan(os.path.join(FIX, "dynamic", name))
+        return [(h["line"], h["rule"], h["match"]) for h in r["hits"] if h["rule"] in self.TEXT_RULES]
+
+    def matches(self, name, text):
+        with tempfile.TemporaryDirectory() as d:
+            r, _ = scan(write(d, name, text))
+        return [(h["rule"], h["match"]) for h in r["hits"] if h["rule"] in self.TEXT_RULES]
+
+    def test_react(self):
+        self.assertEqual(self.fixture("order.tsx"), [
+            (6, "middot-meta", "{item.name} · {item.size}"),
+            (7, "middot-meta", "· {item.size}"),
+            (8, "middot-meta", "{items.filter((i) => i.stock > 0).length} &middot; in stock"),
+            (10, "glued-arrow", "{item.name} →"),
+            (11, "word-dash-label", "STATUS — {item.size}"),
+            (12, "emoji-icon", "🚀 {item.name}")])
+
+    def test_vue(self):
+        self.assertEqual(self.fixture("Order.vue"), [
+            (7, "middot-meta", "{{ item.name }} · {{ item.size }}"),
+            (8, "middot-meta", "· {{ item.size }}"),
+            (9, "middot-meta", '{{ item.stock > 0 ? "yes" : "no" }} &#183; in stock'),
+            (11, "glued-arrow", "{{ item.name }} →"),
+            (12, "word-dash-label", "STATUS — {{ item.size }}"),
+            (13, "emoji-icon", "🚀 {{ item.name }}")])
+
+    def test_svelte(self):
+        self.assertEqual(self.fixture("Order.svelte"), [
+            (6, "middot-meta", "{item.name} · {item.size}"),
+            (7, "middot-meta", "· {item.size}"),
+            (8, "middot-meta", "{item.stock} &#xB7; in stock"),
+            (10, "glued-arrow", "{item.name} →"),
+            (11, "word-dash-label", "STATUS — {item.size}"),
+            (12, "emoji-icon", "🚀 {item.name}")])
+
+    def test_astro(self):
+        self.assertEqual(self.fixture("order.astro"), [
+            (6, "middot-meta", "{item.name} · {item.size}"),
+            (7, "middot-meta", "· {item.size}"),
+            (8, "middot-meta", "{i.name} &middot; in stock"),
+            (10, "glued-arrow", "{item.name} →"),
+            (11, "word-dash-label", "STATUS — {item.size}"),
+            (12, "emoji-icon", "🚀 {item.name}")])
+
+    def test_angular_template_file(self):
+        self.assertEqual(self.fixture("order.component.html"), [
+            (2, "middot-meta", "{{ item.name }} · {{ item.size }}"),
+            (3, "middot-meta", "· {{ item.size }}"),
+            (4, "middot-meta", "{{ item.stock }} &middot; in stock"),
+            (6, "glued-arrow", "{{ item.name }} →"),
+            (7, "word-dash-label", "STATUS — {{ item.size }}"),
+            (8, "emoji-icon", "🚀 {{ item.name }}")])
+
+    def test_angular_inline_template(self):
+        self.assertEqual(self.fixture("order.component.ts"), [
+            (6, "middot-meta", "{{ item().name }} · {{ item().size }}"),
+            (7, "middot-meta", "· {{ item().size }}"),
+            (8, "middot-meta", '{{ item().stock > 0 ? "yes" : "no" }} &middot; in stock'),
+            (10, "glued-arrow", "{{ item().name }} →"),
+            (11, "word-dash-label", "STATUS — {{ item().size }}"),
+            (12, "emoji-icon", "🚀 {{ item().name }}")])
+
+    def test_plain_html_and_its_title(self):
+        self.assertEqual(self.fixture("order.html"), [
+            (8, "middot-meta", "{{ item.name }} · {{ item.size }}"),
+            (9, "middot-meta", "· {{ item.size }}"),
+            (10, "middot-meta", "Red&nbsp;shirt &middot; {{ item.size }}"),
+            (12, "glued-arrow", "{{ item.name }} &rarr;"),
+            (13, "word-dash-label", "STATUS &mdash; {{ item.size }}"),
+            (14, "emoji-icon", "&#128640; {{ item.name }}")])
+
+    def test_titles_attributes_comments_and_code_give_no_hit(self):
+        for name in ("clean.tsx", "clean.html"):
+            r, code = scan(os.path.join(FIX, "dynamic", name))
+            self.assertEqual((name, code, r["hits"]), (name, 0, []))
+
+    def test_a_value_is_read_to_its_own_end(self):
+        nested = """{a && <b>Don't</b>} · {b ? "}" : `${c}`}"""
+        self.assertEqual(self.matches("a.tsx", "const A = () => <p>%s</p>;\n" % nested), [("middot-meta", nested)])
+        self.assertEqual(self.matches("a.html", "<p>{{ a['}}'] }} · {{ b }}</p>\n"),
+                         [("middot-meta", "{{ a['}}'] }} · {{ b }}")])
+
+    def test_a_string_alone_in_an_interpolation_is_its_text(self):
+        self.assertEqual(self.matches("a.tsx", 'const A = () => <p>{a}{" · "}{b} <i>{" "}→</i></p>;\n'),
+                         [("middot-meta", '{a}{" · "}{b}')])
+
+    def test_block_tags_and_comments_show_nothing(self):
+        self.assertEqual(self.matches("a.svelte", "<p>{#if a} · {/if}</p><p>{#if a}· {a}{/if}</p>\n"),
+                         [("middot-meta", "· {a}")])
+        self.assertEqual(self.matches("a.html", "<p>@if (a > 0) { · } @else { {{ a }} · {{ b }} }</p>\n"
+                                                "<p>Cart · <!-- -->2</p>\n<p>· · ·</p>\n"),
+                         [("middot-meta", "· } @else { {{ a }} · {{ b }}"), ("middot-meta", "Cart · 2")])
+
+    def test_markup_in_the_strings_of_a_script_is_read(self):
+        self.assertEqual(self.matches("a.js", "el.innerHTML = '<a>Docs →</a>';\n"
+                                              "const row = html`<ul>${xs.map((x) => html`<li>${x.a} · ${x.b}</li>`)}</ul>`;\n"),
+                         [("glued-arrow", "Docs →"), ("middot-meta", "${x.a} · ${x.b}")])
+
+    def test_a_colour_inside_a_value_is_not_prose(self):
+        use = '<p>{pick("#3b7a57")} is the colour of #169 &amp; more</p>'
+        with tempfile.TemporaryDirectory() as d:
+            r, _ = scan(write(d, "a.tsx", "const A = () => <>%s</>;\n" % (use * 5)))
+        self.assertEqual([h["match"].split()[0] for h in r["hits"] if h["rule"] == "untokened-colour"], ["#3b7a57"])
+
+    def test_source_that_never_closes_ends_the_scan_without_a_crash(self):
+        for name, text in (("a.tsx", "<p>{" * 3000), ("a.svelte", "{" * 20000), ("a.html", "<p>{{ " * 5000)):
+            self.assertEqual(self.matches(name, text), [])
+
+    def test_adjacent_comments_in_a_value_are_read_in_linear_time(self):
+        # run() stops the scan after 60 seconds; each comment that could match in two ways doubled the time
+        value = "{%sname}" % ("/**/" * 50)
+        self.assertEqual(self.matches("a.tsx", "const A = () => <p>%s · {b}</p>;\n" % value),
+                         [("middot-meta", (value + " · {b}")[:120])])
+        self.assertEqual(self.matches("a.tsx", "const A = () => <p>{/x/.test(a) ? a : b}·</p>;\n"),
+                         [("middot-meta", "{/x/.test(a) ? a : b}·")])
+        self.assertEqual(self.matches("a.tsx", "const A = () => <p>{/* a */ /* b */ // c\n} · {/* d */}</p>;\n"), [])
+
+    def test_a_keep_line_with_the_printed_match_resolves_the_hit(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = write(d, "a.tsx", "export const A = ({ a }) => (\n  <option>\n    {a.code} &middot;{\" \"}\n"
+                                     "    {a.name}\n  </option>\n);\n")
+            hit = scan(path)[0]["hits"][0]
+            keep = write(d, "keep.tsv", "middot-meta\t%s\tcontent\n" % hit["match"])
+            r, _ = scan(path, "--keep", keep)
+        self.assertEqual((hit["line"], hit["match"]), (3, '{a.code} &middot;{" "} {a.name}'))
+        self.assertEqual([h["kept"] for h in r["hits"]], ["content"])
+
+
 class Clean(unittest.TestCase):
     def test_human_pages_have_no_hits(self):
         for name in ("human.html", "human.css", "human.tsx", "human.vue"):

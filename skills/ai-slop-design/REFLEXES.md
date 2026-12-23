@@ -42,7 +42,13 @@ Each rule says what it matches, why it reads as a reflex, the keep reasons that 
 ## 5. glyph
 
 - `emoji-icon`: an emoji as an icon in a heading, nav item, list or `icon:` field. Fix: an icon from one consistent set, or no icon; words carry meaning.
-- `middot-meta`: `A · B · C` strings. Fix: the one fact that matters, or a list.
+- `middot-meta`: `A · B · C` strings, with words or values: `{name} · {size}`, `<b>{name}</b> · {size}`. Facts strung together because nothing decided which one this spot needs. Keep: `content` when a code and a name read as one entry, such as a select option. Fix, in this order:
+  1. Keep the fact this spot needs and drop the others.
+  2. A state goes in the design system's status label.
+  3. A date, a place or a quantity gets its own column or line.
+  4. The rest is plain text, in a sentence.
+
+  Turning every fact into a badge, or swapping the middot for a pipe, a bullet or a dash, is another reflex.
 - `glued-arrow`: `→` appended to link or button text. Fix: a verb that says where the link goes; an icon, if any, from the icon set and outside the label.
 - `word-dash-label`: `WORD — fragment` labels. Fix: a sentence-case label.
 - `pulsing-dot`: a small `animate-ping`/`animate-pulse` dot. Keep: `content` when it reports a live status. Fix: remove it.

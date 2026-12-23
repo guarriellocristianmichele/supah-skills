@@ -313,6 +313,15 @@ class DynamicText(unittest.TestCase):
         for name, text in (("a.tsx", "<p>{" * 3000), ("a.svelte", "{" * 20000), ("a.html", "<p>{{ " * 5000)):
             self.assertEqual(self.matches(name, text), [])
 
+    def test_adjacent_comments_in_a_value_are_read_in_linear_time(self):
+        # run() stops the scan after 60 seconds; each comment that could match in two ways doubled the time
+        value = "{%sname}" % ("/**/" * 50)
+        self.assertEqual(self.matches("a.tsx", "const A = () => <p>%s · {b}</p>;\n" % value),
+                         [("middot-meta", (value + " · {b}")[:120])])
+        self.assertEqual(self.matches("a.tsx", "const A = () => <p>{/x/.test(a) ? a : b}·</p>;\n"),
+                         [("middot-meta", "{/x/.test(a) ? a : b}·")])
+        self.assertEqual(self.matches("a.tsx", "const A = () => <p>{/* a */ /* b */ // c\n} · {/* d */}</p>;\n"), [])
+
     def test_a_keep_line_with_the_printed_match_resolves_the_hit(self):
         with tempfile.TemporaryDirectory() as d:
             path = write(d, "a.tsx", "export const A = ({ a }) => (\n  <option>\n    {a.code} &middot;{\" \"}\n"

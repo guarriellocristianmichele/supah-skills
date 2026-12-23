@@ -47,10 +47,11 @@ CODE = re.compile(
     r'''|[{}]|(?<![\w$)\]])<(?=[A-Za-z>])''', re.S)
 IN_TEMPLATE = re.compile(r"\\.|`|\$\{", re.S)
 MARKUP = re.compile(r"</?[A-Za-z][\w:-]*(?:\s[^<>]*)?/?>")
-JS_COMMENTS = re.compile(r"(?:\s|/\*.*?\*/|//[^\n]*(?:\n|\Z))*", re.S)
+# a comment ends at its first */ and matches in one way only: `.*?` here is exponential in adjacent comments
+JS_COMMENTS = re.compile(r"(?:\s|/\*(?:[^*]|\*(?!/))*\*/|//[^\n]*(?:\n|\Z))*")
 ONE_STRING = re.compile(r"""\s*(?:"([^"\\]*)"|'([^'\\]*)'|`([^`\\$]*)`)\s*""")
 # a block tag, a declaration or a comment shows nothing: {#if x} {:else} {/if} {@const y} {{#if}} {{else}} {{! … }}
-CONTROL = re.compile(r"~?(?:[#/:^!]|else\b|@(?:const|debug)\b)")
+CONTROL = re.compile(r"~?(?:[#:^!]|/[\w.-]+\s*~?\s*\Z|else\b|@(?:const|debug)\b)")
 
 
 def read(text, ext):
@@ -67,7 +68,8 @@ def read(text, ext):
 def shown(expression):
     """What an interpolation puts on the page: VALUE, its text when it is one string, nothing for a comment
     or a block tag."""
-    if JS_COMMENTS.fullmatch(expression) or CONTROL.match(expression.lstrip()):
+    expression = expression[JS_COMMENTS.match(expression).end():]
+    if not expression or CONTROL.match(expression):
         return ""
     string = ONE_STRING.fullmatch(expression)
     return next(g for g in string.groups() if g is not None) if string else VALUE
@@ -265,6 +267,8 @@ class _Reader:
             first = first_end - len(self.text[first:first_end].lstrip())
         if last_plain:
             last_end = last + len(self.text[last:last_end].rstrip())
-        source = COMMENT.sub(" ", self.text[first:last_end])
+        source = self.text[first:last_end]
+        if first < self.last["-->"]:
+            source = COMMENT.sub(" ", source)
         found.append(Text(first, source, "".join(s for _, _, s, _ in parts).strip(), tag,
                           [(max(a, first), min(b, last_end)) for a, b, _, plain in parts if plain]))

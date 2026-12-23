@@ -6,7 +6,9 @@ Text.shown and reports Text.source, so a hit prints what the file says.
 
 Two grammars: braces (JSX, Svelte, Astro), where `{…}` holds an expression, and mustache (HTML, Vue, Angular
 and markup inside a script's strings), where `{{ … }}` and `${ … }` do. In a script only elements and
-strings with a tag in them are read, so comparisons, arrow functions and generics are never text.
+strings with a tag in them are read, so comparisons, arrow functions and generics are never text. The code
+itself (a script, the script block of a component, the inside of an interpolation) is cut into atoms on the
+way, which builtstrings.py reads.
 """
 import html
 import re
@@ -20,6 +22,10 @@ VALUE = "\ufffc"  # stands for an interpolation in Text.shown: the value is unkn
 # None after any other tag. plain: the (start, end) spans of literal text, values left out.
 Text = namedtuple("Text", "pos source shown tag plain")
 
+# texts: every Text, in order of position. codes: the code read, as builtstrings.Code fields (start, end, atoms),
+# each atom (start, end, pieces). unseen: spans of values no reader sees, in a <title> or in an attribute.
+Page = namedtuple("Page", "texts codes unseen")
+
 BRACES = {".js", ".jsx", ".ts", ".tsx", ".mjs", ".svelte", ".astro"}
 SCRIPTS = {".js", ".jsx", ".ts", ".tsx", ".mjs"}
 JSX = {".js", ".jsx", ".tsx", ".mjs", ".astro"}  # in .ts, `<Name>` is a type
@@ -27,7 +33,7 @@ VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "met
 
 FRONTMATTER = re.compile(r"\A\s*---[ \t]*\n.*?\n---[ \t]*(?:\n|\Z)", re.S)
 COMMENT = re.compile(r"<!--.*?-->", re.S)
-OPAQUE = re.compile(r"<(script|style)\b[^>]*(?<!/)>.*?</\1\s*>", re.S | re.I)
+OPAQUE = re.compile(r"<(script|style)\b[^>]*(?<!/)>(.*?)</\1\s*>", re.S | re.I)
 DECLARATION = re.compile(r"<\?.*?\?>|<![^>]*>", re.S)
 TAG = re.compile(r"<(/?)([A-Za-z][\w.:-]*)")
 FRAGMENT = re.compile(r"<(/?)()(?=>)")
@@ -41,6 +47,9 @@ ANGULAR_BLOCK = re.compile(  # @if (count > 0) {   @else {   @let total = a + b;
     r"@(?:if|else(?:\s+if)?|for|empty|switch|case|default|defer|placeholder|loading|error)\b\s*"
     r"(?:\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)\s*)?\{|@let\s[^;<]*;")
 ENTITY = re.compile(r"&(?:#\d+|#[xX][0-9a-fA-F]+|[A-Za-z]\w*);")
+# an attribute whose value is not text on the page; a component may show its title, an element does not
+UNSEEN_ATTRIBUTE = re.compile(r"(?:aria-[\w-]+|data-[\w-]+|alt|key|id|class|className|href|src|content|name)\Z")
+ATTRIBUTE_NAME = re.compile(r"([\w:-]+)\s*=\s*\Z")
 CODE = re.compile(
     r'''"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`|/\*.*?\*/|//[^\n]*'''
     r'''|(?:(?<=[(,=:?\[!&|;])|(?<=return))\s*/(?![*/])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\[\n])+/'''  # a regex
@@ -55,14 +64,16 @@ CONTROL = re.compile(r"~?(?:[#:^!]|/[\w.-]+\s*~?\s*\Z|else\b|@(?:const|debug)\b)
 
 
 def read(text, ext):
-    """The text nodes of a file with this extension, in order of position."""
+    """The Page of a file with this extension."""
     reader = _Reader(text, ext in JSX)
     if ext in SCRIPTS:
         reader.code(0, len(text), whole=True)
     else:
         front = FRONTMATTER.match(text)
+        if front and ext == ".astro":
+            reader.code(0, front.end(), whole=True)
         reader.nodes(front.end() if front else 0, len(text), ext in BRACES)
-    return [reader.found[pos] for pos in sorted(reader.found)]
+    return Page([reader.found[pos] for pos in sorted(reader.found)], reader.codes, reader.unseen)
 
 
 def shown(expression):
@@ -80,6 +91,8 @@ class _Reader:
         self.text = text
         self.jsx = jsx
         self.found = {}  # pos -> Text
+        self.codes = []  # (start, end, atoms) of each expression that closes
+        self.unseen = []  # (start, end)
         self.ends = {}  # start of an expression or element -> its end, so nothing is read twice
         self.depth = 0
         self.last = {closer: text.rfind(closer) for closer in ("-->", "</", "}}", ">")}
@@ -121,6 +134,8 @@ class _Reader:
                             stack.append((name, j))
                 elif skipped:
                     i = skipped.end()
+                    if skipped.re is OPAQUE and skipped.group(1).lower() == "script":
+                        self.code(*skipped.span(2), whole=True)
                 if (skipped or opened) and element and not stack:
                     self.found.update((t.pos, t) for t in found)
                     return i
@@ -138,6 +153,8 @@ class _Reader:
                 value = self.value(j, end, braces)
                 if value:
                     pieces.append((j,) + value)
+                    if tag and tag.lower() == "title":
+                        self.unseen.append((j, value[0]))
                     i = value[0]
                     continue
                 if element:
@@ -165,7 +182,10 @@ class _Reader:
             return m.end(), ""
         m = self.match(MUSTACHE, "}}", j, end)
         if m:
-            return m.end(), shown(m.group(0).strip("{}"))
+            value = shown(m.group(0).strip("{}"))
+            if value == VALUE:
+                self.code(j + 2, m.end() - 2, whole=True)
+            return m.end(), value
         m = ONE_BRACE.match(self.text, j, end)
         return m and (m.end(), VALUE)
 
@@ -189,7 +209,13 @@ class _Reader:
             if token == "{":
                 i = self.code(i, end)
             elif token == "`":
-                i = self.template(i, end)
+                i = (self.template(i, end) or (None,))[0]
+            else:
+                continue
+            name = ATTRIBUTE_NAME.search(self.text, max(0, a.start() - 60), a.start())
+            if i and name and (UNSEEN_ATTRIBUTE.match(name.group(1)) or
+                               name.group(1) == "title" and m.group(2)[:1].islower()):
+                self.unseen.append((a.start(), i))
         return None
 
     def code(self, i, end, whole=False):
@@ -205,26 +231,40 @@ class _Reader:
 
     def expression(self, i, end, whole):
         """code() without its memory of what was read."""
-        opened = []
+        start, opened, atoms = i, [], []
         while True:
             m = CODE.search(self.text, i, end)
             if not m:
                 self.ends.update((brace, None) for brace in opened)  # as this one, they never close
+                if whole:
+                    self.codes.append((start, end, atoms))
                 return None
             token, i = m.group(0), m.end()
             if token == "{":
                 opened.append(i)
             elif token == "}":
                 if not opened and not whole:
+                    self.codes.append((start, i - 1, atoms))
                     return i
                 if opened:
                     opened.pop()
             elif token == "<":
-                i = (self.element(m.start(), end) if self.jsx else None) or i
+                stop = self.element(m.start(), end) if self.jsx else None
+                if stop:
+                    i = stop
+                    atoms.append((m.start(), i, [(m.start(), i, VALUE)]))
             elif token == "`":
-                i = self.template(i, end) or i
-            elif token[0] in "\"'" and MARKUP.search(token):
-                self.nodes(m.start() + 1, i - 1, False)
+                template = self.template(i, end)
+                if template:
+                    i = template[0]
+                    atoms.append((m.start(),) + template)
+            elif token[0] in "\"'":
+                atoms.append((m.start(), i, [(m.start() + 1, i - 1, None)]))
+                if MARKUP.search(token):
+                    self.nodes(m.start() + 1, i - 1, False)
+            else:  # a comment shows nothing, a regex is a value
+                comment = token[:2] in ("//", "/*")
+                atoms.append((m.start(), i, [] if comment else [(m.start(), i, VALUE)]))
 
     def element(self, i, end):
         """The end of the JSX element at i, or None when `<` is an operator or a type."""
@@ -234,8 +274,9 @@ class _Reader:
         return self.ends["<", i]
 
     def template(self, i, end):
-        """The end of the template literal whose text starts at i, or None when it never closes."""
-        start = i
+        """(end, pieces) of the template literal whose text starts at i, or None when it never closes."""
+        start = plain = i
+        pieces = []
         while True:
             m = IN_TEMPLATE.search(self.text, i, end)
             if not m:
@@ -247,9 +288,11 @@ class _Reader:
                 i = self.code(i, end)
                 if i is None:
                     return None
+                pieces += [(plain, m.start(), None), (m.start(), i, VALUE)]
+                plain = i
         if MARKUP.search(self.text, start, i - 1):
             self.nodes(start, i - 1, False)
-        return i
+        return i, pieces + [(plain, i - 1, None)]
 
     def keep(self, pieces, tag, found):
         """Add the text node made of pieces, (start, end, what it shows or None for literal text), without

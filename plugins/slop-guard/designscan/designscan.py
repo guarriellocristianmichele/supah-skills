@@ -57,6 +57,10 @@ SCSS, JSX/TSX, Vue, Svelte and Astro source: class strings (class, className, :c
 clsx, twMerge, cva), CSS declarations and style objects, and visible text. It never renders.
 An interpolation in braces is part of the text that holds it, so the text rules also match a
 separator, an arrow or an emoji next to a value, and a hit prints the source as written.
+middot-meta also reads the strings that code builds, in an interpolation, a script file or a script
+block: a middot given to join or implode, or between the values of a template literal or a
+concatenation. Text for developers (exceptions, logs, console output), the document's title and
+attributes no reader sees as text (alt, aria-*, key) give no hit.
 A file that is not UTF-8 is read as cp1252 (or Latin-1), and the scan names it with the encoding.
 
 Tiers: S = one hit is enough; M = fix unless there is a keep reason; W = review only.
@@ -74,6 +78,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import builtstrings  # noqa: E402  (strings that code builds)
 import learn  # noqa: E402  (a copy of ai-slop-prose's learn.py, kept equal by release.py --sync)
 import textnodes  # noqa: E402  (text nodes and the values in them)
 EXTS = {".html", ".htm", ".css", ".scss", ".less", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".vue", ".svelte", ".astro"}
@@ -116,6 +121,14 @@ BLOCK_COMMENT = re.compile(r"/\*.*?\*/|<!--.*?-->", re.S)
 LINE_COMMENT = re.compile(r"""(?<![:\w/'"\\])//[^\n]*""")  # not in plain CSS; `https://` and `'//cdn'` stay code
 
 
+def spans_mask(spans, length):
+    """A byte per character, 1 inside any of the (start, end) spans."""
+    mask = bytearray(length)
+    for start, end in spans:
+        mask[start:end] = b"\1" * (end - start)
+    return mask
+
+
 class Source:
     """One file, with its class strings, its CSS text and its visible text, each with offsets."""
 
@@ -127,7 +140,12 @@ class Source:
         self.lines = text.split("\n")
         self.classes = list(self._classes())
         self.css = list(self._css())
-        self.texts = [] if self.ext in STYLE_EXTS else textnodes.read(text, self.ext)
+        self.texts, self.built, unseen = [], [], []
+        if self.ext not in STYLE_EXTS:
+            page = textnodes.read(text, self.ext)
+            self.built, unseen = builtstrings.read(text, [builtstrings.Code(*code, "+") for code in page.codes])
+            self.texts, unseen = page.texts, page.unseen + unseen
+        self._unseen = spans_mask(unseen, len(text))
         self._prose = None
 
     def line_of(self, pos):
@@ -175,10 +193,12 @@ class Source:
             if self.ext != ".css":
                 spans += [m.span() for m in LINE_COMMENT.finditer(self.text)]
             spans += [span for t in self.texts for span in t.plain]
-            self._prose = bytearray(len(self.text))
-            for start, end in spans:
-                self._prose[start:end] = b"\1" * (end - start)
+            self._prose = spans_mask(spans, len(self.text))
         return bool(self._prose[pos])
+
+    def unseen(self, pos):
+        """True when pos sits in code whose text the page does not show: a log, an exception, the document's title."""
+        return bool(self._unseen[pos])
 
     def tag_at(self, pos):
         """The opening tag that contains pos."""
@@ -694,10 +714,15 @@ MIDDOT = re.compile(r"\S\s+·\s+\S|{v}\s*·|·\s*\$?{v}|^·|·$".replace("{v}", 
 
 @rule("glyph", "W")
 def r_middot_meta(src):
-    for t in src.texts:
+    reported = set()  # a string in code can hold a text node: one separator is one hit
+    for t in src.texts + src.built:
         shown = " ".join(t.shown.split())
-        if MIDDOT.search(shown) and len(shown) <= 100 and shown.strip("· ") and t.tag not in ("title", "TITLE"):
-            yield t.pos, t.source
+        if MIDDOT.search(shown) and len(shown) <= 100 and shown.strip("· ") and t.tag not in ("title", "TITLE") \
+                and not src.unseen(t.pos):
+            separators = builtstrings.separators(src.text, t.plain)
+            if not separators or separators - reported:
+                yield t.pos, t.source
+            reported |= separators
 
 
 @rule("glyph", "W")

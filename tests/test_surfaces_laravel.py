@@ -224,6 +224,36 @@ Route::get('half', fn () => $a ? view('y') : view($b));"""
         self.assertEqual([u["unit"] for u in data["units"]], ["/", "/half"])
         self.assertEqual(data["unread"], {".twig": 1})
 
+    def test_a_group_whose_routes_cannot_be_followed_is_listed(self):
+        # a file that nobody can name, or a table of resources; one that is not in the project holds no route of it
+        project = app("""Route::view('/', 'x');
+Route::prefix('a')->group($routes);
+Route::group(['prefix' => 'b'], fn () => Route::prefix('c')->group(config('shop.routes')));
+Route::prefix('d')->group(base_path('packages/gone.php'));
+Route::resources($resources);
+Route::resources(['photos' => PhotoController::class, ...$more]);""", "x")
+        self.assertEqual([(r["route"], r["line"], r["reason"]) for r in self.inventory(project)["unread_routes"]
+                          if not r["route"].startswith("/photos")], [
+            ("Route::prefix('a')->group($routes)", 6, "dynamic path"),
+            ("Route::prefix('c')->group(config('shop.routes'))", 7, "dynamic path"),
+            ("$resources", 9, "dynamic path"), ("...$more", 10, "dynamic path")])
+
+    def test_many_groups_and_one_made_to_never_end_leave_the_routes_after_them(self):
+        endless = "$g = function () { Route::prefix('a')->group($g); Route::prefix('b')->group($g); };\n"
+        real = "Route::prefix('z')->group(function () { Route::view('real', 'x'); });"
+        for name, routes, more, unread in (
+                ("many", "Route::group([], function () {});\n" * 5001 + real, {}, []),
+                ("endless", endless + "Route::prefix('c')->group($g);\n" + real, {},
+                 ["Route::prefix('a')->group($g)", "Route::prefix('b')->group($g)"]),
+                ("endless in a file that another loads", endless + "Route::prefix('c')->group($g);\n" + real, {
+                    "bootstrap/app.php": "<?php\nApplication::configure()->withRouting(web: __DIR__.'/../routes/web.php');\n"},
+                 ["Route::prefix('a')->group($g)", "Route::prefix('b')->group($g)"])):
+            with self.subTest(name):
+                data = self.inventory(app(routes, "x", **more))
+                self.assertEqual([u["unit"] for u in data["units"]], ["/z/real"])
+                self.assertEqual([(r["route"], r["reason"]) for r in data["unread_routes"]],
+                                 [(route, "dynamic path") for route in unread])
+
     def test_a_route_that_shows_no_page_is_not_listed_when_its_path_cannot_be_read(self):
         project = app("""Route::view('/', 'x');
 Route::prefix(config('a.b'))->group(function () {
@@ -302,23 +332,23 @@ Route::prefix(config('a.b'))->group(function () {
             return "".join(line % (i, i + 1, i + 1) for i in range(60))
 
         deep = 3000
-        for name, routes, more in (
-                ("variables", twice("$a%d = $a%d.$a%d;\n") + "$a60 = 'x'; Route::view($a0, 'x');", {}),
+        for name, routes, more, unread in (
+                ("variables", twice("$a%d = $a%d.$a%d;\n") + "$a60 = 'x'; Route::view($a0, 'x');", {}, 1),
                 ("constants", "Route::view(PageController::A0, 'x');", {
-                    CONTROLLER: controller(twice("const A%d = self::A%d.self::A%d;\n") + "const A60 = 'x';")}),
+                    CONTROLLER: controller(twice("const A%d = self::A%d.self::A%d;\n") + "const A60 = 'x';")}, 1),
                 ("methods", "Route::get('a', [PageController::class, 'm0']);", {CONTROLLER: controller(
-                    twice("function m%d($v) { return $c ? $this->m%d($v.'a') : $this->m%d($v.'b'); }\n"))}),
+                    twice("function m%d($v) { return $c ? $this->m%d($v.'a') : $this->m%d($v.'b'); }\n"))}, 1),
                 ("a group in itself", "$g = function () { Route::prefix('a')->group($g); Route::prefix('b')->group($g); };\n"
-                                      "Route::prefix('c')->group($g); Route::view(config('a'), 'x');", {}),
+                                      "Route::prefix('c')->group($g); Route::view(config('a'), 'x');", {}, 3),
                 ("files", "require __DIR__.'/f0.php'; Route::view(config('a'), 'x');", {
                     "routes/f%d.php" % i: USES + "Route::prefix('a')->group(__DIR__.'/f%d.php');\n"
-                    "Route::prefix('b')->group(__DIR__.'/f%d.php');" % (i + 1, i + 1) for i in range(30)}),
-                ("arrays", "Route::get('a', %s1%s);" % ("[" * deep, "]" * deep), {}),
-                ("calls", "Route::get('a', fn () => %s1%s);" % ("render(tap(" * deep, "))" * deep), {})):
+                    "Route::prefix('b')->group(__DIR__.'/f%d.php');" % (i + 1, i + 1) for i in range(30)}, 24),
+                ("arrays", "Route::get('a', %s1%s);" % ("[" * deep, "]" * deep), {}, 1),
+                ("calls", "Route::get('a', fn () => %s1%s);" % ("render(tap(" * deep, "))" * deep), {}, 1)):
             with self.subTest(name):
                 data = self.inventory(app("Route::view('/', 'x');\n" + routes, "x", **more))
                 self.assertEqual([u["unit"] for u in data["units"]], ["/"])
-                self.assertEqual(len(data["unread_routes"]), 1)
+                self.assertEqual(len(data["unread_routes"]), unread)
 
 
 if __name__ == "__main__":

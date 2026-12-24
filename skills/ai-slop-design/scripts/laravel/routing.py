@@ -8,9 +8,9 @@ import re
 from collections import namedtuple
 
 from laravel import handlers
-from laravel.app import DEEPEST, Scope
+from laravel.app import DEEPEST, Budget, Scope
 from laravel.handlers import argument
-from laravel.php import Expr
+from laravel.php import Expr, as_written, closure_of
 from laravel.words import singular
 
 # path: in full, with a leading slash and Laravel's own parameters; None when the source does not tell. written: the
@@ -44,16 +44,22 @@ LOADS = ("require", "require_once", "include", "include_once")
 BOOTSTRAP = {"web": 1, "api": 2, "commands": 3, "channels": 4}
 
 
-def read(app):
-    """[Declared] of an App, in the order of registration."""
-    return _Reader(app).read()
+def read(app, loaded=()):
+    """[Declared] of an App, in the order of registration. loaded: the route files that something else loads."""
+    return _Reader(app, loaded).read()
 
 
 def within(app, scope, routes, prefix, domain):
-    """[Declared] of the routes that a closure or a file registers, read in scope, in a group with this prefix."""
+    """([Declared] of the routes that a closure or a file registers, read in scope, in a group with this prefix, the
+    route files it loads)."""
     reader = _Reader(app)
-    reader.group(_Place(scope, Group(prefix, domain=domain), ()), {}, [routes])
-    return [route for _, route in reader.found]
+    reader.group(_Place(scope, Group(prefix, domain=domain), ()), {}, [routes], routes)
+    return [route for _, route in reader.found], reader.loaded
+
+
+def last_of(routes):
+    """[Declared], of those with one domain and path the last, as Laravel keeps it."""
+    return list({(r.file, r.line, r.written) if r.path is None else (r.domain, r.path): r for r in routes}.values())
 
 
 def names(routes):
@@ -68,12 +74,12 @@ def names(routes):
 
 
 class _Reader:
-    def __init__(self, app):
+    def __init__(self, app, loaded=()):
         self.app = app
         self.verbs, self.parameters = {"create": "create", "edit": "edit"}, {}
         self.found = []  # [(the file of routes/ it was read from without being loaded or None, Declared)]
-        self.loaded, self.open, self.alone = set(), [], None
-        self.entered = self.depth = 0
+        self.loaded, self.open, self.alone = set(loaded), [], None
+        self.budget, self.depth = Budget(MOST_ENTERED), 0
 
     def read(self):
         starts = [s for s in [self.app.source("bootstrap/app.php")] if s] + providers(self.app)
@@ -82,8 +88,8 @@ class _Reader:
             panel = cls and self.app.base(cls) == PANEL and cls.methods.get("panel")
             start, end = (panel.body.start, panel.body.end) if panel and panel.body else (0, 0)
             place = _Place(Scope(self.app, source, cls=cls), Group(), ())
-            self.walk(place, 0, start)
-            self.walk(place, end, len(source.tokens))
+            self.walk(place, 0, start, whole=True)
+            self.walk(place, end, len(source.tokens), whole=True)
         files = [f for f in self.app.files("routes", ".php") if not _holds_no_page(f)]
         for file in sorted(files, key=lambda f: (f != "routes/web.php", f)):
             if file not in self.loaded:
@@ -91,79 +97,97 @@ class _Reader:
                 self.load(file, Group())
                 self.loaded.discard(file)
         self.alone = None
-        last = {}
-        for alone, route in self.found:  # a file that another loads later was not on its own
-            if alone not in self.loaded:
-                key = (route.file, route.line, route.written) if route.path is None else (route.domain, route.path)
-                last[key] = route
-        return list(last.values())
+        # a file that another loads later was not on its own
+        return last_of(route for alone, route in self.found if alone not in self.loaded)
 
     def load(self, file, group):
+        """Read a route file: False when it is one too many."""
         if file in self.open or _holds_no_page(file):
-            return
-        source = self.app.source(file)
+            return True
+        source, fresh, left = self.app.source(file), file not in self.loaded, self.budget.left
         self.loaded.add(file)
-        if source:
-            self.open.append(file)
-            self.walk(_Place(Scope(self.app, source), group, ("$router",)), 0, len(source.tokens))
-            self.open.pop()
+        if not source:
+            return True
+        self.open.append(file)
+        known = self.walk(_Place(Scope(self.app, source), group, ("$router",)), 0, len(source.tokens), whole=fresh)
+        self.open.pop()
+        if fresh:  # it had steps of its own
+            self.budget.left = left
+        return known
 
-    def walk(self, place, i, end):
-        """Read the statements between two tokens of the place's file, a whole file or a group."""
-        self.entered += 1
-        if self.entered > MOST_ENTERED or self.depth > DEEPEST:
-            return
+    def walk(self, place, i, end, whole=False):
+        """Read the statements between two tokens of the place's file, those of a group or of a whole file: False when
+        they are not, because too many were."""
+        if self.depth > DEEPEST or not self.budget.spend():
+            return False
         self.depth += 1
-        self.statements(place, i, end)
+        self.statements(place, i, end, whole)
         self.depth -= 1
+        return True
 
-    def statements(self, place, i, end):
+    def statements(self, place, i, end, whole):
         source = place.scope.source
         end = min(end, len(source.tokens))
         while i < end:
+            if whole:
+                self.budget.renew()
             token, after = source.tokens[i], source.text(i + 1)
             word = token.text.lower()
             if token.kind == "name" and after == "::" and source.resolve(token.text) in FACADES or \
                     token.kind == "var" and after == "->" and token.text in place.routers:
-                chain, i = chain_of(source, i + 1)
-                self.statement(place, chain)
+                start = i
+                chain, i = source.chain(i + 1)
+                self.statement(place, chain, Expr(source, start, i))
                 continue
             if after == "=" and source.is_closure(i + 2):  # read where a group takes the variable
                 i = source.expression(i + 2, end).end
                 continue
             if token.kind == "name" and word in LOADS:
-                self.load_path(place, source.expression(i + 1, end))
+                file = source.expression(i + 1, end)
+                self.load_path(place, file, file._replace(start=i))
             elif token.kind == "name" and after == "(":
                 given = source.arguments(i + 1)
                 if word == "loadroutesfrom" and given:
-                    self.load_path(place, given[0])
+                    self.load_routes(place, given[0], given[0])
                 elif word == "withrouting":
                     self.bootstrap(place, given)
             i += 1
 
-    def load_path(self, place, expr, group=None):
+    def load_path(self, place, expr, at):
+        """Read the route file that an expression names, if it is one of the project. at: the Expr that loads it."""
         path = place.scope.path(expr)
-        if path and self.app.has(path):
-            self.load(path, group or place.group)
+        if path and self.app.has(path) and not self.load(path, place.group):
+            self.miss(place, at)
+
+    def load_routes(self, place, expr, at):
+        """load_path() for what can only be routes: a file that cannot be told is listed."""
+        if place.scope.one(expr) is None:
+            self.miss(place, at)
+        else:
+            self.load_path(place, expr, at)
+
+    def miss(self, place, at):
+        """Add routes that are not read, by the Expr that registers them."""
+        self.add(place, at.start, "group", None, as_written(at), None, None)
 
     def bootstrap(self, place, given):
         for name, position in BOOTSTRAP.items():
             expr = argument(given, position, name)
             for _, file in place.scope.items(expr) or [(None, expr)] if expr else ():
                 if name == "web":
-                    self.load_path(place, file)
+                    self.load_routes(place, file, file)
                 else:
                     self.loaded.add(place.scope.path(file))
 
-    def statement(self, place, chain):
-        """Read `Route::a(…)->b(…)`: what comes before a group or a route is around it, what comes after
+    def statement(self, place, chain, at):
+        """Read `Route::a(…)->b(…)`, the Expr at: what comes before a group or a route is around it, what comes after
         changes it."""
         given = {}
         for n, (index, name, arguments) in enumerate(chain):
             if name in GROUP_ATTRIBUTES:
                 given[name] = arguments[0] if arguments else None
             elif name == "group":
-                return self.group(place, given, arguments)
+                return self.group(place, given, arguments, at)
             elif name in READING:
                 return self.route(place, given, index, name, arguments, chain[n + 1:])
             elif name in RESOURCES or name in SEVERAL:
@@ -174,8 +198,8 @@ class _Reader:
                 self.parameters.update(place.strings_by_key(arguments[0]))
         return None
 
-    def group(self, place, given, arguments):
-        """`->group(routes)`, or `Route::group(attributes, routes)`."""
+    def group(self, place, given, arguments, at):
+        """`->group(routes)`, or `Route::group(attributes, routes)`, in the Expr at."""
         attributes, routes = argument(arguments, 0, "attributes"), argument(arguments, 1, "routes")
         if routes:
             items = place.scope.items(attributes)
@@ -195,9 +219,10 @@ class _Reader:
             if closure:
                 params, body = closure
                 routers = place.routers + tuple("$" + param.name for param in params[:1])
-                self.walk(around._replace(routers=routers), body.start, body.end)
+                if not self.walk(around._replace(routers=routers), body.start, body.end):
+                    self.miss(place, at)
             else:
-                self.load_path(place, each, around.group)
+                self.load_routes(around, each, at)
 
     def route(self, place, given, index, name, arguments, after):
         """A route that a verb of READING declares."""
@@ -239,13 +264,17 @@ class _Reader:
     def resources(self, place, index, name, arguments, after):
         options = argument(arguments, 2, "options")
         if name in SEVERAL:
-            listed = place.scope.items(arguments[0]) if arguments else None
+            listed = place.scope.items(arguments[0]) if arguments else ()
+            if listed is None:
+                self.miss(place, arguments[0])
             options, name = argument(arguments, 1, "options"), SEVERAL[name]
         else:
             listed = [(argument(arguments, 0, "name"), argument(arguments, 1, "controller"))]
         for resource, controller in listed or ():
             if resource and controller:
                 self.resource(place, index, name, resource, controller, _Options(place.scope, options, after))
+            elif controller:
+                self.miss(place, controller)
 
     def resource(self, place, index, name, resource, controller, options):
         """The pages of Route::resource or Route::singleton: list, create, show and edit."""
@@ -398,39 +427,15 @@ def _holds_no_page(file):
     return parts[0] == "routes" and len(parts) > 1 and parts[1].partition(".")[0] in NOT_READ
 
 
-def chain_of(source, i):
-    """The calls from the `::` or `->` at i on: [(index of the name, name in lower case, arguments)], and where the
-    code goes on."""
-    out = []
-    while source.text(i) in ("::", "->", "?->") and source.text(i + 2) == "(":
-        out.append((i + 1, source.text(i + 1).lower(), source.arguments(i + 2)))
-        i = source.skip(i + 2)
-    return out, max(i, 1) if out else i + 1
-
-
-def closure_of(expr):
-    """(parameters, the Expr of its body) of a function or an arrow function, or None."""
-    source, a, b = expr
-    if not source.is_closure(a):
-        return None
-    a += source.text(a).lower() == "static"
-    word = source.text(a).lower()
-    a += 2 if source.text(a + 1) == "&" else 1
-    start = source.find(a, b, "=>" if word == "fn" else "{")
-    return source.parameters(a), Expr(source, start + 1, b if word == "fn" else source.closer.get(start, b))
-
-
-def as_written(expr):
-    """An expression as the route's own text: a string without its quotes, else the code."""
-    source, a, b = expr
-    if b - a == 1 and source.tokens[a].kind == "string" and source.tokens[a].pieces is not None:
-        return "".join(text for text, _ in source.tokens[a].pieces)
-    return source.written(a, b)
-
-
 def providers(app):
     """The Sources of the service providers the application registers. When its configuration names none of those there
     are, it keeps that elsewhere, and all of them count."""
+    if app.providers is None:
+        app.providers = _providers(app)
+    return app.providers
+
+
+def _providers(app):
     files = sorted({f for _, folders in app.psr4 for folder in folders
                     for f in app.files(folder, "Provider.php")})
     sources = {cls.name: s for s in map(app.source, files) if s for cls in s.classes.values()}

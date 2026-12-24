@@ -18,11 +18,11 @@ def uses(project):
 
 def read(project):
     app, files = App(project.root), set(project.files)
-    panels = filament.read(app)
+    panels, loaded = filament.read(app)
     inertia, livewire = Pages(app, project), Livewire(app, files, [route.handler for route in panels])
     shown, unread = [], []
     named = []  # (Declared, its pages, those beside them, the reasons why some are not read)
-    declared = routing.read(app)
+    declared = routing.read(app, loaded)
     own = {(route.domain, route.path) for route in declared if route.path is not None}
     declared += [route for route in panels if (route.domain, route.path) not in own]  # registered first
     for route in declared:

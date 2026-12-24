@@ -2,6 +2,7 @@
 import bisect
 import re
 from collections import namedtuple
+from functools import cached_property
 
 import phpcode
 from pieces import VALUE
@@ -93,6 +94,45 @@ class Source:
         """The expression that starts at start and ends before end, a comma or a bracket opened before it."""
         stop = self.find(start, end, ";", ",")
         return Expr(self, start, next((i for i in range(start, stop) if self.opener.get(i, start) < start), stop))
+
+    def chain(self, i):
+        """The calls from the `::` or `->` at i on: [(index of the name, name in lower case, arguments)], and where the
+        code goes on."""
+        out = []
+        while self.text(i) in MEMBER_OF and self.text(i + 2) == "(":
+            out.append((i + 1, self.text(i + 1).lower(), self.arguments(i + 2)))
+            i = self.skip(i + 2)
+        return out, max(i, 1) if out else i + 1
+
+    def conditions(self, start, i):
+        """The conditions that the token at i stands under in a body that starts at start, the outermost first: [(the
+        place of its branch, True for a branch that is taken when no other is)]."""
+        out = []
+        while i >= start:
+            j, marks = i, set()
+            while j > start and self.text(j - 1) not in (";", "{", "}"):
+                j = self.opener.get(j - 1, j - 1)
+                marks.add(self.text(j).lower())
+            word = self.text(j).lower()
+            if "?" in marks or not marks.isdisjoint(("&&", "||", "??", "match")):
+                out.append((i, "?" in marks and ":" in marks))
+            elif word in ("if", "elseif", "else", "for", "foreach", "while", "switch", "catch"):
+                out.append((j, word == "else" and self.text(j + 1).lower() != "if"))
+            i = self._around.get(j, -1)
+        return out[::-1]
+
+    @cached_property
+    def _around(self):
+        """{the index of a token: that of the bracket it stands in}, for those in one."""
+        found, open_ = {}, []
+        for i in range(len(self.tokens)):
+            if open_ and self.closer[open_[-1]] == i:
+                open_.pop()
+            if open_:
+                found[i] = open_[-1]
+            if i in self.closer:
+                open_.append(i)
+        return found
 
     def split(self, start, end, separator=","):
         """The stretches between start and end that the separator divides, outside brackets; none that is empty."""
@@ -242,6 +282,27 @@ class Source:
                 out.append(word if word in BUILT_IN else self.resolve(self.text(start)))
             start = self.skip(start)
         return out
+
+
+def closure_of(expr):
+    """(parameters, the Expr of its body) of a function or an arrow function, or None."""
+    source, a, b = expr
+    if not source.is_closure(a):
+        return None
+    a += source.text(a).lower() == "static"
+    word = source.text(a).lower()
+    a += 2 if source.text(a + 1) == "&" else 1
+    start = source.find(a, b, "=>" if word == "fn" else "{")
+    return source.parameters(a), Expr(source, start + 1, b if word == "fn" else source.closer.get(start, b))
+
+
+def as_written(expr):
+    """An expression as the code has it, a string without its quotes, a function without its body."""
+    source, a, b = expr
+    if b - a == 1 and source.tokens[a].kind == "string" and source.tokens[a].pieces is not None:
+        return "".join(text for text, _ in source.tokens[a].pieces)
+    body = next((i for i in range(a, b) if source.text(i) == "{" and source.tokens[i].kind == "op"), b)
+    return source.written(a, body if body > a else b)
 
 
 def _tokens(text):

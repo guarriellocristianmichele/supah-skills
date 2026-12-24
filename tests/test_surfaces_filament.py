@@ -121,7 +121,9 @@ class FilamentPanels(SurfacesProject):
             Matrix matrices""".strip().split("\n")]
         files = [resource("Resources/" + name) for name, *_ in slugs]
         for version, lock, place in (("^5.0", None, 1), ("^3.2|^4.0", "v4.17.7", 1), ("^3.2|^4.0", "v3.3.62", -1),
-                                     ("^3.2", None, -1)):
+                                     ("^3.2", None, -1),
+                                     (">=3.0 <4.0", None, -1), ("~3.2 || <4", None, -1), ("<4", None, -1),
+                                     (">=3.2,<5.0.0,!=5.1", None, 1)):
             with self.subTest(version=version, lock=lock):
                 self.assertEqual(self.routes(project(*files, version=version, lock=lock)),
                                  sorted(["/admin/" + slug[place]] for slug in slugs))
@@ -238,7 +240,48 @@ class FilamentPanels(SurfacesProject):
         self.assertEqual([(u["routes"], u["entries"]) for u in data["units"] if u["kind"] == "route"], [
             (["/admin/files", "/admin/files/edit/{path}", "/admin/files/{path?}"],
              ["app/Filament/Resources/" + f for f in ("FileResource.php", "Pages/EditFile.php", "Pages/ListFiles.php")])])
-        self.assertEqual(data["unread_routes"], [])
+        self.assertEqual([(r["route"], r["reason"]) for r in data["unread_routes"]], [("static::$more", "dynamic page")])
+
+    def test_a_list_of_pages_read_in_part_says_so(self):
+        shared = php("Shared", "Exception", "static function pages() { return ['own' => ListRecords::route('/own')]; }",
+                     ["Filament\\Resources\\Pages\\ListRecords"])
+        index = "'index' => ListRecords::route('/'), "
+        for name, pages, found, unread in (
+                ("the configuration", index + "...config('x.pages')", [""], ["config('x.pages')"]),
+                ("a class of the project", index + "...\\App\\Filament\\Shared::pages()", ["", "/own"], []),
+                ("a class of a package", index + "...\\Acme\\Shared::pages()", [""], ["\\Acme\\Shared::pages()"]),
+                ("a page that is not known", index + "'edit' => $edit", [""], ["$edit"]),
+                ("none that Filament has", index + "...parent::getPages()", [""], []),
+                ("a condition", index + "...($a ? ['x' => ListRecords::route('/x')] : [])", ["", "/x"], []),
+                ("a variable", index + "]; }\npublic static function getPages(): array { $p = array_merge([" + index +
+                 "], self::more()); $p['x'] = ListRecords::route('/x'); $p['y'] = page('y'); return $p; }\n"
+                 "static function more() { return ['z' => ListRecords::route('/z')", ["", "/z", "/x"], ["page('y')"])):
+            with self.subTest(name):
+                data = self.inventory(project(shared, resource("Resources/PostResource", pages=pages)))
+                self.assertEqual([r for u in data["units"] for r in u.get("routes", ())], ["/admin/posts" + f for f in found])
+                self.assertEqual([(r["route"], r["reason"]) for r in data["unread_routes"]],
+                                 [(route, "dynamic page") for route in unread])
+
+    def test_a_page_that_a_resource_takes_from_its_list_is_none(self):
+        base = php("Base", "Filament\\Resources\\Resource", """public static function getPages(): array { return [
+            'index' => ListRecords::route('/'), 'create' => ListRecords::route('/create'),
+            'edit' => ListRecords::route('/{record}/edit')]; }""", ["Filament\\Resources\\Pages\\ListRecords"])
+        arr = "return \\Illuminate\\Support\\Arr::%s;"
+        for name, body, found, unread in (
+                ("except", arr % "except(parent::getPages(), ['create'])", ["", "/{record}/edit"], []),
+                ("except one", arr % "except(parent::getPages(), 'edit')", ["", "/create"], []),
+                ("only", arr % "only(parent::getPages(), ['index', 'edit'])", ["", "/{record}/edit"], []),
+                ("unset", "$pages = parent::getPages(); unset($pages['create']); return $pages;", ["", "/{record}/edit"], []),
+                ("another at its key", "return [...parent::getPages(), 'create' => \\App\\C::route('/new')];",
+                 ["", "/{record}/edit", "/new"], []),
+                ("one that is not told", "return array_filter(parent::getPages(), $this->shown(...));", [""],
+                 ["array_filter(parent::getPages(), $this->shown(...))"])):
+            with self.subTest(name):
+                data = self.inventory(project(base, php("Resources/LogResource", "App\\Filament\\Base",
+                                                        "public static function getPages(): array { %s }" % body)))
+                self.assertEqual([r for u in data["units"] for r in u.get("routes", ())], ["/admin/logs" + f for f in found])
+                self.assertEqual([(r["route"], r["reason"]) for r in data["unread_routes"]],
+                                 [(route, "dynamic page") for route in unread])
 
     def test_a_resource_may_sit_below_another_and_in_a_cluster(self):
         school = php("School/SchoolCluster", "Filament\\Clusters\\Cluster")
@@ -369,6 +412,15 @@ class FilamentPanels(SurfacesProject):
         self.assertEqual(self.routes(project({VIEWS + v + ".blade.php": "<p>%s</p>\n" % v for v in ("terms", "plan")},
                                              code=code)), [["/admin/terms"], ["/admin/{tenant}/plan"]])
 
+    def test_a_route_file_that_a_panel_loads_has_the_address_of_the_panel_only(self):
+        files = {VIEWS + "extra.blade.php": "<p>Extra</p>\n",
+                 "routes/panel.php": "<?php\n\\Route::view('extra', 'extra');\nrequire __DIR__ . '/more.php';\n",
+                 "routes/more.php": "<?php\n\\Route::view('more', 'extra');\n"}
+        for routes in ("base_path('routes/panel.php')", "fn () => require base_path('routes/panel.php')"):
+            with self.subTest(routes):
+                self.assertEqual(self.routes(project(files, code="return $panel->path('admin')->routes(%s);" % routes)),
+                                 [["/admin/extra", "/admin/more"]])
+
     def test_what_cannot_be_read_is_listed_and_costs_itself_only(self):
         vendor = "Acme\\Logs\\Pages\\ListLogs"
         sales = resource("Resources/SaleResource", pages="'index' => ListRecords::route('/'), "
@@ -398,6 +450,30 @@ class FilamentPanels(SurfacesProject):
         self.assertEqual(self.missed(project(code="return $panel->login(config('shop.login'));")), [
             ("/login", 6, "dynamic page")])
         self.assertEqual(self.unread(project(code="return $panel->path('admin')->pages([\\Acme\\Logs::class]);")), [])
+
+    def test_a_star_in_a_folder_keeps_the_letter_case(self):
+        code = "return $panel->path('admin')->discoverPages(in: app_path('%s/Pages'), for: 'App\\*\\Pages');"
+        self.assertEqual(self.routes(project(page("Pages/Sales"), code=code % "Fila*")), [["/admin/sales"]])
+        self.assertEqual(self.routes(project(page("Pages/Sales"), code=code % "FILA*")), [])
+
+    def test_code_made_to_never_end_leaves_the_pages_after_it(self):
+        methods = """
+            function loop(Panel $p) { $this->loop($p); $this->loop($p); }
+            function grow(Panel $p, $x) { $this->grow($p, $x . 'a'); $this->grow($p, $x . 'b'); }
+            function own(Panel $p) { $p->pages([\\App\\Filament\\Pages\\Sales::class]);"""
+        data = self.inventory(project(page("Pages/Sales"), code="$this->loop($panel);\n$this->grow($panel, 'a');\n"
+                                      "$this->own($panel);\nreturn $panel->path('admin');\n}" + methods))
+        self.assertEqual([u.get("routes") for u in data["units"]], [["/admin/sales"], None])
+        self.assertEqual([(r["route"], r["reason"]) for r in data["unread_routes"]], [
+            ("$this->grow($p, $x . '%s')" % x, "dynamic page") for x in "ab"])
+        data = self.inventory(project(resource("Resources/PostResource", """
+            static function a($x) { return [...self::b($x . 'a'), ...self::b($x . 'b')]; }
+            static function b($x) { return [...self::a($x), ...self::a($x . 'c')]; }
+            static function real() { return ['real' => ListRecords::route('/real')]; }""",
+                                               "...self::a('x'), ...self::real()")))
+        self.assertEqual([u.get("routes") for u in data["units"]], [["/admin/posts/real"], None])
+        self.assertTrue(data["unread_routes"])
+        self.assertEqual({r["reason"] for r in data["unread_routes"]}, {"dynamic page"})
 
     def test_a_panel_leads_to_nothing_outside_the_project_and_comes_to_an_end(self):
         folder = self.folder({"outside/Orders.php": "<?php\n"})

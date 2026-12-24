@@ -18,7 +18,26 @@ MOST_VALUES, LONGEST, DEEPEST = 50, 10000, 20
 FOLDERS = {"base_path": "", "app_path": "app", "resource_path": "resources", "config_path": "config",
            "database_path": "database", "public_path": "public", "storage_path": "storage"}
 INTERPOLATED = re.compile(r"\{?\$\{?(\w+)(?:->(\w+))?\}?")
+# a version in a constraint, with the sign that leaves it out: `<4.0` allows 3, `<4.5` allows 4
+VERSION = re.compile(r"(!=|<(?!=))?\s{0,9}(?<![\w.])v?(\d{1,3})((?:\.\d+)*)")
 CASTS = ("string", "int", "array", "bool")
+
+
+class Budget:
+    """How much code is followed: up to most steps for one statement, and up to ten times that in all. So a statement made
+    to never end leaves the others their own."""
+
+    def __init__(self, most):
+        self.most, self.left, self.whole = most, most, 10 * most
+
+    def spend(self):
+        """Take a step, False when none is left."""
+        self.left, self.whole = self.left - 1, self.whole - 1
+        return self.left >= 0 and self.whole >= 0
+
+    def renew(self):
+        """Begin another statement."""
+        self.left = self.most
 
 
 class App:
@@ -27,6 +46,8 @@ class App:
     def __init__(self, root):
         self.root = root
         self._folders, self._sources = {}, {}
+        self._classes, self._bases = {}, {}
+        self.providers = None  # once routing.providers() was asked for them
         self.constants = {}  # (the class asked, the one that holds it, name) -> the Values it was read as
         composer = self._json("composer.json")
         self.packages = _object(composer, "require")  # {name: version} of those the project depends on
@@ -94,6 +115,11 @@ class App:
 
     def find(self, name):
         """The Class of a full name, or None when it is not one of the project."""
+        if name not in self._classes:
+            self._classes[name] = self._find(name)
+        return self._classes[name]
+
+    def _find(self, name):
         for namespace, folders in self.psr4:
             if not name.startswith(namespace):
                 continue
@@ -130,18 +156,25 @@ class App:
 
     def base(self, cls):
         """The full name of the nearest ancestor that is not in the project, or None."""
-        name = None
-        for each in self.lineage(cls):
-            if each.name == cls.name or each.name == name:  # its traits stand between
-                name = each.parent
+        below = []
+        while cls and cls not in self._bases:
+            self._bases[cls] = None  # for one that extends itself
+            below.append(cls)
+            parent = cls.parent and self.find(cls.parent)
+            if not parent:
+                self._bases[cls] = cls.parent
+            cls = parent
+        name = self._bases[cls or below[-1]]
+        self._bases.update(dict.fromkeys(below, name))
         return name
 
     def version(self, package):
         """The major version of a package the project depends on, the one it is locked to first, or None."""
         locked = _object(self._json("composer.lock"), "packages", list)
         written = next((p.get("version") for p in locked if isinstance(p, dict) and p.get("name") == package), None)
-        majors = re.findall(r"(?<![\w.])v?(\d{1,3})", str(written or self.packages.get(package, "")))
-        return int(max(majors, key=int)) if majors else None
+        majors = [int(major) - (sign == "<" and not rest.strip(".0")) for sign, major, rest in
+                  VERSION.findall(str(written or self.packages.get(package, ""))) if sign != "!="]
+        return max(majors, default=None)
 
 
 class Scope:

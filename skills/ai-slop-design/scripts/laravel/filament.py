@@ -10,10 +10,10 @@ import posixpath
 import re
 from collections import namedtuple
 
-from laravel import routing
-from laravel.app import DEEPEST, bare
+from laravel import listing, routing
+from laravel.app import DEEPEST, Budget, bare
 from laravel.handlers import MOST_FOLLOWED, Body, argument, called, calls, of_method, own_method
-from laravel.php import MEMBER_OF, Expr
+from laravel.php import MEMBER_OF, Expr, as_written, closure_of
 from laravel.returns import returned_exprs
 from laravel.words import kebab, plural, plural_studly, singular
 
@@ -39,8 +39,10 @@ HIDDEN = [name for name, slug in SLUGS.items() if slug == "profile"]  # $isDisco
 KINDS = {"Filament\\Resources\\Resource": RESOURCE, "Filament\\Clusters\\Cluster": CLUSTER,
          **{name: PAGE for name in SLUGS if not name.endswith("RegisterTenant")}}
 # the classes a package's own class can be taken for, by its name
-GUESSES = ((re.compile(r".*\\Resources\\(?:.*\\)?Pages\\.*"), RESOURCE_PAGE), (re.compile(r".*Resource"), RESOURCE),
-           (re.compile(r".*\\Pages\\.*|.*(?:Page|Dashboard)"), PAGE), (re.compile(r".*Cluster"), CLUSTER))
+GUESSES = ((lambda name: "\\Pages\\" in "\\" + name.partition("\\Resources\\")[2], RESOURCE_PAGE),
+           (lambda name: name.endswith("Resource"), RESOURCE),
+           (lambda name: "\\Pages\\" in name or name.endswith(("Page", "Dashboard")), PAGE),
+           (lambda name: name.endswith("Cluster"), CLUSTER))
 KNOWN = ("Filament\\", "Illuminate\\", "Livewire\\")  # no class of theirs that is not above is one of these
 DISCOVERS = {"discoverresources": (RESOURCES,), "discoverpages": (PAGES,), "discoverwidgets": ("widgets",),
              "discoverclusters": (PAGES, RESOURCES)}
@@ -66,11 +68,12 @@ OPTIONAL = re.compile(r"/?\{\w+\?\}")
 
 
 def read(app):
-    """[Declared] of the panels that an App registers, the last one for an address, as Laravel keeps it."""
+    """([Declared] of the panels that an App registers, the route files that they load)."""
     panels = [cls for source in routing.providers(app) for cls in source.classes.values()
               if not cls.abstract and app.base(cls) == routing.PANEL]
-    routes = [route for cls in panels for route in _Panel(app, cls).routes()]
-    return list({(r.file, r.line, r.written) if r.path is None else (r.domain, r.path): r for r in routes}.values())
+    panels = [_Panel(app, cls) for cls in panels]
+    return routing.last_of(route for panel in panels for route in panel.routes()), \
+        {file for panel in panels for file in panel.loaded}
 
 
 def kind(app, cls):
@@ -82,7 +85,7 @@ def kind(app, cls):
         return RESOURCE_PAGE
     if base.startswith(("Filament\\Pages\\", "Filament\\Auth\\Pages\\")):
         return SIMPLE_PAGE
-    return None if base.startswith(KNOWN) else next((k for name, k in GUESSES if name.fullmatch(base)), None)
+    return None if base.startswith(KNOWN) else next((k for fits, k in GUESSES if fits(base)), None)
 
 
 def is_linked(app, name):
@@ -99,7 +102,8 @@ class _Panel:
         self.app, self.version = app, app.version("filament/filament") or 5
         self.given, self.groups, self.out = {}, [], []
         self.found = {RESOURCES: {}, PAGES: {}, "widgets": {}}
-        self.entered = 0
+        self.loaded, self.discovered = set(), set()  # route files, and what discover() was asked for
+        self.budget, self.open = Budget(MOST_FOLLOWED), set()
         body = of_method(app, cls, "panel")
         if body and body.params:
             self.walk(body, {"$" + body.params[0].name})
@@ -108,17 +112,16 @@ class _Panel:
 
     def walk(self, body, held, depth=0):
         """Read the calls on the panel in a Body. held: the variables that hold it."""
-        self.entered += 1
-        if self.entered > MOST_FOLLOWED or depth > DEEPEST:
-            return
         source, scope, i = body.code.source, body.scope, body.code.start
         while i < min(body.code.end, len(source.tokens)):
+            if not depth:
+                self.budget.renew()
             token, before = source.tokens[i], source.text(i - 1)
             chain, after = (), i + 1
             if token.text in held and source.text(i + 1) in MEMBER_OF:
                 if before == "=":
                     held.add(source.text(i - 2))
-                chain, after = routing.chain_of(source, i + 1)
+                chain, after = source.chain(i + 1)
             elif token.kind == "name" and before in MEMBER_OF and source.text(i + 1) == "(":
                 given = source.arguments(i + 1)
                 panels = [place for place, e in enumerate(given) if e.end - e.start == 1 and source.text(e.start) in held]
@@ -127,17 +130,31 @@ class _Panel:
                     method = own_method(self.app, scope, "static" if on == "$this" else on, token.text)
                     if method and method.body:
                         names = {"$" + p.name for place, p in enumerate(method.params) if place in panels}
-                        self.walk(called(self.app, scope.cls, method, scope, given), names, depth + 1)
-                    chain, after = routing.chain_of(source, source.skip(i + 1))
+                        self.enter(called(self.app, scope.cls, method, scope, given), names, depth + 1,
+                                   Expr(source, i - 2, source.skip(i + 1)))
+                    chain, after = source.chain(source.skip(i + 1))
             for _, name, arguments in chain:
                 self.call(scope, name, arguments, depth)
             i = after if chain else i + 1
 
+    def enter(self, body, held, depth, at):
+        """Read a Body that the Expr at gives the panel to. One that is being read already does nothing more."""
+        key = (body.code, frozenset(held), tuple(sorted(body.scope.names.items())))
+        if key in self.open:
+            return
+        if depth > DEEPEST or not self.budget.spend():
+            self.miss(at, "dynamic page")
+            return
+        self.open.add(key)
+        self.walk(body, held, depth)
+        self.open.remove(key)
+
     def call(self, scope, name, given, depth):
         first = given[0] if given else None
         if name in CONDITIONS:
-            for closure in filter(None, map(routing.closure_of, given)):
-                self.walk(Body(scope, closure[1], closure[0]), {"$" + p.name for p in closure[0][:1]}, depth + 1)
+            for at, closure in ((e, closure_of(e)) for e in given):
+                if closure:
+                    self.enter(Body(scope, closure[1], closure[0]), {"$" + p.name for p in closure[0][:1]}, depth + 1, at)
         elif name in self.found and first:
             values = scope.strings(first)
             for cls in filter(None, map(self.app.find, values.strings)):
@@ -160,7 +177,7 @@ class _Panel:
         cls = self.app.find(scope.class_named(source.text(a + (source.text(a).lower() == "new"))))
         body = cls and of_method(self.app, cls, "register")
         if body and body.params:
-            self.walk(body, {"$" + body.params[0].name}, depth + 1)
+            self.enter(body, {"$" + body.params[0].name}, depth + 1, expr)
 
     def discover(self, scope, wanted, folder, namespace):
         """Find the classes below a folder, as Filament does: those that can be made and do not hide."""
@@ -169,6 +186,9 @@ class _Panel:
             if folder and wanted != ("widgets",):
                 self.miss(folder, "dynamic page")
             return
+        if (path, namespace, wanted) in self.discovered:
+            return
+        self.discovered.add((path, namespace, wanted))
         for place in self.places(path):
             for file in self.app.files(place, ".php"):
                 source, name = self.app.source(file), file[len(place) + 1:-len(".php")].replace("/", "\\")
@@ -183,7 +203,8 @@ class _Panel:
         """The folders a path stands for, each `*` in it the name of one."""
         found = [""]
         for part in path.split("/"):
-            names = {f: [part] if "*" not in part else fnmatch.filter(sorted(self.app.listing(f or ".")), part)
+            names = {f: [part] if "*" not in part else [
+                name for name in sorted(self.app.listing(f or ".")) if fnmatch.fnmatchcase(name, part)]
                      for f in found}
             found = [posixpath.join(f, name) for f in found for name in names[f]]
         return found
@@ -207,8 +228,10 @@ class _Panel:
             if not inner_domain:
                 inner, inner_domain = _join(root, self.set("tenantrouteprefix"), "{tenant}"), domain
         for name, scope, routes in self.groups:
-            self.out += routing.within(self.app, scope, routes,
-                                       *((inner, inner_domain) if "tenant" in name else (root, domain)))
+            found, loaded = routing.within(self.app, scope, routes,
+                                           *((inner, inner_domain) if "tenant" in name else (root, domain)))
+            self.out += found
+            self.loaded |= loaded
         self.sign_in(root, domain)
         for name, path, on in (("profile", root, domain), ("tenantregistration", root, domain),
                                ("tenantprofile", inner, inner_domain)):
@@ -233,7 +256,7 @@ class _Panel:
     def host(self, name):
         """The first host a call of the panel sets, as written when it cannot be told, or None."""
         scope, given = self.given.get(name, (None, ()))
-        return next(filter(None, scope.strings(given[0]).strings), routing.as_written(given[0])) if given else None
+        return next(filter(None, scope.strings(given[0]).strings), as_written(given[0])) if given else None
 
     def set_class(self, name, place, parameter):
         """(the Class that a call of the panel sets, None when it is not one of the project, and the Expr that names it
@@ -247,7 +270,7 @@ class _Panel:
     def add(self, path, domain, at, screen, written=None):
         """Add what the address path shows. at: the Expr or the Class that says so."""
         source, place = at.source, at.start if isinstance(at, Expr) else at.at
-        written = written or (routing.as_written(at) if isinstance(at, Expr) else _short(at))
+        written = written or (as_written(at) if isinstance(at, Expr) else _short(at))
         self.out.append(routing.Declared(path, written, "panel", screen, domain, source.path, source.line(place)))
 
     def miss(self, at, reason=None, written=None):
@@ -267,7 +290,7 @@ class _Panel:
         _, given = self.given["multifactorauthentication"]
         asked = self.given.get("requiresmultifactorauthentication", (None, None))[1]
         expr = argument(given, 2, "isRequired") if asked is None else asked[0] if asked else None
-        return routing.as_written(expr).lower() != "false" if expr else asked is not None
+        return as_written(expr).lower() != "false" if expr else asked is not None
 
     def page(self, cls, root, domain):
         """Add a page that is no part of a resource."""
@@ -281,34 +304,21 @@ class _Panel:
 
     def resource(self, cls, root, domain):
         """Add the pages of a resource, that at its own address first."""
-        path, (pages, known) = self.below(cls), self.pages(cls)
-        if (path.text is None or root is None) and (pages or not known):
-            return self.miss(path.at or cls, written=path.text)
-        if not known:
+        path, (pages, missed) = self.below(cls), listing.pages(self.app, cls) or ([], [cls])
+        if (path.text is None or root is None) and (pages or missed):
+            self.miss(path.at or cls, written=path.text)
+            return
+        if missed and not pages:
             self.add(_join(root, path.text), domain, cls, Screen((), reason="dynamic page"))
-        own = next((p for p in pages if p[0] is not None and not OPTIONAL.sub("", p[0]).strip("/")), None)
-        for end, page, expr in ([("", *own[1:])] if own else []) + [p for p in pages if p[0] is None or p[0].strip("/")]:
-            screen = Screen((cls.source.path, *([page.source.path] if page else ())))
-            if end is None:
-                self.miss(expr)
+        own = next((p for p in pages if p.path is not None and not OPTIONAL.sub("", p.path).strip("/")), None)
+        for page in ([own._replace(path="")] if own else []) + [p for p in pages if p.path is None or p.path.strip("/")]:
+            if page.path is None:
+                self.miss(page.at)
             else:
-                self.add(_join(root, path.text, end), domain, expr, screen)
-        return None
-
-    def pages(self, cls):
-        """([(the path below the resource or None, the Class or None, the Expr of the path)] that a resource lists,
-        False when it can have others)."""
-        body = of_method(self.app, cls, "getPages") or of_method(self.app, cls, "getDefaultPages")
-        own = self.app.base(cls) in KINDS  # it inherits none
-        if not body:
-            return [], own
-        out, known = [], True
-        for call in calls(self.app, body):
-            if call.name == "route" and call.on and call.arguments:
-                out.append((call.scope.one(call.arguments[0]), self.app.find(call.on), call.arguments[0]))
-            elif call.name == "getPages" and call.on and not self.app.find(call.on):
-                known = own
-        return out, known and (bool(out) or all(body.scope.items(e) == [] for e in returned_exprs(body.code)))
+                files = (cls.source.path, *([page.page.source.path] if page.page else ()))
+                self.add(_join(root, path.text, page.path), domain, page.at, Screen(files))
+        for at in missed if pages else ():
+            self.miss(at, "dynamic page")
 
     def below(self, cls, depth=0):
         """The Said of the path of a page or a resource below its panel: its cluster or its parent, then its slug."""

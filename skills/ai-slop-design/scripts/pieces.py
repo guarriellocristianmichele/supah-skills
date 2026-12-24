@@ -26,14 +26,16 @@ class Code(namedtuple("Code", "start end atoms concat")):
         return Code(self.start + offset, self.end + offset, [a.shift(offset) for a in self.atoms], self.concat)
 
 
-class Text(namedtuple("Text", "pos source shown tag plain end")):
+class Text(namedtuple("Text", "pos source shown tag plain end values", defaults=((),))):
     """A text node or a built string. pos, end: its place in the file. source: it as written, without comments.
     shown: it as displayed, entities decoded and each value as VALUE. tag: the element that opens right before the node,
-    None after any other tag. plain: the (start, end) spans of literal text, values left out."""
+    None after any other tag. plain: the (start, end) spans of literal text, values left out. values: the spans of the
+    values in a text node, one for each VALUE."""
 
     def shift(self, offset):
         return self._replace(pos=self.pos + offset, end=self.end + offset,
-                             plain=[(a + offset, b + offset) for a, b in self.plain])
+                             plain=[(a + offset, b + offset) for a, b in self.plain],
+                             values=[(a + offset, b + offset) for a, b in self.values])
 
 
 VALUE = "\ufffc"  # stands for a value in what a text shows: the value is unknown, its place is not

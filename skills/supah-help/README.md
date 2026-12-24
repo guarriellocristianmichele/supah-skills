@@ -32,11 +32,12 @@ With no arguments it asks which of four groups your situation is in (code, docs 
 | sharing the cleanup with a team or agents | `/ai-slop-audit publish` → `/clear` → `fix #<map>`, or `fix #<n>` or `/implement #<n>` one at a time |
 | the code audit every week, report only | a cloud scheduled task with `/ai-slop-audit:ai-slop-audit scheduled`, or cron running `claude -p "/ai-slop-audit scheduled"` without a tracker |
 | a plan with many batches, too slow one by one | `/ai-slop-audit fix all`, `/ai-slop-design sweep all` |
-| a new site or page that must not look generated | `/ai-slop-design craft <brief>` |
+| a new site, page or app screen that must not look generated, with lists people can sort, page and filter from the start | `/ai-slop-design craft <brief>` |
 | a site that looks generated, low-contrast text, copy-pasted styles | `/ai-slop-design sweep <files>`; with no files, above 5 surfaces or 40 frontend files it asks to audit first |
 | a page a sweep handed off because it sits in a whole lane | `/ai-slop-design craft <surface>` |
 | a whole platform that looks generated, before fixing anything | `/ai-slop-design audit [path]` → `/clear` → `/ai-slop-design plan` → `/clear` → `/ai-slop-design publish` (to share the batches) → `/clear` → `/ai-slop-design sweep all` (or `/ai-slop-design sweep B<n>`, one batch at a time, `B1` first) or `/ai-slop-design craft <surface>` for a handoff, `audit` again after fixes to reconcile |
-| sharing a design cleanup with a team or agents | `/ai-slop-design publish` after `plan`, then `/clear` and `sweep #<map>` or the command on each issue's Work line |
+| an app people find hard to use: lists they can't sort, page or compare, missing states, no clear next step | `/ai-slop-design audit [path]` → `/clear` → `/ai-slop-design plan` → `/clear` → `/ai-slop-design publish` → `/to-spec` or `/implement` (or your own development) for each behaviour batch → `/clear` → `publish` again once its issue is closed, which frees the page's other batches |
+| sharing a design cleanup with a team or agents | `/ai-slop-design publish` after `plan`, then `/clear` and `sweep #<map>` or what each issue's Work line says: a command, or development for a behaviour batch |
 | is my idea worth building? | `/buyer-panel <idea>`, then the real test it names |
 | what would remove the top objection? | after a first panel: `/clear` → `/buyer-panel fix [reason]` |
 | which of two offers or names, or what if a competitor cuts its price | `/buyer-panel compare A B`, `/buyer-panel competitor` |
@@ -81,11 +82,12 @@ Un router sulle skill supah. Descrivi cosa vuoi fare e ti consiglia il percorso 
 | condividere la pulizia con un team o con altri agenti | `/ai-slop-audit publish` → `/clear` → `fix #<map>`, oppure `fix #<n>` o `/implement #<n>` uno alla volta |
 | l'audit del codice ogni settimana, solo report | un task pianificato nel cloud con `/ai-slop-audit:ai-slop-audit scheduled`, oppure cron con `claude -p "/ai-slop-audit scheduled"` senza tracker |
 | un piano con molti lotti, troppo lento uno alla volta | `/ai-slop-audit fix all`, `/ai-slop-design sweep all` |
-| un sito o una pagina nuova che non deve sembrare generata | `/ai-slop-design craft <brief>` |
+| un sito, una pagina o una schermata nuova che non deve sembrare generata, con elenchi che si ordinano, si sfogliano e si filtrano da subito | `/ai-slop-design craft <brief>` |
 | un sito che sembra generato, testo poco leggibile, stili copiati e incollati | `/ai-slop-design sweep <file>`; senza file, oltre 5 superfici o 40 file frontend chiede prima se fare un audit |
 | una pagina che uno sweep ha passato in handoff perché sta tutta in una corsia | `/ai-slop-design craft <surface>` |
 | un'intera piattaforma che sembra generata, prima di correggere qualcosa | `/ai-slop-design audit [percorso]` → `/clear` → `/ai-slop-design plan` → `/clear` → `/ai-slop-design publish` (per condividere i lotti) → `/clear` → `/ai-slop-design sweep all` (oppure `/ai-slop-design sweep B<n>`, un lotto alla volta, prima `B1`) o `/ai-slop-design craft <surface>` per un handoff, poi di nuovo `audit` dopo le correzioni per riconciliare |
-| condividere una pulizia del design con un team o con altri agenti | `/ai-slop-design publish` dopo `plan`, poi `/clear` e `sweep #<map>` o il comando sulla riga Work di ogni issue |
+| un'app che chi la usa trova scomoda: elenchi che non si possono ordinare, sfogliare o confrontare, stati mancanti, nessun passo successivo chiaro | `/ai-slop-design audit [percorso]` → `/clear` → `/ai-slop-design plan` → `/clear` → `/ai-slop-design publish` → `/to-spec` o `/implement` (o il tuo sviluppo) per ogni lotto di comportamento → `/clear` → di nuovo `publish` quando la sua issue è chiusa, così si sbloccano gli altri lotti della pagina |
+| condividere una pulizia del design con un team o con altri agenti | `/ai-slop-design publish` dopo `plan`, poi `/clear` e `sweep #<map>` o ciò che dice la riga Work di ogni issue: un comando, oppure sviluppo per un lotto di comportamento |
 | la mia idea vale la pena? | `/buyer-panel <idea>`, poi il test reale che indica |
 | cosa toglierebbe l'obiezione principale? | dopo un primo panel: `/clear` → `/buyer-panel fix [motivo]` |
 | quale di due offerte o nomi, o cosa succede se un concorrente abbassa il prezzo | `/buyer-panel compare A B`, `/buyer-panel competitor` |

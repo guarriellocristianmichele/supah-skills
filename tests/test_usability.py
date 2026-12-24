@@ -735,6 +735,49 @@ class Craft(unittest.TestCase):
         self.assertIn("CRAFT.md step 7", design("SKILL.md"))
 
 
+class Readmes(unittest.TestCase):
+    """The READMEs and the manifests describe the check that USABILITY.md defines, in both languages."""
+
+    CURES = {"English": {"presentation": "presentation", "behaviour": "behaviour", "either": "either"},
+             "Italiano": {"presentation": "presentazione", "behaviour": "comportamento", "either": "una delle due"}}
+
+    def halves(self, *parts):
+        return dict(zip(("English", "Italiano"), doc(*parts).split("## Italiano", 1)))
+
+    def test_the_skills_readme_has_every_rule_with_its_cure_and_status_in_both_languages(self):
+        rules = usability_rules()
+        for half, text in self.halves("skills", "ai-slop-design", "README.md").items():
+            rows = [[cell.strip() for cell in line.strip("|").split("|")] for line in text.splitlines()
+                    if re.match(r"\| `(%s)` \|" % "|".join(RULES), line)]
+            self.assertEqual([row[0].strip("`") for row in rows], list(RULES), half)
+            for name, _, cure, status in rows:
+                rule = rules[name.strip("`")]
+                with self.subTest(half=half, rule=name):
+                    self.assertEqual(cure, self.CURES[half][rule["Cure"].split(";")[0]])
+                    self.assertEqual(status, "`%s`" % rule["Status"])
+
+    def test_the_skills_readme_has_the_four_answers_the_report_line_and_the_behaviour_batch(self):
+        for half, text in self.halves("skills", "ai-slop-design", "README.md").items():
+            for item in ["- `%s`: " % answer for answer in ANSWERS] + [REPORT_LINE]:
+                with self.subTest(half=half, item=item):
+                    self.assertIn(item, text)
+            self.assertIn({"English": "behaviour batch", "Italiano": "lotto di comportamento"}[half], text)
+
+    def test_the_root_readme_and_the_router_name_the_check_in_both_languages(self):
+        for parts in (("README.md",), ("skills", "supah-help", "README.md")):
+            english, italian = self.halves(*parts).values()
+            self.assertRegex(english, r"behaviour batch", parts)
+            self.assertRegex(italian, r"lott[oi] di comportamento", parts)
+        self.assertIn("usability", self.halves("README.md")["English"])
+        self.assertIn("usabilità", self.halves("README.md")["Italiano"])
+
+    def test_the_skills_descriptions_mention_usability(self):
+        self.assertIn("usability", design("SKILL.md").split("\n---\n", 1)[0])
+        entry = next(e for e in json.loads(doc(".claude-plugin", "marketplace.json"))["plugins"]
+                     if e["name"] == "ai-slop-design")
+        self.assertIn("usability", entry["description"])
+
+
 class Pointers(unittest.TestCase):
     def test_reflexes_names_the_usability_rules_in_one_line(self):
         lines = [line for line in design("REFLEXES.md").splitlines() if "USABILITY.md" in line]

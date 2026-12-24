@@ -4,16 +4,10 @@ A surface is a route or page plus the files only it reaches. Files reached by se
 read can find, form the shared unit. Every frontend file lands in exactly one unit, so an audit's coverage k/N means
 what it says. Which routes there are is a question for the readers in routes/; the grouping here is the same for all.
 """
-import re
-
 import routes
 from project import Project
 
 SPLIT_UNIT_ABOVE = 40  # files; a unit above this splits by directory, so one worker context holds it
-IMPORT = re.compile(r"""(?:\bimport\s*(?:[\w*{}\s,$]+?\s*from\s*)?|\bexport\s*[\w*{}\s,$]*?\s*from\s*|"""
-                    r"""\b(?:require|import)\s*\(\s*)["']([^"'\n]+)["']""")
-CSS_IMPORT = re.compile(r"""@(?:import|use|forward)\s+(?:url\(\s*)?["']([^"']+)["']""")
-HTML_REF = re.compile(r"""<(?:link|script)\b[^>]*?\b(?:href|src)\s*=\s*["']([^"'#?]+)""", re.I)
 
 
 def build(root, files):
@@ -59,7 +53,7 @@ def surfaces(routes):
 def by_route(project, found):
     """One unit per surface, with the files only it reaches, and the shared unit for the rest."""
     units = surfaces(found.routes)
-    graph = {**import_graph(project), **found.tables}
+    graph = {**{f: project.imports(f) for f in project.files}, **found.tables}
     for f, targets in found.edges.items():
         graph[f] = graph[f] | targets
     owner = {f: s for s in units for f in s.pages}
@@ -97,16 +91,6 @@ def by_directory(files):
     base = "src/" if files and all(f.startswith("src/") for f in files) else ""
     return [{"unit": name, "kind": "directory", "entries": [], "files": sorted(members)}
             for name, members in sorted(split_by_directory(files, base).items())]
-
-
-def import_graph(project):
-    """{file: the files it imports}, by any import a script, a style or a page writes."""
-    graph = {}
-    for f in project.files:
-        text = project.read(f)
-        specs = [m.group(1) for pattern in (IMPORT, CSS_IMPORT, HTML_REF) for m in pattern.finditer(text)]
-        graph[f] = {t for t in (project.resolve(s, f) for s in specs) if t and t != f}
-    return graph
 
 
 def split_by_directory(files, prefix=""):

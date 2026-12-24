@@ -2,11 +2,16 @@
 import json
 import os
 import posixpath
+import re
 
 import tsconfig
 from frontend import ALIASES, EXTS, PHP_EXTS, read
 
 ENDINGS = [""] + [e for prefix in ("", "/index") for e in (prefix + x for x in sorted(EXTS - PHP_EXTS))]
+IMPORT = re.compile(r"""(?:\bimport\s*(?:[\w*{}\s,$]+?\s*from\s*)?|\bexport\s*[\w*{}\s,$]*?\s*from\s*|"""
+                    r"""\b(?:require|import)\s*\(\s*)["']([^"'\n]+)["']""")
+CSS_IMPORT = re.compile(r"""@(?:import|use|forward)\s+(?:url\(\s*)?["']([^"']+)["']""")
+HTML_REF = re.compile(r"""<(?:link|script)\b[^>]*?\b(?:href|src)\s*=\s*["']([^"'#?]+)""", re.I)
 
 
 class Project:
@@ -14,24 +19,38 @@ class Project:
 
     def __init__(self, root, files):
         self.root, self.files = root, files
-        self._known, self._texts = set(files), {}
-        self.packages = self._packages()
-        self._aliases = tsconfig.aliases(root)
+        self._known, self._texts, self._imports = set(files), {}, {}
+        package = self._package()
+        try:  # the names of the packages the project depends on
+            self.packages = {**package.get("dependencies", {}), **package.get("devDependencies", {})}.keys()
+        except TypeError:
+            self.packages = set()
+        imports = package.get("imports")
+        self._aliases = tsconfig.aliases(root) + [(pattern, list(_targets(to))) for pattern, to in (
+            imports.items() if isinstance(imports, dict) else ())]
 
-    def _packages(self):
-        """The names of the packages the project's package.json depends on."""
+    def _package(self):
+        """The project's package.json, or {}."""
         try:
             with open(os.path.join(self.root, "package.json"), encoding="utf-8") as f:
                 package = json.load(f)
-            return {**package.get("dependencies", {}), **package.get("devDependencies", {})}.keys()
-        except (OSError, ValueError, AttributeError, TypeError):
-            return set()
+        except (OSError, ValueError, RecursionError):
+            return {}
+        return package if isinstance(package, dict) else {}
 
     def read(self, file):
         """The text of a file, read once."""
         if file not in self._texts:
             self._texts[file] = read(os.path.join(self.root, file))
         return self._texts[file]
+
+    def imports(self, file):
+        """The files that file imports, by any import a script, a style or a page writes."""
+        if file not in self._imports:
+            text = self.read(file)
+            specs = [m.group(1) for pattern in (IMPORT, CSS_IMPORT, HTML_REF) for m in pattern.finditer(text)]
+            self._imports[file] = {self.resolve(s, file) for s in specs} - {None, file}
+        return self._imports[file]
 
     def resolve(self, spec, importer):
         """The frontend file that spec names in an import of the file importer, or None."""
@@ -51,3 +70,12 @@ class Project:
         if spec.startswith("/"):
             return own + [spec[1:], "public/" + spec[1:]]
         return own + next(([t + spec[len(p):] for t in targets] for p, targets in ALIASES if spec.startswith(p)), [])
+
+
+def _targets(to, depth=0):
+    """The files of the project an entry of package.json's imports leads to: a path, a list, or one for each condition."""
+    if isinstance(to, str) and to.startswith("./"):
+        yield to
+    elif isinstance(to, (list, dict)) and depth < 20:
+        for part in to.values() if isinstance(to, dict) else to:
+            yield from _targets(part, depth + 1)

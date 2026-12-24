@@ -26,7 +26,8 @@ Unread = namedtuple("Unread", "route file line reason")
 # navigate would reach every other page.
 Found = namedtuple("Found", "routes layouts edges unread tables", defaults=((), {}, {}, (), {}))
 
-READERS = ("nextjs", "nuxt", "sveltekit", "astro", "react_router", "vue_router")  # the first that knows the project reads it
+# the first that knows the project reads it
+READERS = ("nextjs", "nuxt", "sveltekit", "astro", "react_router_code", "react_router", "vue_router")
 
 
 def reader_for(project):

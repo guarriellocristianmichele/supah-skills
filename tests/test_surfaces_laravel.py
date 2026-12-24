@@ -64,7 +64,8 @@ class LaravelRoutes(SurfacesProject):
                   VIEWS + "layouts/app.blade.php", VIEWS + "orders/archive.blade.php"]
         expected = [{"unit": unit, "kind": "route", "routes": routes, "entries": [VIEWS + view + ".blade.php"],
                      "files": [VIEWS + view + ".blade.php"]} for unit, (routes, view) in pages.items()]
-        expected.append({"unit": "shared", "kind": "shared", "entries": [], "files": shared, "unreached": shared})
+        expected.append({"unit": "shared", "kind": "shared", "entries": [], "files": shared, "unreached": [
+            VIEWS + v + ".blade.php" for v in ("admin/report/rows", "campaign", "orders/archive")]})
         self.assertEqual(data["units"], expected)
         self.assertEqual(data["files"], len(pages) + len(shared))
         self.assertEqual(data["unread_routes"], [

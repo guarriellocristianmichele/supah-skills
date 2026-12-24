@@ -28,10 +28,11 @@ def called(app, cls, method, scope, arguments):
                 method.types)
 
 
-def calls(app, body, _seen=None, _depth=0):
+def calls(app, body, seen=None, _depth=0):
     """Every Call in a Body in the order written. A call of a method of the same class gives that method's calls
-    after itself, with its parameters known where they were given; the same call again gives them no more."""
-    _seen = set() if _seen is None else _seen
+    after itself, with its parameters known where they were given; the same call again gives them no more,
+    nor does one that is in seen, for a caller that asks for several Bodies of one class."""
+    seen = set() if seen is None else seen
     source, scope, made = body.code.source, body.scope, {}
     for i in range(body.code.start, min(body.code.end, len(source.tokens))):
         if source.tokens[i].kind != "name" or source.text(i + 1) != "(" or source.text(i - 1).lower() in NO_CALL:
@@ -53,9 +54,9 @@ def calls(app, body, _seen=None, _depth=0):
         if method and method.body:
             inner = called(app, scope.cls, method, scope, call.arguments)
             key = (method.owner.name, method.name, tuple(sorted(inner.scope.names.items())))
-            if key not in _seen and len(_seen) < MOST_FOLLOWED and _depth < DEEPEST:
-                _seen.add(key)
-                yield from calls(app, inner, _seen, _depth + 1)
+            if key not in seen and len(seen) < MOST_FOLLOWED and _depth < DEEPEST:
+                seen.add(key)
+                yield from calls(app, inner, seen, _depth + 1)
 
 
 def own_method(app, scope, on, name):

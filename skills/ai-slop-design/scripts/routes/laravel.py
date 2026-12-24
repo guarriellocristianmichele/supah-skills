@@ -1,7 +1,8 @@
-"""Laravel: the routes its route files declare, each with the Blade templates its handler shows. What the source says is
-read by the laravel package; here it becomes a Found. Stdlib only."""
+"""Laravel: the routes its route files declare, each with the Blade templates its handler shows, and what
+those lead to. What the source says is read by the laravel package; here it becomes a Found. Stdlib only."""
 from laravel import routing, views
 from laravel.app import App
+from laravel.reach import Reach
 from routes import Found, Route, Unread
 
 NAME = "laravel"
@@ -13,7 +14,7 @@ def uses(project):
 
 def read(project):
     app, files = App(project.root), set(project.files)
-    found, unread, edges = [], [], {}
+    found, unread, inside = [], [], []
     named = []  # (Declared, its pages, those beside them, the reasons why some are not read)
     for route in routing.read(app):
         if route.path is None:
@@ -25,9 +26,11 @@ def read(project):
         name = names.get((route.domain, route.path), route.written)
         if pages:
             found.append(Route(name, pages, route.file, route.line))
-            if beside:
-                edges.setdefault(pages[0], set()).update(beside)
+            inside.append((pages[0], beside))
         unread += [Unread(name, route.file, route.line, reason) for reason in reasons]
+    edges = Reach(app, project.files).edges(project.read) if found else {}
+    for page, beside in inside:
+        edges.setdefault(page, set()).update(beside)
     return Found(found, edges=edges, unread=unread)
 
 

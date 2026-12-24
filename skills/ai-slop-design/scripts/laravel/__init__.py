@@ -6,6 +6,7 @@
   handlers.py  a handler -> the calls its method makes, those of its own class followed
   returns.py   a handler -> what it returns: a view, an answer that is no page, or neither for sure
   views.py     both -> the views a route shows -> template files
+  reach.py     a template, and a class -> the files they lead to: layouts, includes, components, views, entry files
   words.py     the singular Laravel gives a resource's parameter
 
 Nothing of the project runs and no `php` binary is needed (ADR 0028); phpcode.py finds the strings and comments.

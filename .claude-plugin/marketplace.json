@@ -21,7 +21,7 @@
     {
       "name": "ai-slop-audit",
       "source": "./skills/ai-slop-audit",
-      "version": "1.2.0",
+      "version": "1.3.0",
       "description": "Evidence-backed audit and cleanup of needless complexity across a codebase, with GitHub issue publishing.",
       "category": "development",
       "keywords": [
@@ -34,7 +34,7 @@
     {
       "name": "ai-slop-design",
       "source": "./skills/ai-slop-design",
-      "version": "1.2.0",
+      "version": "1.3.0",
       "description": "Build pages whose look comes from their subject, and sweep frontend code for design reflexes, contrast failures and duplicated styles, found by a scanner and judged one by one. Checks each page's usability too: lists to sort, page and compare, missing states, a clear next step.",
       "category": "development",
       "keywords": [
@@ -48,7 +48,7 @@
     {
       "name": "ai-slop-prose",
       "source": "./skills/ai-slop-prose",
-      "version": "1.2.0",
+      "version": "1.3.0",
       "description": "Strip AI writing tells from English or Italian prose with a deterministic scanner, then rewrite in the author's voice.",
       "category": "productivity",
       "keywords": [
@@ -61,7 +61,7 @@
     {
       "name": "buyer-panel",
       "source": "./skills/buyer-panel",
-      "version": "1.2.0",
+      "version": "1.3.0",
       "description": "Test a business idea on a synthetic buyer panel built against agreeable, uniform and over-stated answers, ending with the first real test to run.",
       "category": "productivity",
       "keywords": [
@@ -74,7 +74,7 @@
     {
       "name": "context-audit",
       "source": "./skills/context-audit",
-      "version": "1.2.0",
+      "version": "1.3.0",
       "description": "Measure what every Claude Code session loads, and find instructions, memories and plugins that contradict each other or hold development back.",
       "category": "productivity",
       "keywords": [
@@ -87,7 +87,7 @@
     {
       "name": "deps-review",
       "source": "./skills/deps-review",
-      "version": "1.2.0",
+      "version": "1.3.0",
       "description": "Review a project's dependencies with sources: outdated packages with what each upgrade brings and the APIs it breaks in your code, known advisories with their first fixed version, and end-of-life dates, with private packages kept off every request.",
       "category": "development",
       "keywords": [
@@ -101,7 +101,7 @@
     {
       "name": "doc-truth",
       "source": "./skills/doc-truth",
-      "version": "1.2.0",
+      "version": "1.3.0",
       "description": "Check that docs still tell the truth about the repo: links, anchors, commands, flags, scripts, environment variables.",
       "category": "development",
       "keywords": [
@@ -114,7 +114,7 @@
     {
       "name": "mutation-check",
       "source": "./skills/mutation-check",
-      "version": "1.2.0",
+      "version": "1.3.0",
       "description": "Mutate code, run your own tests, and list the changes they let through: evidence for tautological tests.",
       "category": "development",
       "keywords": [
@@ -126,7 +126,7 @@
     {
       "name": "orchestrate",
       "source": "./skills/orchestrate",
-      "version": "1.2.0",
+      "version": "1.3.0",
       "description": "Run large jobs inline or on parallel subagents sized to free RAM, with checkpoints and resume.",
       "category": "productivity",
       "keywords": [
@@ -138,7 +138,7 @@
     {
       "name": "perf-check",
       "source": "./skills/perf-check",
-      "version": "1.2.0",
+      "version": "1.3.0",
       "description": "Make slow code faster with proof: a repeatable benchmark, a profile, and each change kept only when it beats the noise with the tests green.",
       "category": "development",
       "keywords": [
@@ -150,7 +150,7 @@
     {
       "name": "supah-help",
       "source": "./skills/supah-help",
-      "version": "1.2.0",
+      "version": "1.3.0",
       "description": "Ask which supah skill or flow fits your situation, and why.",
       "category": "productivity",
       "keywords": [
@@ -162,7 +162,7 @@
     {
       "name": "slop-guard",
       "source": "./plugins/slop-guard",
-      "version": "1.2.0",
+      "version": "1.3.0",
       "description": "Opt-in hooks: short anti-slop rules at session start, and the ai-slop-prose scanner on every prose file Claude saves.",
       "category": "productivity",
       "keywords": [

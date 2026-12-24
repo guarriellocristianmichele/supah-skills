@@ -1,0 +1,5 @@
+<app-hero />
+@for (link of links; track link.path) {
+  <a [routerLink]="link.path">{{ link.title }}</a>
+}
+<app-badge>New</app-badge>

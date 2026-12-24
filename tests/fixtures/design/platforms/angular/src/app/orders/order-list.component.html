@@ -1,0 +1,6 @@
+<app-order-filters></app-order-filters>
+<ul>
+  <li *ngFor="let order of orders">
+    <a [routerLink]="order.id">{{ order.customer }}</a> <app-badge *ngIf="order.open">Open</app-badge>
+  </li>
+</ul>

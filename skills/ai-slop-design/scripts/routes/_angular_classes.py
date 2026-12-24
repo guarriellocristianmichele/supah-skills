@@ -174,6 +174,7 @@ class Classes:
         shown = self.all("Component", "Directive")
         self.index, self.around = {}, {}
         for d in shown:
+            self.sources.fresh()
             text = self.sources.string(at) if (at := self.option(d, "selector")) else None
             for selector in selectors(text or ""):
                 self.index.setdefault(selector.index(), []).append((selector, d.key))
@@ -186,6 +187,7 @@ class Classes:
         found = {}
         for d in shown:
             if d.kind == "Component":
+                self.sources.fresh()
                 found.setdefault(d.key[0], set()).update(self._reached(d))
         return found
 

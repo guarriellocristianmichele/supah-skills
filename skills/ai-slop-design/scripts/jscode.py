@@ -18,7 +18,8 @@ from collections import namedtuple
 
 EXTS = {".js", ".jsx", ".ts", ".tsx", ".mjs", ".mts"}
 MAX_DEPTH = 80  # nested expressions, or values that lead to one another; each one is up to seven Python frames
-MAX_STEPS = 500000  # values followed in one project
+# values followed in one project. Past it each part that calls fresh() has LATE_STEPS of its own, up to twice the limit
+MAX_STEPS, LATE_STEPS = 500000, 5000
 MAX_FILLED = 60  # nodes inside one another that a call's arguments are put in
 
 # Every node starts with its first and last position in the text of its file.
@@ -1035,6 +1036,11 @@ def bounded(method):
     return call
 
 
+def _once(items):
+    """The items without those that are one node: arrays spread into one another twice double at each step."""
+    return list({(at.path, id(at.node), id(at.call and at.call.node)): at for at in items}.values())
+
+
 class Sources:
     """The scripts of a project. read(path) gives a file's text, resolve(source, importer) the path of the file an
     import leads to, or None when it is not one of the project's."""
@@ -1046,6 +1052,10 @@ class Sources:
         self.barrels, self.holders = {}, {}  # file -> what _starred() found, (file, export) -> what _holder() found
         self.pushes = {}  # file -> [(what a push in it adds to, the values it adds)]
         self.crossed = set()  # (file, the file an import of it led to) for each import followed
+
+    def fresh(self):
+        """Before each part of a project that does not depend on the ones before: what those used up is not its cost."""
+        self.limit = min(max(self.limit, self.steps + LATE_STEPS), 2 * MAX_STEPS)
 
     def module(self, path):
         """The Module of a script, or None for a file of another type."""
@@ -1242,6 +1252,11 @@ class Sources:
                 return found
         return None
 
+    def known(self, at, key):
+        """The value member() gives, or None when it has none or something spread into the object may set it."""
+        value = self.member(at, key)
+        return None if value and isinstance(value.node, Spread) else value
+
     @bounded
     def entries(self, at):
         """[(key, value)] of an object, in order, with those of the objects spread into it. A key is None when it, or what
@@ -1280,12 +1295,12 @@ class Sources:
         written, at = at, self.follow(at)
         node = at.node
         if isinstance(node, Array):
-            return [value for part in [At(at.path, item) for item in node.items] + self._pushed(at) for value in (
-                self.items(At(part.path, part.node.value)) if isinstance(part.node, Spread) else self._item(part))]
+            return _once(value for part in [At(at.path, item) for item in node.items] + self._pushed(at) for value in (
+                self.items(At(part.path, part.node.value)) if isinstance(part.node, Spread) else self._item(part)))
         if isinstance(node, Choice):
             return [item for option in node.options for item in self.items(At(at.path, option))]
         if isinstance(node, Call) and isinstance(node.callee, Member) and node.callee.key == "concat":
-            return [item for part in [node.callee.object, *node.args] for item in self.items(At(at.path, part))]
+            return _once(item for part in [node.callee.object, *node.args] for item in self.items(At(at.path, part)))
         if isinstance(node, Call) and isinstance(node.callee, Member) and node.callee.key == "filter":
             return self.items(At(at.path, node.callee.object))
         rebuilt = self._rebuilt(at) if isinstance(node, Name) else None

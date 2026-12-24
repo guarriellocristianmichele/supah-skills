@@ -3,7 +3,7 @@ addRoute add. Stdlib only."""
 from collections import namedtuple
 
 from jscode import At, Call, Function, Member, Missing, Name, Object, Other, Spread
-from routes._code import Tables
+from routes._code import Tables, told_apart
 
 NAME = "vue-router"
 PACKAGES = NAME, "@ionic/vue-router"  # Ionic's createRouter takes the same options
@@ -52,7 +52,7 @@ class _Reader:
         return self.tables.found()
 
     def table(self, f, call):
-        self.tables.table(f)
+        self.tables.mark(f)
         if not call.args:
             return
         options = At(f, call.args[0])
@@ -83,16 +83,20 @@ class _Reader:
 
     def records(self, at, above, inside=()):
         """Read an array of records: the addresses they answer at."""
+        if not inside:
+            self.tables.fresh()
         return {name for item in self.sources.items(at) for name in self.record(item, above, inside)}
 
     def record(self, at, above, inside):
-        """Read a record and its children: the addresses they answer at, those that redirect too. "" stands for the
+        """Read a record and its children: the addresses they answer at, those that redirect too. None stands for the
         parent's own address when that cannot be told. inside: the records around it, so that a loop ends."""
+        if not inside:
+            self.tables.fresh()
         if not isinstance(at.node, Object) or at in inside or len(inside) > MAX_NESTED or self.tables.full():
             self.tables.miss(at, "dynamic path")
             return set()
-        self.tables.table(at.path)
-        own, children, redirect = (self.known(at, key) for key in ("path", "children", "redirect"))
+        self.tables.mark(at.path)
+        own, children, redirect = (self.sources.known(at, key) for key in ("path", "children", "redirect"))
         written = at.call or own or at  # one that a function makes is written where that is called
         path = self.sources.string(own) if own else None
         paths, bases = [] if path is None else [path, *self.aliases(at)], above.bases or [""]
@@ -102,33 +106,26 @@ class _Reader:
         names = list(dict.fromkeys(_join(base, p) for p in paths for base in bases if above.bases or p.startswith("/")))
         pages, reasons, helpers = self.tables.listed(self.pages, at)
         around = [p for p in pages if p != at.path]  # a component written in the table only shows the children
+        self.tables.count(len(names) or 1)
+        if self.tables.spent():
+            self.tables.miss(at.call or at, "dynamic path")
+            return set()
         layouts = above.layouts + helpers
         inner = Above(names or None, layouts + around)
-        name = self.known(at, "name")
+        name = self.sources.known(at, "name")
         if name and self.sources.string(name):
             self.named[self.sources.string(name)] = inner
         index, below = len(self.tables.routes), set()
         if children:
             pages, below = around, self.records(children, inner, (*inside, at))
-        answers = set(names) or {""} & {path}
-        if not redirect and not (names[0] if names else "") in below:
-            if names and pages:
-                self.tables.route(names, pages, own, layouts, index)
-            elif pages or reasons:
-                reasons = reasons if names else ["dynamic path"]
-            for reason in reasons:
-                self.tables.miss(written, reason, names[0] if names else None)
-        return answers | below - {""}
-
-    def known(self, at, key):
-        """A record's value, or None when it has none or something spread into the record may set it."""
-        value = self.sources.member(at, key)
-        return None if value and isinstance(value.node, Spread) else value
+        if not redirect:
+            self.tables.settle(names, pages, reasons, written, layouts, index, below)
+        return (set(names) or ({None} if path == "" else set())) | below - {None}
 
     def aliases(self, at):
         """The aliases of a record as written, one or an array of them. One that cannot be read is an unread route."""
         found = []
-        alias = self.known(at, "alias")
+        alias = self.sources.known(at, "alias")
         for value in self.sources.items(alias) if alias else ():
             text = self.sources.string(value)
             if text is None:
@@ -145,13 +142,9 @@ class _Reader:
         if views and not page:
             entries = self.sources.entries(views) or [(None, views)]
             shown = [value for _, value in sorted(entries, key=lambda e: e[0] != "default")]
-        files, reasons, helpers = [], [], []
-        for value in shown:
-            for option in self.sources.options(value):
-                for file, reason in self.shown(option, value.path, helpers):
-                    files += [file] if file and file not in files else []
-                    reasons += [reason] if reason and reason not in reasons else []
-        return files, reasons, helpers
+        helpers = []
+        parts = [part for value in shown for option in self.sources.options(value) for part in self.shown(option, value.path, helpers)]
+        return (*told_apart(parts), helpers)
 
     def shown(self, option, table, helpers, depth=0):
         """(file, None) of each component that a value shows, (None, why) for one that cannot be read. table: the file of

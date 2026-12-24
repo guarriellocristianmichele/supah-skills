@@ -5,14 +5,14 @@ The tables are read into Nodes first and placed after: what a <Routes> answers a
 import re
 from collections import Counter, namedtuple
 
+from frontend import split_ext
 from jscode import (EXTS, Array, At, Call, Choice, Concat, Element, Function, Given, Member, Missing, Name, Object, Other, Spread,
                     String)
-from frontend import split_ext
 from routes import react_router
-from routes._code import MAX_ROUTES, Tables
+from routes._code import MAX_ROUTES
+from routes._react_tables import DYNAMIC, MAX_DEPTH, NOTHING, PACKAGES, UNKNOWN, Shown, Walker, is_from, passes_on
 
 NAME = "react-router"
-PACKAGES = "react-router", "react-router-dom", "react-router/dom"
 ROUTERS = "createBrowserRouter", "createHashRouter", "createMemoryRouter"
 FROM_ELEMENTS = "createRoutesFromElements", "createRoutesFromChildren"
 HOSTS = "BrowserRouter", "HashRouter", "MemoryRouter", "StaticRouter", "Router"  # what a <Routes> needs around it
@@ -25,17 +25,8 @@ ASIDE = re.compile(r"fallback|loading|skeleton|spinner|placeholder|error|empty|i
                    r"|menu|bar|crumb|layout|wrapper|action|button|tab|banner|dialog|modal|left|right|top|bottom|extra|^on[A-Z]|^as$", re.I)
 TEXT_TAGS = "p", "h1", "h2", "h3", "h4", "h5", "h6", "span", "a", "b", "strong", "em", "small", "label", "button", "title"
 BESIDE = "errorElement", "ErrorBoundary", "hydrateFallbackElement", "HydrateFallback"
-NOTHING = "null", "undefined", "false", "true"
-MAX_DEPTH = 80  # routes inside one another, and elements around a page
-MAX_TABLES = 20, 2000  # tables that render one another, and the places all of them have
+MAX_TABLES, MAX_PLACES = 20, 2000  # tables that render one another, and the places all of them have
 
-# at: where the route is written. own: its path there, or None. path: a string, None when it has none, or DYNAMIC
-Node = namedtuple("Node", "at own path index shown children")
-DYNAMIC = object()
-# pages: the files of the innermost components. around: the other files on screen. reasons: why a page cannot be read.
-# empty: there is an outlet or a redirect, which is no page
-Shown = namedtuple("Shown", "pages around reasons empty", defaults=((), (), (), False))
-UNKNOWN = Shown(reasons=("dynamic page",))
 Table = namedtuple("Table", "file nodes base")  # base: what a data router puts before its routes; None for a <Routes>
 
 
@@ -71,27 +62,12 @@ def _together(parts):
     return Shown(pages, around, reasons, any(part.empty for part in parts))
 
 
-def is_from(sources, path, node, name):
-    return sources.module(path).means(node, name, *PACKAGES)
-
-
-def passes_on(sources, at):
-    """True for a component that only redirects or only shows the routes below it."""
-    returned = sources.module(at.path).returned(at.node) if isinstance(at.node, Function) else None
-    values = sources.options(At(at.path, returned)) if returned else []
-    drawn = [v for v in values if isinstance(v.node, Element)]
-    return bool(drawn) and all(any(is_from(sources, v.path, v.node.name, name) for name in ("Navigate", "Outlet"))
-                               for v in drawn) and all(v in drawn or getattr(v.node, "name", None) in NOTHING for v in values)
-
-
-class _Reader:
+class _Reader(Walker):
     def __init__(self, project):
-        self.project = project
-        self.tables = Tables(project)
-        self.sources = self.tables.sources
+        super().__init__(project)
         self.shows = Counter()  # file -> the routes that show it as their page
         self.found, self.placed = [], set()  # the Tables, and the positions of those with a router or a route around
-        self.read_so_far = self.places = 0  # routes, and tables placed
+        self.places = 0  # tables placed
         self.listed, self.bases = set(), []  # the files the routes show, and what comes before each table's routes
 
     def read(self):
@@ -125,63 +101,41 @@ class _Reader:
     # --- the tables ---
 
     def table(self, f, values, base=None):
-        self.tables.table(f)
-        self.found.append(Table(f, [n for value in values for n in self.nodes(At(f, value), ())], base))
+        self.tables.mark(f)
+        self.found.append(Table(f, [n for value in values for n in self.nodes(At(f, value))], base))
 
     def basename(self, f, options):
         """The basename a router is given, or "": one the source does not tell is a matter of where the app is served."""
         value = self.sources.member(At(f, options[0]), "basename") if options else None
         return value and self.sources.string(value) or ""
 
-    def nodes(self, at, inside):
-        """The routes a value stands for. inside: the values around it, so that a loop ends."""
-        value = self.sources.follow(at)
+    def entry(self, value, inside):
         node = value.node
-        if value in inside or len(inside) > MAX_DEPTH or self.read_so_far >= MAX_ROUTES:
-            return [self.unknown(at)] if self.read_so_far <= MAX_ROUTES else []
-        inside = (*inside, value)
-        if isinstance(node, Choice):
-            return [n for option in node.options for n in self.nodes(At(value.path, option), inside)]
-        items = self.sources.items(value)
-        if items != [value]:
-            return [n for item in items for n in self.nodes(item, inside)]
         if isinstance(node, Object):
             children = self.sources.member(value, "children")
-            return [self.route(at, value, value, [children] if children else [], inside)]
+            return [self.declared(value, value, [children] if children else [], inside)]
         if isinstance(node, Element):
             children = [At(value.path, child) for child in node.children]
             if self.is_from(value.path, node.name, "Route"):
-                return [self.route(at, value, At(value.path, node.props), children, inside)]
+                return [self.declared(value, At(value.path, node.props), children, inside)]
             if node.name is None or getattr(node.name, "name", getattr(node.name, "key", None)) == "Fragment":
                 return [n for child in children for n in self.nodes(child, inside)]
         if isinstance(node, Call) and any(self.is_from(value.path, node.callee, name) for name in FROM_ELEMENTS):
             return [n for arg in node.args for n in self.nodes(At(value.path, arg), inside)]
-        if isinstance(node, String) or isinstance(node, Name) and node.name in NOTHING:
-            return []
-        return [self.unknown(at)]
+        return [] if isinstance(node, String) else None
 
     def is_from(self, path, node, name):
         return is_from(self.sources, path, node, name)
 
-    def unknown(self, at):
-        """A part of a table that cannot be read: a route whose path is not known."""
-        self.tables.table(at.path)
-        self.read_so_far += 1
-        return Node(at, None, DYNAMIC, False, UNKNOWN, [])
-
-    def route(self, written, at, props, children, inside):
-        """The Node of a route. written: what the table holds, `at` itself or the call that makes it. props: its keys or
-        attributes."""
-        self.tables.table(at.path)
-        self.read_so_far += 1
+    def declared(self, at, props, children, inside):
+        """The Node of a route. props: its keys or attributes."""
         own, index = self.sources.member(props, "path"), self.sources.member(props, "index")
         path = self.sources.string(own) if own else None
-        shown = self.tables.listed(self.shown, props)
-        self.shows.update(shown.pages)
-        made = self.sources.called(written)
-        return Node(at, made[0] if made else own, DYNAMIC if own and path is None else path,
-                    bool(index) and getattr(index.node, "name", None) != "false", shown,
-                    [n for child in children for n in self.nodes(child, inside)])
+        node = self.route(at, own, DYNAMIC if own and path is None else path,
+                          bool(index) and getattr(index.node, "name", None) != "false",
+                          lambda: self.tables.listed(self.shown, props), children, inside)
+        self.shows.update(node.shown.pages)
+        return node
 
     # --- what a route shows ---
 
@@ -428,8 +382,7 @@ class _Reader:
                 if name in shows[i] and below.isdisjoint((name, own)):  # no other table has it: it may be a page after all
                     self.tables.miss(node.own or node.at, "dynamic page", name)
                 names = {r.name for r in self.tables.routes if own in (r.name, "/") or r.name.startswith(own + "/")}
-                for f in [*shown.pages, *shown.around] if names else ():
-                    self.tables.layouts.setdefault(f, set()).update(names)
+                self.tables.around([*shown.pages, *shown.around] if names else (), names)
         return below
 
     def addresses(self, nodes, root, base):
@@ -457,20 +410,17 @@ class _Reader:
             below |= self.place_all(rendered, dict.fromkeys(rendered, own), within, inside)
         if node.path is None and not node.index:  # without an address of its own it is a layout
             return below
-        if name is None or below.isdisjoint((name, own)):  # a `*` below a route with a path leaves it its own address
-            if name and shown.pages:
-                pages = sorted(shown.pages, key=self.shows.get)  # a file that other routes show too is beside the page
-                self.tables.route([name], pages, node.own or node.at, [*layouts, *shown.around], index)
-            reasons = shown.reasons if name else ("dynamic path",) if shown.pages or shown.reasons else ()
-            for reason in reasons:
-                self.tables.miss(node.own or node.at, reason, name)
+        pages = sorted(shown.pages, key=self.shows.get)  # a file that other routes show too is beside the page
+        # a splat route is a layout too when the table it renders has a page at its address with nothing after it
+        self.tables.settle([name] if name else [], pages, shown.reasons, node.own or node.at, [*layouts, *shown.around], index,
+                           {name} if own in below else below)
         return below | {name} - {None}
 
     def rendered(self, node, inside):
         """The positions of the tables that the page of a splat route renders."""
         if node.path is not DYNAMIC and not (node.path or "").endswith("*"):
             return []
-        if len(inside) > MAX_TABLES[0] or self.places > MAX_TABLES[1] or self.tables.full():
+        if len(inside) > MAX_TABLES or self.places > MAX_PLACES or len(self.tables.routes) >= MAX_ROUTES:
             return []
         reach = self.reach([*node.shown.pages, *node.shown.around])
         return [i for i, table in enumerate(self.found) if table.file in reach and i not in inside and self.bases[i] is None]

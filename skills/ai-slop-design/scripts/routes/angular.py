@@ -6,7 +6,7 @@ from collections import namedtuple
 from frontend import split_ext
 from jscode import EXTS, Array, At, Choice, Function, Missing, Object, Spread
 from routes._angular_classes import CORE, ROUTER, Classes
-from routes._code import Tables
+from routes._code import Tables, told_apart
 
 NAME = "angular"
 IMPORTED = re.compile(r"""\bfrom\s*["']%s["']""" % ROUTER)
@@ -43,7 +43,7 @@ class _Reader:
         files = [(f, self.sources.module(f)) for f in self.tables.scripts(ROUTER)]
         for f, module in files:
             for call in module.uses("provideRouter", ROUTER):
-                self.tables.table(f)
+                self.tables.mark(f)
                 if call.args:
                     self.routes(At(f, call.args[0]), TOP)
         roots = [t for f, module in files for call in module.calls("forRoot") if (t := self.classes.router_call(At(f, call)))]
@@ -85,12 +85,10 @@ class _Reader:
                 for item, value in self.classes.parts(self.classes.option(module, key)):
                     declared = self.classes.declared(value)
                     if declared and declared.kind != "NgModule":
-                        self.sources.crossed = set()
-                        self.sources.follow(item)
+                        self.tables.listed(self.sources.follow, item)
                         listed |= {to for importer, to in self.sources.crossed if importer == f}
             if f not in found:
-                found[f] = tables[f] if f in tables else {
-                    self.project.resolve(spec, f) for spec in self.sources.module(f).imports()} - {None, f}
+                found[f] = tables[f] if f in tables else self.tables.imported(f)
             found[f] = found[f] - listed
         return found
 
@@ -99,16 +97,18 @@ class _Reader:
         key = at.path, at.node.start
         if key not in self.seen:
             self.seen.add(key)
-            self.tables.table(at.path)
+            self.tables.mark(at.path)
             self.record(at, above, ()) if alone else self.routes(at, above)
 
     def routes(self, at, above, inside=()):
         """Read a table: the addresses its routes answer at."""
         self.seen.add((at.path, at.node.start))
+        if not inside:
+            self.tables.fresh()
         first, answers, beside = len(self.tables.routes), set(), []
         for item in self.sources.items(at):
-            outlet = self.known(item, "outlet") if isinstance(item.node, Object) else None
-            path = self.known(item, "path") if outlet and self.sources.string(outlet) != "primary" else None
+            outlet = self.sources.known(item, "outlet") if isinstance(item.node, Object) else None
+            path = self.sources.known(item, "path") if outlet and self.sources.string(outlet) != "primary" else None
             if path and self.sources.string(path) == "":
                 beside.append(item)
             else:
@@ -126,50 +126,47 @@ class _Reader:
         for i, route in enumerate(siblings, first):
             if route.name == above.base:
                 self.tables.routes[i] = route._replace(pages=list(dict.fromkeys([*route.pages, *files])))
-        for f in files if siblings else ():
-            self.tables.layouts.setdefault(f, set()).update(route.name for route in siblings)
+        self.tables.around(files if siblings else (), {route.name for route in siblings})
 
     def record(self, at, above, inside):
         """Read a route and those below it: the addresses they answer at, a redirect's too. None stands for the parent's
         own address when that cannot be told. inside: the routes around it, so that a loop ends."""
-        if not isinstance(at.node, Object) or at in inside or len(inside) > MAX_NESTED:
+        if not inside:
+            self.tables.fresh()
+        if not isinstance(at.node, Object) or at in inside or len(inside) > MAX_NESTED or self.tables.full():
             self.tables.miss(at, "dynamic path")
             return set()
-        self.tables.table(at.path)
+        self.tables.mark(at.path)
+        self.tables.count()
         self.seen.add((at.path, at.node.start))
-        own, outlet = self.known(at, "path"), self.known(at, "outlet")
+        own, outlet = self.sources.known(at, "path"), self.sources.known(at, "outlet")
         path = self.sources.string(own) if own else None
         aside = outlet and self.sources.string(outlet) != "primary"
         if aside and path is not None:
             name = self.sources.string(outlet)
             path = name and "(%s:%s)" % (name, path)
         name = None if path is None or above.base is None else _join(above.base, path)
-        own = at.call or own or self.known(at, "matcher") or at  # one that a function makes is written where that is called
+        own = at.call or own or self.sources.known(at, "matcher") or at  # one that a function makes is written where that is called
         if path == "" and name is None:
             own = above.path or at
         answer = {name} if name or path == "" else set()
-        if self.known(at, "redirectTo"):
+        if self.sources.known(at, "redirectTo"):
             return answer
         pages, reasons = self.tables.listed(self.pages, at)
+        if self.tables.spent():
+            self.tables.miss(at.call or at, "dynamic path")
+            return set()
         index = len(self.tables.routes)
         inner = Above(None if aside else name, above.layouts + pages, own)
         below = self.children(at, own, name, inner, (*inside, at))
-        if below is not None:
-            if path == "":  # a group or a layout, with no address of its own
-                return below
-            if name in below:
-                return below - {None} | answer
-        if name and pages:
-            self.tables.route([name], pages, own, above.layouts, index)
-        elif pages or reasons:
-            reasons = reasons if name else ["dynamic path"]
-        for reason in reasons:
-            self.tables.miss(own, reason, name)
+        if below is not None and path == "":  # a group or a layout, with no address of its own
+            return below
+        self.tables.settle([name] if name else [], pages, reasons, own, above.layouts, index, below or ())
         return (below or set()) - {None} | answer
 
     def children(self, at, own, name, inner, inside):
         """The addresses the routes below this one answer at, or None when it has none below it."""
-        children, load = self.known(at, "children"), self.known(at, "loadChildren")
+        children, load = self.sources.known(at, "children"), self.sources.known(at, "loadChildren")
         if children:
             return self.routes(children, inner, inside) if self.sources.items(children) else None
         if not load:
@@ -199,23 +196,12 @@ class _Reader:
             found = self.sources.options(At(at.path, value)) if value else []
         return found
 
-    def known(self, at, key):
-        """A route's value, or None when it has none or something spread into the route may set it."""
-        value = self.sources.member(at, key)
-        return None if value and isinstance(value.node, Spread) else value
-
     def pages(self, at):
         """(the files of the components a route shows, why others cannot be read)."""
         shown = [(key, value) for key in ("component", "loadComponent") if (value := self.sources.member(at, key))]
         shown = [s for s in shown if not isinstance(s[1].node, Spread)] or shown[:1]
-        files, reasons = [], []
-        for key, value in shown:
-            for option in self.sources.options(value):
-                for found in key == "loadComponent" and self.given(option) or [option]:
-                    file, reason = self.page(found)
-                    files += [file] if file and file not in files else []
-                    reasons += [reason] if reason and reason not in reasons else []
-        return files, reasons
+        return told_apart([self.page(found) for key, value in shown for option in self.sources.options(value)
+                           for found in key == "loadComponent" and self.given(option) or [option]])
 
     def page(self, at):
         """(file, None) of a component, (None, why) for one that cannot be read, (None, None) for the router's own."""

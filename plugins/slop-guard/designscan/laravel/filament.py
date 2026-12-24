@@ -110,8 +110,9 @@ def is_linked(app, name):
 
 class _Panel:
     """What the code that sets a panel up registers, the Body of a provider's panel() or what make() reads. calls: {the
-    conditions they stand under: {method in lower case: (its number, the Scope of its arguments, them, its Expr)}} of those in SETTINGS, with each set of
-    conditions the ones it lies in, the outer first. given: {method: (Scope, arguments)} of the last such calls that hold together. found: {RESOURCES, PAGES or "widgets": {name: Class}}."""
+    conditions they stand under: {method in lower case: (its number, the Scope of its arguments, them, its Expr)}} of
+    those in SETTINGS, with each set of conditions the ones it lies in, the outer first. given: {method: (Scope,
+    arguments)} of the last such calls that hold together. found: {RESOURCES, PAGES or "widgets": {name: Class}}."""
 
     def __init__(self, app, body=None):
         self.app, self.version = app, app.version("filament/filament") or 5

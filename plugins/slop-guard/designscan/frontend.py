@@ -9,7 +9,7 @@ EXTS = {".html", ".htm", ".css", ".scss", ".less", ".js", ".jsx", ".ts", ".tsx",
         blade.EXT, blade.PHP_EXT}
 PHP_EXTS = {blade.EXT, blade.PHP_EXT}
 # the import aliases frameworks and their starters set up: prefix -> the folders it stands for, below the root
-ALIASES = (("~~/", ("",)), ("@@/", ("",)), ("@/", ("src/", "")), ("~/", ("src/", "app/", "")),
+ALIASES = (("~~/", ("",)), ("@@/", ("",)), ("@/", ("src/", "", "resources/js/")), ("~/", ("src/", "app/", "")),
            ("$lib/", ("src/lib/",)))
 READ_AS = {}  # path -> the encoding a file that is not UTF-8 was read with
 

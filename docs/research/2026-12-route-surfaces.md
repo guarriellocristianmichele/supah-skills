@@ -93,3 +93,20 @@ The same three apps with what a page's template leads to, before (the readers of
 - In Monica the first view the handler of `/vaults/{vault}` returns is the timeline alone, for a request from a script, and the surface was named by that part. The page is now the view that holds the others, so `/vaults/{vault}` and `/vaults/{vault}/life-events/new`, which show one template, are one surface: 164 where the table above has 165.
 
 **Limits.** A name the code computes, `<x-dynamic-component>` included, leads nowhere. Neither do components and views registered under a name, a prefix or a folder of their own (`Blade::component`, `Blade::include`, `anonymousComponentPath`, `loadViewsFrom`), entry files given to `Vite::withEntryPoints`, a built file or one of `public/` named without a leading slash, and a view that a facade or a paginator's `links()` names; none of the three apps registers a component. A used class that shows nothing itself is not followed further.
+
+## Inertia
+
+| app | commit | folder | declared | read | unread | wrong | surfaces | before | after |
+|---|---|---|---|---|---|---|---|---|---|
+| solidtime-io/solidtime (Vue) | b4ee40a | `.` | 18 | 18 | 0 | 0 | 18 | 3.62 s | 3.96 s |
+| laravel/react-starter-kit (React) | f7ff694 | `.` | 5 | 5 | 0 | 0 | 5 | 0.79 s | 0.96 s |
+| laravel/svelte-starter-kit (Svelte) | 977f558 | `.` | 5 | 5 | 0 | 0 | 5 | 0.83 s | 0.92 s |
+
+- Unread by reason: none for any reason (`dynamic path`, `dynamic page`, `handler not found`, `page not found`). In solidtime two routes under a prefix from the configuration only answer 404, so they are no page and are not listed.
+- Monica, named as a candidate in the ticket, no longer uses Inertia: at the commit above it is Blade.
+- What the apps hold: `Route::inertia`, controllers and closures; props built before the call; `Pages/` with a glob and a `resolve` that also knows names of extensions (solidtime, which holds no extension); `pages/` with neither `resolve` nor glob, where Inertia's Vite plugin finds the page (both kits).
+- Before, all three went by directory: 93, 11 and 31 units, none of them a page.
+- 606 of 774, 69 of 90 and 141 of 178 files are in `shared`. The kits choose their layouts in the script that starts the app, so every page reaches all of them.
+- The machine was doing other work during these runs: another set of five gave solidtime 2.03 s and 2.08 s.
+
+**Limits.** Seven more pages of each app (login, register, password reset and the like) belong to routes of the Fortify package and stay in `shared` as `unreached`. A page name is looked up as the server writes it, so one that `resolve` or `Inertia::transformComponentUsing` changes is found only when a file has the written name; with a `transform` in `pages` every name is a `dynamic page`. The root template is the `$rootView` of `HandleInertiaRequests`, else `app`; a `rootView()` method that chooses one is not followed.

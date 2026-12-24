@@ -11,6 +11,7 @@ import re
 from pieces import VALUE
 
 OPTIONAL_END = {"li", "p", "tr", "td", "dt", "dd", "option"}  # HTML: the next one closes it
+COMPARED = re.compile(r"""[=!]=\s*["'`]?\Z""")  # before a string that code compares with: variant === "card"
 MAX_UP = 200  # elements above in which a closing tag looks for its own, so stray tags are read in linear time
 MAX_OPEN = 50  # brackets and blocks around an element in which its loop is looked for
 LITERAL = "[]"  # Node.loop of a list written where it is looped over, [{…}, {…}].map(
@@ -111,7 +112,7 @@ def read(page, text, classes, constructs=()):
                 current = node
             else:
                 node.end = current.read = what.end
-    _give_classes(nodes, classes)
+    _give_classes(nodes, [(pos, value) for pos, value in classes if not COMPARED.search(text, max(0, pos - 12), pos)])
     return nodes
 
 

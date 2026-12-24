@@ -21,6 +21,7 @@ NO_CARD = set("""input textarea select field fieldset label textbox combobox che
     iframe""".split())
 CLASS_NO_CARD = re.compile(r"(?:alert|btn|button|badge|chip|pill|toast|callout|modal|dialog|dropdown|popover|tooltip|menu|"
                            r"input|form-control|code)(?:$|[-_])")
+HIDDEN = re.compile(r"""<[^<>]*?\saria-hidden(?:\s*=\s*["'{]*true|(?=[\s/>]))""")  # what it holds is a picture of a page
 ROLE = re.compile(r"""(?<![\w:.-])role\s*=\s*["']([\w-]+)""")
 NO_CARD_ROLES = {"alert", "alertdialog", "button", "checkbox", "combobox", "dialog", "listbox", "menu", "menuitem",
                  "option", "radio", "status", "switch", "tab", "textbox", "tooltip"}
@@ -163,7 +164,10 @@ class _Judge:
     """Says which elements of a page are cards."""
 
     def __init__(self, nodes, text, blocks):
-        self.text, self.looks = text, {}
+        self.text, self.looks, self.pictures = text, {}, set()
+        for node in nodes:
+            if node.parent in self.pictures or HIDDEN.match(text, node.start):
+                self.pictures.add(node)
         self.with_blocks = {node.parent for node in nodes if BLOCK.match(node.name)}
         self.nodes, self.starts, self.first = nodes, [node.start for node in nodes], {}  # an element -> the first in it
         for node in nodes:
@@ -183,6 +187,8 @@ class _Judge:
 
     def _look(self, node):
         name = self._name(node)
+        if node in self.pictures:
+            return None
         if COMPONENT.match(name):
             return "<%s>" % name
         if not node.name or self._is_other(node):

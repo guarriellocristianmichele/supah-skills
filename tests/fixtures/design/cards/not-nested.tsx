@@ -42,6 +42,12 @@ export function Account({ plan, code, open }: Props) {
       <Suspense fallback={<Card>Loading</Card>}>
         <Card>One</Card>
       </Suspense>
+      <div aria-hidden="true" className="w-full">
+        <div className="rounded-xl border p-6"><div className="rounded-lg border p-4"><b>A picture of a page</b> <p>12</p></div></div>
+      </div>
+      <Card>
+        <div className={cn("mt-4 flex", variant === "card" ? "p-4" : "p-2")}><b>{plan.name}</b> <p>{plan.seats}</p></div>
+      </Card>
       {/* <Card><Card>old</Card></Card> */}
       {open ? <Card>Two</Card> : <Card>Three</Card>}
     </main>

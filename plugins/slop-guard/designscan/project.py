@@ -5,7 +5,7 @@ import posixpath
 import re
 
 import tsconfig
-from frontend import ALIASES, EXTS, PHP_EXTS, read, split_ext
+from frontend import ALIASES, EXTS, PHP_EXTS, STYLE_EXTS, read, split_ext
 from inside import inside
 
 # `import a, { b } from`, up to the quote, as one run: nothing after it can make a hostile file be read again and again
@@ -14,7 +14,6 @@ QUOTED = re.compile(r"""["']([^"'\n]+)["']""")
 CALL_IMPORT = re.compile(r"""\b(?:require|import)\s{0,99}\(\s{0,99}(?:/\*(?:[^*]|\*(?!/)){0,300}\*/\s{0,99}){0,3}["']([^"'\n]+)["']""")
 CSS_IMPORT = re.compile(r"""@(?:import|use|forward)\s+(?:url\(\s*)?["']([^"']+)["']""")
 HTML_REF = re.compile(r"""<(?:link|script)\b[^>]{0,2000}?\b(?:href|src)\s{0,99}=\s{0,99}["']([^"'#?]+)""", re.I)
-STYLES = {".css", ".scss", ".less"}
 
 
 def _endings(first):
@@ -23,7 +22,7 @@ def _endings(first):
 
 
 # a script that imports "./home" means home.ts, also where home.css and home.html sit beside it
-ENDINGS, STYLE_ENDINGS = _endings(EXTS - STYLES - {".html", ".htm"}), _endings(STYLES)
+ENDINGS, STYLE_ENDINGS = _endings(EXTS - STYLE_EXTS - {".html", ".htm"}), _endings(STYLE_EXTS)
 
 
 class Project:
@@ -70,7 +69,7 @@ class Project:
     def resolve(self, spec, importer):
         """The frontend file that spec names in an import of the file importer, or None."""
         spec = spec.split("?")[0]
-        endings = STYLE_ENDINGS if split_ext(importer)[1] in STYLES else ENDINGS
+        endings = STYLE_ENDINGS if split_ext(importer)[1] in STYLE_EXTS else ENDINGS
         for base in self._bases(spec, importer):
             base = posixpath.normpath(base)
             for ending in endings:

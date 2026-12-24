@@ -2,6 +2,7 @@
 import bisect
 import re
 from collections import namedtuple
+from functools import cached_property
 
 import phpcode
 from pieces import VALUE
@@ -13,6 +14,10 @@ Token = namedtuple("Token", "kind text pos pieces", defaults=(None,))
 Expr = namedtuple("Expr", "source start end")
 # name: without its $. default: an Expr, or None. types: as of a Method.
 Param = namedtuple("Param", "name default types")
+# Where a token stands. first: the start of its statement. question, colon, logic: the last `?`, `:` and `&&`, `||` or `??`
+# in it before the token, -1 for none. outer: the `{` around it, or -1. branch: the token before its `case`, or before its
+# arm of a `match`; None outside them.
+Level = namedtuple("Level", "first question colon logic outer branch", defaults=(-1, -1, -1, -1, None))
 # params: its Params. body: its Expr, None for an abstract one. owner: the Class it is written in. types: what it
 # returns, [the full name of a class, or a built-in type in lower case].
 Method = namedtuple("Method", "name params body owner types")
@@ -25,6 +30,8 @@ ESCAPE = re.compile(r"\\([\\'])")
 ESCAPE_DOUBLE = re.compile(r'\\([\\"$])')
 KINDS = ("class", "trait", "interface", "enum")
 MEMBER_OF = ("->", "?->", "::")
+MOST_CONDITIONS = 50  # that a token stands under, and blocks around it
+ASSIGNS = ("=", ".=", "??=", "+=", "-=", "*=", "/=", "%=")
 MODIFIERS = ("public", "protected", "private", "readonly", "var", "final", "abstract")
 BUILT_IN = ("void", "never", "null", "bool", "false", "true", "int", "float", "string", "array", "iterable", "callable",
             "object", "mixed", "self", "static", "parent")
@@ -32,13 +39,15 @@ BUILT_IN = ("void", "never", "null", "bool", "false", "true", "int", "float", "s
 
 class Class:
     """A class, trait, interface or enum. name: in full. parent: the class it extends, in full, or None. traits: in
-    full. constants, properties: {name: its Expr, None without a value}, enum cases with the constants. types: {the
+    full. constants, properties: {name: its Expr, None without a value}, enum cases with the constants. public: the
+    names of the properties that anyone can set, those of the class itself left out. types: {the
     name of a property: what it holds, as the types of a Method}. methods: {name in lower case: Method}. at: the index of
     its name in the tokens of source, of the word `class` when it has none."""
 
     def __init__(self, name, source, parent, at, abstract):
         self.name, self.source, self.parent, self.at, self.abstract = name, source, parent, at, abstract
         self.traits, self.constants, self.properties, self.types, self.methods = [], {}, {}, {}, {}
+        self.public = set()
 
 
 class Source:
@@ -56,6 +65,17 @@ class Source:
         self.namespace, self.imports, self.functions = "", {}, {}
         self.classes, self.anonymous = {}, None
         self._read()
+
+    @cached_property
+    def assigned(self):
+        """The names of the properties that the code of the file sets: `$this->step++`, `static::$pages = […]`."""
+        found = set()
+        for i in range(2, len(self.tokens)):
+            if self.text(i - 1) in MEMBER_OF and self.text(i - 2).lower() in ("$this", "self", "static"):
+                after, before = (self.text(i + 1), self.text(i + 2)), (self.text(i - 4), self.text(i - 3))
+                if after[0] in ASSIGNS or not {after, before}.isdisjoint((("+", "+"), ("-", "-"))):
+                    found.add(self.text(i).lstrip("$"))
+        return found
 
     def line(self, index):
         """The line of a token."""
@@ -93,6 +113,72 @@ class Source:
         """The expression that starts at start and ends before end, a comma or a bracket opened before it."""
         stop = self.find(start, end, ";", ",")
         return Expr(self, start, next((i for i in range(start, stop) if self.opener.get(i, start) < start), stop))
+
+    def chain(self, i):
+        """The calls from the `::` or `->` at i on: [(index of the name, name in lower case, arguments)], and where the
+        code goes on."""
+        out = []
+        while self.text(i) in MEMBER_OF and self.text(i + 2) == "(":
+            out.append((i + 1, self.text(i + 1).lower(), self.arguments(i + 2)))
+            i = self.skip(i + 2)
+        return out, max(i, 1) if out else i + 1
+
+    def conditions(self, start, i):
+        """The conditions that the token at i stands under in a body that starts at start, the outermost first: [(the
+        place of its branch, True for a branch that is taken when no other is)]. None for more than MOST_CONDITIONS."""
+        out = []
+        for _ in range(MOST_CONDITIONS):
+            if i < start:
+                return out[::-1]
+            level = self._levels[i]
+            first = max(level.first, start)
+            word = self.text(first).lower()
+            if level.question >= first:
+                out.append((max(level.question, level.colon), level.colon > level.question))
+            elif level.logic >= first:
+                out.append((level.logic, False))
+            if word in ("if", "elseif", "else", "for", "foreach", "while", "catch"):
+                out.append((first, word == "else" and self.text(first + 1).lower() != "if"))
+            if level.branch is not None and level.outer >= start:
+                out.append((level.branch, self.text(level.branch + 1).lower() == "default"))
+            i = level.outer
+        return None
+
+    @cached_property
+    def _levels(self):
+        """[the Level of each token]."""
+        def head(i):  # the word before the parentheses before a `{`
+            return self.text(self.opener.get(i - 1, 0) - 1).lower()
+
+        found, level, open_ = [], Level(0), [(-1, None)]  # open_: the brackets around, each with the Level outside it
+        for i, token in enumerate(self.tokens):
+            text = token.text.lower() if token.kind in ("op", "name") else ""
+            if i in self.opener:
+                level = open_.pop()[1]
+            direct = level.branch is not None and open_[-1][0] == level.outer  # in no other bracket of a branch
+            if direct and text in ("case", "default"):
+                level = level._replace(branch=i - 1)
+            found.append(level)
+            if i in self.closer:
+                open_.append((i, level))
+                if text == "{":
+                    level = Level(i + 1, outer=i, branch=i if head(i) in ("match", "switch") else None)
+            elif text in (";", "}"):
+                level = Level(i + 1, outer=level.outer, branch=level.branch)
+            elif direct and text == "," and head(level.outer) == "match":
+                level = Level(i + 1, outer=level.outer, branch=i)
+            elif text in ("?", ":", "&&", "||", "??"):
+                level = level._replace(**{{"?": "question", ":": "colon"}.get(text, "logic"): i})
+        return found
+
+    @cached_property
+    def indexed(self):
+        """{the name of a variable: the places where the code goes on with a `[`}."""
+        found = {}
+        for i, token in enumerate(self.tokens):
+            if token.kind == "var" and self.text(i + 1) == "[":
+                found.setdefault(token.text, []).append(i)
+        return found
 
     def split(self, start, end, separator=","):
         """The stretches between start and end that the separator divides, outside brackets; none that is empty."""
@@ -192,6 +278,9 @@ class Source:
             if types:
                 cls.types[token.text[1:]] = types
             cls.properties[token.text[1:]] = Expr(self, j + 2, stop) if valued else None
+            words = {self.text(k).lower() for k in range(before + 1, j)}
+            if "static" not in words and not words.isdisjoint(("public", "var")):
+                cls.public.add(token.text[1:])
             return stop if self.text(stop) == "{" else stop + 1
         if token.kind != "name":
             return self.skip(j)
@@ -242,6 +331,27 @@ class Source:
                 out.append(word if word in BUILT_IN else self.resolve(self.text(start)))
             start = self.skip(start)
         return out
+
+
+def closure_of(expr):
+    """(parameters, the Expr of its body) of a function or an arrow function, or None."""
+    source, a, b = expr
+    if not source.is_closure(a):
+        return None
+    a += source.text(a).lower() == "static"
+    word = source.text(a).lower()
+    a += 2 if source.text(a + 1) == "&" else 1
+    start = source.find(a, b, "=>" if word == "fn" else "{")
+    return source.parameters(a), Expr(source, start + 1, b if word == "fn" else source.closer.get(start, b))
+
+
+def as_written(expr):
+    """An expression as the code has it, a string without its quotes, a function without its body."""
+    source, a, b = expr
+    if b - a == 1 and source.tokens[a].kind == "string" and source.tokens[a].pieces is not None:
+        return "".join(text for text, _ in source.tokens[a].pieces)
+    body = next((i for i in range(a, b) if source.text(i) == "{" and source.tokens[i].kind == "op"), b)
+    return source.written(a, body if body > a else b)
 
 
 def _tokens(text):

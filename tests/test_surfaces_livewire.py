@@ -120,6 +120,12 @@ class LivewirePages(SurfacesProject):
                 ("a file in a namespace", "<livewire:pages::a.b />", {VIEWS + "pages/a/b.blade.php": SINGLE}, {}),
                 ("a file in a namespace of its own", "<livewire:shop::a />", {"resources/shop/a.blade.php": SINGLE},
                  provider("Livewire::addNamespace('shop', viewPath: resource_path('shop'));")),
+                ("a file in a namespace given by name", "<livewire:shop::a />", {"resources/shop/a.blade.php": SINGLE},
+                 provider("Livewire::addNamespace(namespace: 'shop', viewPath: resource_path('shop'));")),
+                ("a class in a namespace given by name", "<livewire:shop::sales-chart />", {
+                    "app/Shop/SalesChart.php": component("Shop/SalesChart", "function render() { return view('x'); }"),
+                    VIEWS + "x.blade.php": "<i></i>"},
+                 provider("Livewire::addNamespace(namespace: 'shop', classNamespace: 'App\\\\Shop');")),
                 ("a file in a place of its own", "<livewire:a />", {"resources/shop/a.blade.php": SINGLE},
                  provider("Livewire::addLocation(resource_path('shop'));")),
                 ("a file under a name of its own", "<livewire:a />", {"resources/shop/b.blade.php": SINGLE},
@@ -209,6 +215,28 @@ class LivewirePages(SurfacesProject):
                 self.assertEqual(self.pages("Route::get('a', \\App\\Livewire\\Orders\\ListOrders::class);", {file: cls, **more}),
                                  {"/a": sorted([file, *files])})
 
+    def test_a_view_named_after_what_a_component_holds_is_one_of_several(self):
+        view = "function render() { return view('step-' . $this->step); }"
+        for name, body, read in (
+                ("a public property", "public int $step = 1;\n" + view, False),
+                ("one that a method sets", "protected $step = 1;\nfunction next() { $this->step++; }\n" + view, False),
+                ("one that a method assigns", "private $step = 1;\nfunction go($n) { $this->step = $n; }\n" + view, False),
+                ("one that nothing changes", "protected $step = 1;\nfunction is() { return $this->step == 1; }\n" + view, True)):
+            with self.subTest(name):
+                data = self.inventory({**app("Route::get('a', \\App\\Livewire\\X::class);"), **blade(**{
+                    "step-1": "<i></i>", "step-2": "<i></i>"}), CLASSES + "X.php": component("Livewire/X", body)})
+                self.assertEqual([u["entries"] for u in data["units"] if u["kind"] == "route"], [[VIEWS + "step-1.blade.php"]])
+                self.assertEqual([(r["route"], r["reason"]) for r in data["unread_routes"]],
+                                 [] if read else [("/a", "dynamic page")])
+
+    def test_the_layout_of_a_page_is_not_that_of_a_page_which_embeds_it(self):
+        layouts = blade(layouts__app="<i></i>", layouts__admin="<i></i>")
+        form = component("Livewire/Form", "function render() { return view('livewire.form')->layout('layouts.admin'); }")
+        units = self.pages("Route::view('/', 'home'); Route::get('form', \\App\\Livewire\\Form::class);", {
+            **layouts, CLASSES + "Form.php": form, **blade(home="<livewire:form />", livewire__form="<i></i>")})
+        self.assertEqual(units, {"/": [VIEWS + "home.blade.php"],
+                                 "/form": [VIEWS + "layouts/admin.blade.php", VIEWS + "livewire/form.blade.php"]})
+
     def test_a_page_is_drawn_in_its_layout_and_an_embedded_component_is_not(self):
         layouts = blade(a="<i></i>", layouts__app="<i></i>", components__layouts__app="<i></i>")
         a, new, old = (VIEWS + name + ".blade.php" for name in ("a", "layouts/app", "components/layouts/app"))
@@ -216,6 +244,8 @@ class LivewirePages(SurfacesProject):
         view = "function render() { return view('livewire.x')%s; }"
         for name, cls, more, layout in (
                 ("an attribute", component("Livewire/X", more=attribute + "\n"), {}, a),
+                ("an attribute with a name", component("Livewire/X", more=attribute.replace("'a'", "name: 'a'") + "\n"), {}, a),
+                ("a call with a name", component("Livewire/X", view % "->layout(params: ['b' => 1], view: 'a')"), {}, a),
                 ("an attribute of its method", component("Livewire/X", attribute + "\n" + view % ""), {}, a),
                 ("an attribute, not a call", component("Livewire/X", view % "->layout('layouts.app')", attribute), {}, a),
                 ("a call", component("Livewire/X", view % "->layout('a', ['b' => 1])"), {}, a),
@@ -230,6 +260,10 @@ class LivewirePages(SurfacesProject):
                 ("nothing, in the version that is installed", component("Livewire/X"), {
                     "composer.json": livewire("^3.0|^4.0"), "composer.lock": json.dumps({"packages": [
                         {"name": "a/b", "version": "v4.0.0"}, {"name": "livewire/livewire", "version": "v3.6.4"}]})}, old),
+                ("nothing, in the version that Filament 4 brings", component("Livewire/X"), {
+                    "composer.json": livewire("", **{"filament/filament": "^4.0"}).replace('"livewire/livewire": "", ', "")}, old),
+                ("nothing, in the version that Filament 5 brings", component("Livewire/X"), {
+                    "composer.json": livewire("", **{"filament/filament": "^5.0"}).replace('"livewire/livewire": "", ', "")}, new),
                 ("nothing, in version 2", component("Livewire/X"), {
                     "composer.json": livewire("^2.12"), **config(class_namespace="'App\\\\Livewire'")}, new),
                 ("its configuration", component("Livewire/X"), config(component_layout="'a'"), a),

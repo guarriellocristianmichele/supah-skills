@@ -94,6 +94,16 @@ class ConfigAliases(SurfacesProject):
         self.assertEqual(self.units(project), NOT_FOUND)
         self.assertEqual([a for a in self.asked_outside(project) if "base.json" in a], [])
 
+    def test_a_path_that_is_no_file_name_on_windows_is_no_config(self):
+        # a stream of a file, a dot or a space that Windows takes off, a device: the same on every system
+        config = '{"compilerOptions": {"paths": {"@app/*": ["./src/*"]}}}'
+        for name in ("base.json:more", "base.json.", "base.json ", "CON", "nul.json"):
+            with self.subTest(name):
+                files = {**NEXT, "base.json": config, "tsconfig.json": json.dumps({"extends": "./" + name})}
+                if name.startswith("base.json"):
+                    files[name] = config  # on Windows a stream, or the file itself
+                self.assertEqual(self.units(files), NOT_FOUND)
+
     def test_the_root_itself_may_be_a_link(self):
         project = self.folder({**NEXT, "tsconfig.json": '{"extends": "./base.json"}',
                                "base.json": '{"compilerOptions": {"paths": {"@app/*": ["./src/*"]}}}'})

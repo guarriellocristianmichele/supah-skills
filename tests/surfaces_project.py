@@ -42,8 +42,8 @@ def outside(folder):
     full = os.path.join(os.path.realpath(folder), "outside").replace("\\", "/")
     drive, rest = os.path.splitdrive(full)
     host = "//localhost/%s$%s" % (drive[0], rest) if drive else "/" + full
-    return ["../outside", "..\\\\outside", "app/../../outside", full, "./" + full, "/" + full, host,
-            host.replace("/", "\\\\")]
+    back = [form.replace("/", "\\") for form in ("../outside", host, "//?/" + full, "//./" + full)]
+    return ["../outside", "app/../../outside", full, "./" + full, "/" + full, "app/" + full, host, *back]
 
 
 def link(target, place):

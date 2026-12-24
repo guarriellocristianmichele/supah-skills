@@ -9,9 +9,10 @@ from frontend import ALIASES, EXTS, PHP_EXTS, STYLE_EXTS, read, split_ext
 from inside import inside
 
 # `import a, { b } from`, up to the quote, as one run: nothing after it can make a hostile file be read again and again
-STATEMENT = re.compile(r"\b(?:import|export)[\w*{}\s,$]*")
+# (a word looks behind itself for its start: one that starts with \b is tried at every character, several times slower)
+STATEMENT = re.compile(r"(?:import(?<!\wimport)|export(?<!\wexport))[\w*{}\s,$]*")
 QUOTED = re.compile(r"""["']([^"'\n]+)["']""")
-CALL_IMPORT = re.compile(r"""\b(?:require|import)\s{0,99}\(\s{0,99}(?:/\*(?:[^*]|\*(?!/)){0,300}\*/\s{0,99}){0,3}["']([^"'\n]+)["']""")
+CALL_IMPORT = re.compile(r"""(?:require(?<!\wrequire)|import(?<!\wimport))\s{0,99}\(\s{0,99}(?:/\*(?:[^*]|\*(?!/)){0,300}\*/\s{0,99}){0,3}["']([^"'\n]+)["']""")
 CSS_IMPORT = re.compile(r"""@(?:import|use|forward)\s+(?:url\(\s*)?["']([^"']+)["']""")
 HTML_REF = re.compile(r"""<(?:link|script)\b[^>]{0,2000}?\b(?:href|src)\s{0,99}=\s{0,99}["']([^"'#?]+)""", re.I)
 

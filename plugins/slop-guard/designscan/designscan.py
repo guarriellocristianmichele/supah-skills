@@ -1892,7 +1892,7 @@ def root_path(root, rel):
 def surfaces(root):
     import inventory  # here, so that slop-guard, which checks one file on save, never loads the route readers
     files, skipped, unread = list_files(root)
-    framework, units = inventory.build(root, files)
+    framework, units, unread_routes = inventory.build(root, files)
     for u in units:
         for key in ("entries", "files", "unreached"):
             if key in u:
@@ -1909,8 +1909,19 @@ def surfaces(root):
             "framework": framework,
             "fallback": "directories" if all(u["kind"] == "directory" for u in units) else None,
             "files": len(files), "units": units, "skipped": [dict(s, file=root_path(root, s["file"])) for s in skipped],
+            "unread_routes": [dict(r, file=root_path(root, r["file"])) for r in unread_routes],
             "unread": unread_counts(unread), "unread_files": [root_path(root, f) for f in unread],
             "dirty": [root_path(root, f) for f in files if f in dirty]}
+
+
+def unread_routes_line(inv):
+    """What the printed line says about routes declared in code that could not be read, or "" when all were."""
+    n = len(inv["unread_routes"])
+    if not n:
+        return ""
+    if inv["fallback"]:
+        return "; %s: %d declared route%s not read" % (inv["framework"], n, "" if n == 1 else "s")
+    return "; %d unread route%s" % (n, "" if n == 1 else "s")
 
 
 def cmd_surfaces(argv):
@@ -1924,9 +1935,9 @@ def cmd_surfaces(argv):
         with open(a.out, "w", encoding="utf-8", newline="\n") as f:
             f.write(text + "\n")
         shared = sum(u["kind"] == "shared" for u in inv["units"])
-        print("%d surfaces, %d shared unit%s, %d frontend files (%s)%s%s" % (
+        print("%d surfaces, %d shared unit%s, %d frontend files (%s)%s%s%s" % (
             len(inv["units"]) - shared, shared, "" if shared == 1 else "s", inv["files"],
-            inv["fallback"] or inv["framework"], "; unread: " + unread_line(inv["unread"]) if inv["unread"] else "",
+            inv["fallback"] or inv["framework"], unread_routes_line(inv), "; unread: " + unread_line(inv["unread"]) if inv["unread"] else "",
             "; %d with uncommitted changes" % len(inv["dirty"]) if inv["dirty"] else ""))
     else:
         print(text)
@@ -1958,7 +1969,7 @@ def scan_inventory(inventory_path, keep, out):
     dirty = {root_path(inv["root"], f) for f in git_dirty(root)} if commit else set()
     data = {"root": inv["root"], "framework": inv["framework"], "commit": commit,
             "dirty": [f for f in files if f in dirty], "unread": inv.get("unread") or {},
-            "units": [{"unit": u["unit"], "kind": u["kind"],
+            "units": [{"unit": u["unit"], "kind": u["kind"], **({"routes": u["routes"]} if "routes" in u else {}),
                        "files": [next(results) for f in u["files"] if f in readable]} for u in inv["units"]]}
     with open(out, "w", encoding="utf-8", newline="\n") as f:
         f.write(json.dumps(data, ensure_ascii=False, indent=1) + "\n")
@@ -2003,19 +2014,21 @@ def hits_summary(data, path):
 
 
 def find_unit(units, name):
-    """The unit a worker names: exactly, without a route's leading slash (`pricing` for `/pricing`), or
-    through Git Bash's rewrite of an argument starting with `/` into a Windows path (`C:/Program Files/Git/pricing`)."""
+    """The unit a worker names: by its name or any of its routes, exactly, without a route's leading slash (`pricing` for
+    `/pricing`), or through Git Bash's rewrite of an argument starting with `/` into a Windows path
+    (`C:/Program Files/Git/pricing`)."""
     exact = [u for u in units if u["unit"] == name]
     if exact:
         return exact[0]
-    bare = [u for u in units if u["kind"] == "route" and u["unit"].lstrip("/") == name.strip("/")]
-    if len(bare) == 1:
-        return bare[0]
-    if re.match(r"[A-Za-z]:/", name.replace("\\", "/")):
-        rewritten = name.replace("\\", "/")
-        routes = [u for u in units if u["kind"] == "route" and rewritten.endswith(u["unit"])]
-        if routes:
-            return max(routes, key=lambda u: len(u["unit"]))
+    routes = [(route, u) for u in units if u["kind"] == "route" for route in u.get("routes") or [u["unit"]]]
+    for fits in (lambda route: route == name, lambda route: route.lstrip("/") == name.strip("/")):
+        found = [u for route, u in routes if fits(route)]
+        if len(found) == 1:
+            return found[0]
+    rewritten = name.replace("\\", "/")
+    if re.match(r"[A-Za-z]:/", rewritten):
+        return max(((route, u) for route, u in routes if rewritten.endswith(route)), key=lambda r: len(r[0]),
+                   default=(None, None))[1]
     return None
 
 

@@ -20,7 +20,7 @@ Declared = namedtuple("Declared", "path written verb handler domain file line")
 # The method of a class. classes: the full names it can have, the first that exists is it.
 Method = namedtuple("Method", "classes name")
 Closure = namedtuple("Closure", "body")  # a handlers.Body
-Shows = namedtuple("Shows", "view scope")  # the Expr that names the view of Route::view
+Shows = namedtuple("Shows", "view scope")  # the Expr that names the view of Route::view, or the page of Route::inertia
 LEADS_AWAY = "redirect"  # the handler of Route::redirect, which takes its path from a page declared before it
 
 # What the groups around a route give it. prefix: None when it cannot be told. controller: the names of a class.
@@ -30,7 +30,7 @@ FACADE = ("Route", "Illuminate\\Support\\Facades\\Route")
 NOT_READ = ("api", "console", "channels")  # route files that hold no page
 GROUP_ATTRIBUTES = ("prefix", "namespace", "controller", "domain")
 REDIRECTS = ("redirect", "permanentredirect")
-READING = ("get", "any", "match", "view", "fallback", *REDIRECTS)
+READING = ("get", "any", "match", "view", "inertia", "fallback", *REDIRECTS)
 RESOURCES = {"resource": False, "apiresource": True, "singleton": False, "apisingleton": True}
 SEVERAL = {"resources": "resource", "apiresources": "apiresource", "singletons": "singleton",
            "apisingletons": "apisingleton", "softdeletableresources": "resource"}
@@ -198,7 +198,7 @@ class _Reader:
                 self.load_path(place, each, around.group)
 
     def route(self, place, given, index, name, arguments, after):
-        """Route::get, any, match, view or fallback."""
+        """Route::get, any, match, view, inertia or fallback."""
         source, first = place.scope.source, 0
         if name == "match":
             methods, first = argument(arguments, 0, "methods"), 1
@@ -211,8 +211,8 @@ class _Reader:
             uri, first, path = None, -1, "{fallbackPlaceholder}"
         else:
             path = place.scope.one(uri)
-        if name == "view":
-            view = argument(arguments, 1, "view")
+        if name in ("view", "inertia"):
+            view = argument(arguments, 1, "view" if name == "view" else "component")
             handler = Shows(view, place.scope) if view else None
         elif name in REDIRECTS:
             handler = LEADS_AWAY

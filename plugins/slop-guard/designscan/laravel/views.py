@@ -3,9 +3,9 @@ from collections import namedtuple
 
 from laravel.app import UNKNOWN, Values, union
 from laravel.handlers import argument, calls
-from laravel.returns import returned
+from laravel.returns import COMPONENT, INERTIA, SAME, component, returned
 
-# The Values of the views a route shows. parts: those its handler puts into them.
+# The Values of the views a route shows, a page of Inertia behind COMPONENT. parts: those its handler puts into them.
 Shown = namedtuple("Shown", "pages parts")
 
 FOLDER = "resources/views/"
@@ -32,7 +32,7 @@ def shown(app, body, of_error=False):
     if not pages:  # what it returns is not followed: the views that it names tell
         return Shown(union(beside) if beside else UNKNOWN, NOTHING)
     pages = union(pages)
-    parts = tuple(name for name in union(beside).strings if name not in pages.strings)
+    parts = tuple(name for name in union(beside).strings if name not in pages.strings and not name.startswith(COMPONENT))
     return Shown(pages, Values(parts, True))
 
 
@@ -41,7 +41,7 @@ def _of_error(name):
 
 
 def named(app, body, seen=None):
-    """The Values of every view that the code of a Body names. seen: as of calls()."""
+    """The Values of every view that the code of a Body names, a page of Inertia behind COMPONENT. seen: as of calls()."""
     for call in calls(app, body, seen):
         name, after = call.name.lower(), call.after
         helper = after.name.lower() if after and after.on is None and not after.arguments else FACADES.get(call.on)
@@ -50,11 +50,14 @@ def named(app, body, seen=None):
             expr = argument(call.arguments, 0, "views" if name == "first" else "view")
             if expr:
                 yield call.scope.strings(expr)
+        elif call.arguments and (name == "inertia" and call.on is None or
+                                 name == "render" and (SAME.get(call.on, call.on) == INERTIA or helper == "inertia")):
+            yield component(call.arguments, call.scope)
 
 
 def template(name, files):
     """The template of a view among files, the project's frontend files, or None."""
-    if "::" in name:  # of a package
+    if "::" in name or name.startswith(COMPONENT):  # of a package, or a page of Inertia
         return None
     path = FOLDER + name.replace(".", "/")
     return next((path + ending for ending in ENDINGS if path + ending in files), None)

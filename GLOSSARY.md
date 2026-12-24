@@ -121,7 +121,7 @@ A view format present in a project that the design scanner has no reader for (Tw
 _Avoid_: skipped file (that is a type with no pages in it, or a vendored one), unsupported language
 
 **Reconcile**:
-The step of a re-run design audit that compares a fresh scan with the ledger's findings and keep file: a finding whose hit is gone is fixed, one still there is open, one a keep line now covers is resolved, and a hit no finding or keep line covers is new. It replaces a separate verify mode.
+The step of a re-run design audit that compares a fresh scan with the ledger's findings and keep file: a finding whose hit is gone is fixed, one still there is open, one a keep line now covers is resolved, and a hit no finding or keep line covers is new. A finding whose file is in another unit now takes that unit as its **surface**. It replaces a separate verify mode.
 _Avoid_: verify, diff, rescan (the rescan is its input)
 
 **Restyle**:

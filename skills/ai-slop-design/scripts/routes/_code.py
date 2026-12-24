@@ -10,6 +10,7 @@ from routes import Found, Route, Unread
 HELPER = re.compile(r"(?:^|/)(?:__)?(?:tests?|testing|test[-_]?(?:utils?|helpers?|support)|mocks?|fixtures|stories|e2e|cypress"
                     r"|playwright)(?:__)?/|\.(?:test|spec|stories|story|e2e|cy)\.\w+$|(?:^|/)tests?[-_.]?utils?\.\w+$", re.I)
 WRITTEN = 100  # characters of a route's own text in the inventory
+MAX_ROUTES = 5000  # of a project, read and unread: functions that call one another can make a table without end
 
 
 class Tables:
@@ -18,7 +19,7 @@ class Tables:
     def __init__(self, project):
         self.project = project
         self.sources = Sources(project.read, project.resolve)
-        self.routes, self.layouts, self.unread = [], {}, []
+        self.routes, self.layouts, self.unread = [], {}, {}  # unread: a dict for its order
         self._files, self._listed = set(), set()
 
     def scripts(self, *words):
@@ -49,9 +50,11 @@ class Tables:
 
     def miss(self, at, reason, route=None):
         """Add a route that cannot be read, declared at `at`. route: its name, when it has one."""
-        unread = Unread(route or self.written(at), at.path, self.line(at), reason)
-        if unread not in self.unread:
-            self.unread.append(unread)
+        if len(self.unread) < MAX_ROUTES:
+            self.unread[Unread(route or self.written(at), at.path, self.line(at), reason)] = None
+
+    def full(self):
+        return len(self.routes) + len(self.unread) >= MAX_ROUTES
 
     def line(self, at):
         return self.sources.module(at.path).line(at.node.start)
@@ -66,4 +69,4 @@ class Tables:
         for f in self._files | {f for f, _ in self._listed}:
             reached = {self.project.resolve(spec, f) for spec in self.sources.module(f).imports()} - {None, f}
             tables[f] = {t for t in reached if (f, t) not in self._listed}
-        return Found(self.routes, self.layouts, {}, self.unread, tables)
+        return Found(self.routes, self.layouts, {}, list(self.unread), tables)

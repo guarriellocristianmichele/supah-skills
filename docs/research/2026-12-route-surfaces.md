@@ -24,6 +24,24 @@ Measured from 2026-12-24 for ADR 0030 and issue #118. Each reader of `designscan
 
 **Limits.** A table that Vue Router 5 makes from files (`vue-router/auto-routes`) has nothing in code to read, so the project keeps its directories. So does one on Vue Router 3, which has no `createRouter`. Pages found with `import.meta.glob` are unread. A component the app's frame (`App.vue`) shares with a single page is in that page's surface, since the frame is no route. A repository with several apps gives one inventory that mixes them; run it per app.
 
+## React Router: route objects and `<Route>` elements
+
+| app | commit | folder | declared | read | unread | wrong | surfaces | before | after |
+|---|---|---|---|---|---|---|---|---|---|
+| alan2207/bulletproof-react | 9506629 | `apps/react-vite` | 9 | 9 | 0 | 0 | 9 | 0.34 s | 0.40 s |
+| coder/coder | f9b64ee | `site` | 154 | 154 | 0 | 0 | 130 | 0.50 s | 2.56 s |
+| actualbudget/actual | 0b6656b | `packages/desktop-client` | 66 | 66 | 0 | 0 | 30 | 0.40 s | 1.76 s |
+
+- Unread by reason: none for any reason. The fixture app and the tests cover the forms that end as unread.
+- Before, all three went by directory: 26, 277 and 81 units, none of them a page.
+- What the tables hold: route objects with paths from a constant and lazy modules that a function converts (bulletproof-react); 154 pages in `<Route>` elements given to a data router, with two functions that return routes and are called twice each (Coder); three files of `<Routes>`, one loaded on demand below a splat route, pages given to a guard as a prop, and `imports` of `package.json` as aliases (Actual).
+- The first run on these apps had errors, all fixed: a page module that only passes its view on was named by the view (Coder, 2 routes), a table behind an `import()` with a comment in it did not join its splat route (Actual, 28 routes), and rows of tabs at the addresses of the pages tied them together (Actual).
+- One address of the hand reading is not counted. `/ai/settings/models/defaults` in Coder renders a component that only returns `<Navigate>`, so it is a redirect; the hand reading had it as a page and noted the doubt. Actual's `StartPageRedirect` is the same case.
+- In Actual, 19 routes end in one component file that picks its content by a prop (`<NarrowAlternate name="Budget" />`). They are one surface, `/budget`, with 145 files. That follows from the rule of one page file, one surface, and it is the largest unit there.
+- The time added is reading the imports of every file, and parsing the files that hold a table and the page files it names: Coder's table names about 150.
+
+**Limits.** React Router 5 (`<Switch>`, `component=`, `render=`) is not read, and such a project keeps its directories. A page written in the file of its table has no file of its own, so it is unread (`dynamic page`). A `<Routes>` below a route whose path has no `*`, or that no route or router is seen to render, is unread. A `<Routes>` is taken for a slot when another table has a page at half or more of its addresses, so two alternative tables that mostly share theirs give the pages of the larger one; a slot at addresses of its own is read as pages. Routes added while the app runs (`patchRoutesOnNavigation`) are not looked for. A `basename` is part of the names when the source tells it, and left out when it comes from the environment.
+
 ## Angular
 
 | app | commit | folder | declared | read | unread | wrong | surfaces | before | after |
@@ -53,7 +71,42 @@ Measured from 2026-12-24 for ADR 0030 and issue #118. Each reader of `designscan
 - Monica was read by hand only in `routes/auth.php` and `routes/administrator.php`, 31 pages, all as in the inventory. The 181 pages of `routes/web.php` were not compared with anything.
 - Where the hand-read table and the inventory differ on purpose: a view in `errors/` is no page unless the fallback route shows it (seven routes of Firefly III name one next to their page or their download), and a view rendered to a string inside another page is a file of that surface, not an entry (two routes).
 - Before, all three went by directory: 61, 101 and 77 units, none of them a page.
-- Layouts, includes and Blade components are not followed yet, so 590 of 698, 460 of 622 and 426 of 594 files are in `shared`.
+- These runs did not follow layouts, includes and Blade components, so 590 of 698, 460 of 622 and 426 of 594 files were in `shared`. The next section follows them.
 - The machine was doing other work during these runs, and the times of one command vary by up to 60%. Nearly all of the time is the scan of every PHP file for markup, which was there before.
 
 **Limits.** Routes that a package registers are not looked for: Fortify's and Passport's pages, or those a theme adds while the app runs (BookStack). View paths other than `resources/views`, set in `config/view.php`, are not read. A page that a package's class renders is a `dynamic page`.
+
+### Blade templates, components and entry files
+
+The same three apps with what a page's template leads to, before (the readers of the table above) and after:
+
+| app | files | surfaces | `shared` before | after | `unreached` before | after | templates `unreached` | time before | after |
+|---|---|---|---|---|---|---|---|---|---|
+| BookStackApp/BookStack | 698 | 104 | 590 | 537 | 590 | 452 | 77 of 323 | 10.67 s | 11.25 s |
+| firefly-iii/firefly-iii | 622 | 161 | 460 | 395 | 458 | 215 | 118 of 346 | 9.06 s | 10.62 s |
+| monicahq/monica | 594 | 164 | 426 | 285 | 426 | 80 | 37 of 498 | 15.78 s | 17.22 s |
+
+- The time before is that of the release without readers of code, as in the other tables. Median of 3 runs after a warm-up, while the machine was doing other work: the times of one command vary by up to 50%.
+- **Checked.** A throwaway script with line patterns of its own followed the directives, the tags, the `view()` calls of the component classes and `@vite` from the pages of each surface, and compared the unit of every template and component class: 323, 384 and 507 files. Three differ, all in Firefly III and all on purpose: partials that a handler renders itself, which the script does not look for.
+- What is still `unreached` was looked through by name. In BookStack it is the script source, which its layout loads as a built file, and the sidebar blocks that a class picks while the app runs. In Firefly III it is the scripts of `public/v1`, the mails, the reports of a factory, the views of its form helper and the demo texts named after the route. In Monica it is the rows named by a computed string, the pages of errors and 22 classes with markup that a controller or a template uses.
+- Two component classes of Firefly III looked like misses, since a template names them. The tags are in a Blade comment.
+- In Monica the first view the handler of `/vaults/{vault}` returns is the timeline alone, for a request from a script, and the surface was named by that part. The page is now the view that holds the others, so `/vaults/{vault}` and `/vaults/{vault}/life-events/new`, which show one template, are one surface: 164 where the table above has 165.
+
+**Limits.** A name the code computes, `<x-dynamic-component>` included, leads nowhere. Neither do components and views registered under a name, a prefix or a folder of their own (`Blade::component`, `Blade::include`, `anonymousComponentPath`, `loadViewsFrom`), entry files given to `Vite::withEntryPoints`, a built file or one of `public/` named without a leading slash, and a view that a facade or a paginator's `links()` names; none of the three apps registers a component. A used class that shows nothing itself is not followed further.
+
+## Inertia
+
+| app | commit | folder | declared | read | unread | wrong | surfaces | before | after |
+|---|---|---|---|---|---|---|---|---|---|
+| solidtime-io/solidtime (Vue) | b4ee40a | `.` | 18 | 18 | 0 | 0 | 18 | 3.62 s | 3.96 s |
+| laravel/react-starter-kit (React) | f7ff694 | `.` | 5 | 5 | 0 | 0 | 5 | 0.79 s | 0.96 s |
+| laravel/svelte-starter-kit (Svelte) | 977f558 | `.` | 5 | 5 | 0 | 0 | 5 | 0.83 s | 0.92 s |
+
+- Unread by reason: none for any reason (`dynamic path`, `dynamic page`, `handler not found`, `page not found`). In solidtime two routes under a prefix from the configuration only answer 404, so they are no page and are not listed.
+- Monica, named as a candidate in the ticket, no longer uses Inertia: at the commit above it is Blade.
+- What the apps hold: `Route::inertia`, controllers and closures; props built before the call; `Pages/` with a glob and a `resolve` that also knows names of extensions (solidtime, which holds no extension); `pages/` with neither `resolve` nor glob, where Inertia's Vite plugin finds the page (both kits).
+- Before, all three went by directory: 93, 11 and 31 units, none of them a page.
+- 606 of 774, 69 of 90 and 141 of 178 files are in `shared`. The kits choose their layouts in the script that starts the app, so every page reaches all of them.
+- The machine was doing other work during these runs: another set of five gave solidtime 2.03 s and 2.08 s.
+
+**Limits.** Seven more pages of each app (login, register, password reset and the like) belong to routes of the Fortify package and stay in `shared` as `unreached`. A page name is looked up as the server writes it, so one that `resolve` or `Inertia::transformComponentUsing` changes is found only when a file has the written name; with a `transform` in `pages` every name is a `dynamic page`. The root template is the `$rootView` of `HandleInertiaRequests`, else `app`; a `rootView()` method that chooses one is not followed.

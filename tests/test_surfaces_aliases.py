@@ -37,6 +37,35 @@ class ConfigAliases(SurfacesProject):
             with self.subTest(tsconfig=tsconfig):
                 self.assertEqual(self.units({**NEXT, "tsconfig.json": tsconfig, **extended}), FOUND)
 
+    def test_the_alias_comes_from_a_referenced_config_when_the_config_has_none(self):
+        # Vite's tsconfig.json only refers to the config of the app and to the one of its own files; a folder is its tsconfig.json
+        paths = '{"compilerOptions": {"paths": {"@app/*": ["%s/*"]}}}'
+        refers = '{"files": [], "references": [{"path": "./tsconfig.node.json"}, {"path": "%s"}]}'
+        node = {"tsconfig.node.json": '{"compilerOptions": {"module": "esnext"}}'}
+        for path, more in (("./tsconfig.app.json", {"tsconfig.app.json": paths % "./src"}),
+                           ("./src", {"src/tsconfig.json": paths % "."}),
+                           ("./tsconfig.app.json", {"tsconfig.app.json": '{"extends": "./base.json"}', "base.json": paths % "src"})):
+            with self.subTest(path=path, more=more):
+                self.assertEqual(self.units({**NEXT, **node, "tsconfig.json": refers % path, **more}), FOUND)
+        own = '{"compilerOptions": {"paths": {"@app/*": ["./src/*"]}}, "references": [{"path": "./other.json"}]}'
+        self.assertEqual(self.units({**NEXT, "tsconfig.json": own, "other.json": paths % "./old"}), FOUND)
+        for broken in ('{"references": 3}', '{"references": [3, {"path": 4}, {"path": "./gone"}, {"path": "../out.json"}, {}]}',
+                       '{"references": [{"path": "./tsconfig.json"}]}'):
+            with self.subTest(broken):
+                self.assertEqual(self.units({**NEXT, "tsconfig.json": broken}), NOT_FOUND)
+
+    def test_the_imports_of_package_json_are_aliases(self):
+        package = '{"dependencies": {"next": "15.0.0"}, "imports": %s}'
+        files = {name: text.replace("@app/", "#app/") for name, text in NEXT.items()}
+        for imports in ('{"#app/*": "./src/*"}', '{"#app/*": {"types": "./types/*.d.ts", "default": "./src/*"}}',
+                        '{"#app/*": ["./gone/*", {"import": {"node": "./src/*.js", "default": "./src/*"}}], "#x": null, "y": 3}',
+                        '{"#app/orders": "./src/orders/index.tsx", "#app/hero": "./src/hero.tsx"}'):
+            with self.subTest(imports):
+                self.assertEqual(self.units({**files, "package.json": package % imports}), FOUND)
+        for broken in ("3", "[]", '{"#app/*": 3}', '{"#app/*": "../src/*"}', '{"#app/*": "some-package"}'):
+            with self.subTest(broken):
+                self.assertEqual(self.units({**files, "package.json": package % broken}), NOT_FOUND)
+
     def test_the_pattern_with_the_longest_start_wins_and_its_targets_are_tried_in_order(self):
         units = self.units({**NEXT, "tsconfig.json": """{"compilerOptions": {"paths": {
             "@app/*": ["./app/*"], "@app/hero": ["./src/hero"], "@app/ord*": ["./generated/ord*", "./src/ord*"]}}}"""})
@@ -92,6 +121,17 @@ class ConfigAliases(SurfacesProject):
         own = ', "compilerOptions": {"paths": {"@app/*": ["./src/*"]}}'
         self.assertEqual(self.units({**web, **outside, "web/tsconfig.json": config % own}, "web"), below(FOUND))
 
+    def test_a_config_named_by_a_whole_path_is_not_followed(self):
+        # not even one in the root: a path with a drive or a host is refused before the disk or the network is asked
+        project = self.folder({**NEXT, "app.json": '{"compilerOptions": {"paths": {"@app/*": ["${configDir}/src/*"]}}}'})
+        whole = os.path.join(project, "app.json")
+        for path in (whole, whole.replace("\\", "/"), "./" + whole, "//localhost/share/app.json", "\\\\localhost\\share\\app.json"):
+            for config in ({"references": [{"path": path}]}, {"extends": path}):
+                with self.subTest(config=config):
+                    with open(os.path.join(project, "tsconfig.json"), "w", encoding="utf-8") as f:
+                        json.dump(config, f)
+                    self.assertEqual(self.units(project), NOT_FOUND)
+
     def test_a_link_out_of_the_root_is_not_followed(self):
         target = self.folder({"base.json": '{"compilerOptions": {"paths": {"@app/*": ["../src/*"]}}}'})
         project = self.folder({**NEXT, "tsconfig.json": '{"extends": "./outside/base.json"}'})
@@ -131,9 +171,11 @@ class ConfigAliases(SurfacesProject):
         outer = self.folder({"outside/base.json": '{"compilerOptions": {"paths": {"@app/*": ["../project/src/*"]}}}'})
         for form in outside(outer):
             for extends in (form, "./" + form):
-                with self.subTest(extends):
-                    project = self.folder({**NEXT, "tsconfig.json": json.dumps({"extends": extends + "/base.json"})})
-                    self.assertEqual((self.units(project), self.asked_outside(project)), (NOT_FOUND, []))
+                base = extends + "/base.json"
+                for config in ({"extends": base}, {"references": [{"path": base}]}):
+                    with self.subTest(config=config):
+                        project = self.folder({**NEXT, "tsconfig.json": json.dumps(config)})
+                        self.assertEqual((self.units(project), self.asked_outside(project)), (NOT_FOUND, []))
 
 
 if __name__ == "__main__":

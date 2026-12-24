@@ -3,6 +3,7 @@ and an unread route do to the inventory. The fixture app is in test_designscan.p
 import json
 import subprocess
 import sys
+import time
 import unittest
 
 from surfaces_project import SCAN, SurfacesProject
@@ -199,6 +200,34 @@ router.addRoute(record)
         self.inventory(app("createRouter({ routes: [{ path: '/', component: () => import('./Home.vue' }", "Home"))
         deep = "const c0 = []\n" + "".join("const c%d = [{ path: 'x', children: c%d }]\n" % (i + 1, i) for i in range(500))
         self.assertEqual([r[3] for r in self.unread(app(deep + "createRouter({ routes: c500 })"))], ["dynamic path"])
+
+    def test_a_hostile_script_gives_an_inventory_all_the_same(self):
+        home = table("{ path: '/', component: () => import('./Home.vue') }, { path: x }")
+        for name, text in (("async", "async " * 5000 + "x"), ("casts", "<T>" * 5000 + "x"), ("both", "async <T>" * 5000 + "(x)"),
+                           ("casts to a function", "<T>(" * 5000 + "x")):
+            with self.subTest(name):
+                self.assertEqual(self.units(app("const x = %s;\n%s" % (text, home), "Home"))["/"], ["src/Home.vue"])
+
+    def test_aliases_do_not_multiply_without_end(self):
+        # a record gives each of its addresses to its children: past the cap an alias is left out, and the record says so
+        aliased = "{ path: 'p', alias: ['a', 'b', 'c'], component: () => import('./Home.vue'), children: ["
+        started = time.time()
+        data = self.inventory(app(table("{ path: '/', children: [" + aliased * 30 + "] }" * 31), "Home"))
+        self.assertLess(time.time() - started, 5)
+        routes = data["units"][0]["routes"]
+        self.assertEqual((routes[0], len(routes)), ("/p", len(set(routes))))
+        self.assertIn("/" + "/".join("p" * 30), routes)
+        self.assertEqual({(r["line"], r["reason"]) for r in data["unread_routes"]}, {(2, "dynamic path")})
+        many = ", ".join("'/%d'" % i for i in range(60))
+        data = self.inventory(app(table("{ path: '/', alias: [%s], component: () => import('./Home.vue') }" % many), "Home"))
+        self.assertEqual((data["units"][0]["routes"], len(data["unread_routes"])), (["/"], 1))
+
+    def test_records_repeated_by_functions_are_read_up_to_a_limit(self):
+        calls = "".join("const f%d = () => [{ path: 'a', children: f%d() }, { path: 'b', children: f%d() }]\n" % (i, i + 1, i + 1)
+                        for i in range(30))
+        started = time.time()
+        self.inventory(app(calls + "const f30 = () => [{ path: '', component: Home }]\ncreateRouter({ routes: f0() })", "Home"))
+        self.assertLess(time.time() - started, 15)
 
     def test_a_table_of_a_test_or_a_story_is_no_route_table(self):
         fake = IMPORTS + table("{ path: '/fake', component: () => import('../Fake.vue') }, { path: X, component: Y }")

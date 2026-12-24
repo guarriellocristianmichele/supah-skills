@@ -125,7 +125,7 @@ class Module:
         """The calls to what one of these packages exports as name, under any name this file gives it. A name the file
         does not bind counts too: a build tool may import it."""
         given = [local for local, scopes in self.names.items()
-                 if any(isinstance(s[2], Imported) and s[2].source in packages and s[2].name == name for s in scopes)]
+                 if any(self._gives(s[2], name, packages) or self._wraps(s[2], name, packages) for s in scopes)]
         found = [c for local in {name, *given} for c in self.calls(local) if self.means(c.callee, name, *packages)]
         return sorted(found, key=lambda c: c.start)
 
@@ -135,15 +135,24 @@ class Module:
         return [e for e in found if isinstance(e, Element) and self.means(e.name, name, *packages)]
 
     def means(self, node, name, *packages):
-        """True for a name, or a member of a module, that stands for what one of these packages exports as name."""
+        """True for a name, or a member of a module, that stands for what one of these packages exports as name, or for
+        what a call made of it: `const SentryRoutes = wrap(Routes)`."""
         named, wanted = (node.object, "*") if isinstance(node, Member) and node.key == name else (node, name)
         if not isinstance(named, Name):
             return False
         scope = self._bound(named.name, named.start)
-        held = scope and scope[2]
         if not scope:
             return named == node and named.name == name
-        return isinstance(held, Imported) and held.source in packages and held.name == wanted
+        return self._gives(scope[2], wanted, packages) or named == node and self._wraps(scope[2], name, packages)
+
+    def _gives(self, held, name, packages):
+        return isinstance(held, Imported) and held.source in packages and held.name == name
+
+    def _wraps(self, held, name, packages):
+        """True for a call with what the packages export as name among its arguments."""
+        node = self._node(held) if self.kind(held if isinstance(held, int) else -1) == "name" else None
+        args = [arg for arg in node.args if isinstance(arg, Name)] if isinstance(node, Call) else []
+        return any(self._gives(scope[2], name, packages) for arg in args for scope in [self._bound(arg.name, arg.start)] if scope)
 
     def imports(self):
         """What the file imports, exports from or requires, as written, comments left out."""
@@ -941,10 +950,11 @@ class Sources:
         return self.modules[path]
 
     @bounded
-    def follow(self, at, calls=True):
+    def follow(self, at, whole=True):
         """The value a node stands for, in the file that holds it. A node that leads nowhere is given back as it is,
-        an import that leads to no file as a Missing, a module as an Imported with name "*". calls=False stops at a
-        call: what `wrap(Page)` gives back is written in the file of wrap, not in the one that declares the page."""
+        an import that leads to no file as a Missing, a module as an Imported with name "*". whole=False stops in the
+        file a component is known by: at a call, since what `wrap(Page)` gives back is written in the file of wrap, and
+        at the `export default View` of a file that imports View, unless it is an index file."""
         seen = set()
         while at.node is not None:
             node, found = at.node, None
@@ -953,6 +963,8 @@ class Sources:
             if place in seen or self.steps > MAX_STEPS:
                 return At(at.path, Other(node.start, node.end))
             seen.add(place)
+            if not whole and self._renames(at):
+                return at
             if isinstance(node, Name):
                 value = self.module(at.path).value(node.name, node.start)
                 found = value and At(at.path, value)
@@ -960,12 +972,19 @@ class Sources:
                 found = self._exported(at)
             elif isinstance(node, Member):
                 found = self.member(At(at.path, node.object), node.key)
-            elif isinstance(node, Call) and calls:
+            elif isinstance(node, Call) and whole:
                 found = self._result(at)
             if not found:
                 return at
             at = found
         return at
+
+    def _renames(self, at):
+        """True for the `export default X` of a file that is no index and takes X from another."""
+        module = self.module(at.path) if isinstance(at.node, Name) else None
+        return module and isinstance(module.exports.get("default"), int) \
+            and at.node == module.export("default") and isinstance(module.value(at.node.name, at.node.start), Imported) \
+            and not posixpath.basename(at.path).startswith("index.")
 
     def _exported(self, at, seen=()):
         """The At an import leads to: the export's node, or the whole file."""
@@ -1098,14 +1117,14 @@ class Sources:
 
     @bounded
     def loaded(self, at, names=("default",)):
-        """What an import() inside a node leads to, as follow(calls=False) gives it: for `() => import("./a")` the
+        """What an import() inside a node leads to, as follow(whole=False) gives it: for `() => import("./a")` the
         default export, for `import("./a").then((m) => m.B)` the export B. names: the exports, and the keys of an
         object given back, the first there is wins. Empty when the node loads nothing."""
         at = self.follow(at)
         node = at.node
         if isinstance(node, Imported):
-            found = [self._exported(At(at.path, node._replace(name=name))) for name in names]
-            return [self.follow(next((f for f in found if not isinstance(f.node, Missing)), found[0]), False)]
+            wanted = [At(at.path, node._replace(name=name)) for name in names]
+            return [self.follow(next((w for w in wanted if not isinstance(self._exported(w).node, Missing)), wanted[0]), False)]
         if isinstance(node, Choice):
             return [value for option in node.options for value in self.loaded(At(at.path, option), names)]
         if isinstance(node, Function):

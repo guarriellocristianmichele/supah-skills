@@ -8,10 +8,12 @@ import tsconfig
 from frontend import ALIASES, EXTS, PHP_EXTS, read
 
 ENDINGS = [""] + [e for prefix in ("", "/index") for e in (prefix + x for x in sorted(EXTS - PHP_EXTS))]
-IMPORT = re.compile(r"""(?:\bimport\s*(?:[\w*{}\s,$]+?\s*from\s*)?|\bexport\s*[\w*{}\s,$]*?\s*from\s*|"""
-                    r"""\b(?:require|import)\s*\(\s*)["']([^"'\n]+)["']""")
+# `import a, { b } from`, up to the quote, as one run: nothing after it can make a hostile file be read again and again
+STATEMENT = re.compile(r"\b(?:import|export)[\w*{}\s,$]*")
+QUOTED = re.compile(r"""["']([^"'\n]+)["']""")
+CALL_IMPORT = re.compile(r"""\b(?:require|import)\s{0,99}\(\s{0,99}(?:/\*(?:[^*]|\*(?!/)){0,300}\*/\s{0,99}){0,3}["']([^"'\n]+)["']""")
 CSS_IMPORT = re.compile(r"""@(?:import|use|forward)\s+(?:url\(\s*)?["']([^"']+)["']""")
-HTML_REF = re.compile(r"""<(?:link|script)\b[^>]*?\b(?:href|src)\s*=\s*["']([^"'#?]+)""", re.I)
+HTML_REF = re.compile(r"""<(?:link|script)\b[^>]{0,2000}?\b(?:href|src)\s{0,99}=\s{0,99}["']([^"'#?]+)""", re.I)
 
 
 class Project:
@@ -48,7 +50,10 @@ class Project:
         """The files that file imports, by any import a script, a style or a page writes."""
         if file not in self._imports:
             text = self.read(file)
-            specs = [m.group(1) for pattern in (IMPORT, CSS_IMPORT, HTML_REF) for m in pattern.finditer(text)]
+            found = [QUOTED.match(text, m.end()) for m in STATEMENT.finditer(text)
+                     if m.group(0).rstrip().endswith(("from", "import"))]
+            found += [m for pattern in (CALL_IMPORT, CSS_IMPORT, HTML_REF) for m in pattern.finditer(text)]
+            specs = [m.group(1) for m in found if m]
             self._imports[file] = {self.resolve(s, file) for s in specs} - {None, file}
         return self._imports[file]
 

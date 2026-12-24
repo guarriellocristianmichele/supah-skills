@@ -19,6 +19,7 @@ PAGE_PROPS = "element", "component", "children"  # where a guard is given its pa
 BESIDE = "errorElement", "ErrorBoundary", "hydrateFallbackElement", "HydrateFallback"
 NOTHING = "null", "undefined", "false", "true"
 MAX_DEPTH = 80  # routes inside one another, and elements around a page
+MAX_TABLES = 20, 2000  # tables that render one another, and the places all of them have
 
 # at: where the route is written. own: its path there, or None. path: a string, None when it has none, or DYNAMIC
 Node = namedtuple("Node", "at own path index shown children")
@@ -43,6 +44,18 @@ def _join(base, path):
     return re.sub("//+", "/", base + "/" + path).rstrip("/") or "/"
 
 
+def _name(node, root, base):
+    """The full path of a route in a table that starts at root, or None. base: its parent's."""
+    if node.path is DYNAMIC or (root if (node.path or "").startswith("/") else base) is None:
+        return None
+    return _join(root if (node.path or "").startswith("/") else base, node.path or "")
+
+
+def _own(name):
+    """The address a splat route has when nothing follows, and any other route's name."""
+    return name[:-2] or "/" if name and name.endswith("/*") else name
+
+
 def _together(parts):
     """One Shown of several."""
     parts = list(parts)
@@ -57,7 +70,8 @@ class _Reader:
         self.sources = self.tables.sources
         self.shows = Counter()  # file -> the routes that show it as their page
         self.found, self.placed = [], set()  # the Tables, and the positions of those with a router or a route around
-        self.listed, self.hosts = set(), []  # the files the routes show; (basename, what the router reaches)
+        self.places = 0
+        self.listed, self.bases = set(), []  # the files the routes show, and what comes before each table's routes
 
     def read(self):
         for f in self.tables.scripts(*ROUTERS, "useRoutes", "Routes"):
@@ -69,13 +83,15 @@ class _Reader:
             for element in module.drawn("Routes", *PACKAGES):
                 self.table(f, element.children)
         self.listed = {f for table in self.found for f in self.files(table.nodes)}
-        self.hosts = [(self.basename(f, [element.props]), self.reach([f])) for f in self.tables.scripts(*HOSTS)
-                      for name in HOSTS for element in self.sources.module(f).drawn(name, *PACKAGES)]
-        for i, table in enumerate(self.found):
-            base = self.base(table)
-            if base is not None:
-                self.placed.add(i)
-                self.place(table.nodes, base, base, [], (i,))
+        hosts = [(self.basename(f, [element.props]), self.reach([f])) for f in self.tables.scripts(*HOSTS)
+                 for name in HOSTS for element in self.sources.module(f).drawn(name, *PACKAGES)]
+        # with no router in the project, a table that no route shows starts at the root
+        alone = None if hosts or any(table.base is not None for table in self.found) else self.reach(self.listed)
+        for table in self.found:
+            around = [base for base, reach in hosts if table.file in reach]
+            around += [""] if alone is not None and table.file not in alone else []
+            self.bases.append(table.base if table.base is not None else around[0] if around else None)
+        self.place_all([i for i, base in enumerate(self.bases) if base is not None], self.bases, [], ())
         for i, table in enumerate(self.found):
             if i not in self.placed:
                 self.place(table.nodes, None, None, [], (i,))
@@ -226,9 +242,17 @@ class _Reader:
                 return self.component(args[0], table, inside)
         if isinstance(node, Name) and node.name in NOTHING:
             return Shown()
-        if value.path != table and not isinstance(node, (Name, Member)):
-            return Shown([value.path])
+        if value.path != table:
+            return Shown(around=[value.path], empty=True) if self.passes_on(value) else Shown([value.path])
         return self.local(value, table, inside) if isinstance(node, Function) else UNKNOWN
+
+    def passes_on(self, at):
+        """True for a component that only redirects or only shows the routes below it."""
+        returned = self.sources.module(at.path).returned(at.node) if isinstance(at.node, Function) else None
+        values = self.sources.options(At(at.path, returned)) if returned else []
+        drawn = [v for v in values if isinstance(v.node, Element)]
+        return bool(drawn) and all(self.is_from(v.path, v.node.name, "Navigate") or self.is_from(v.path, v.node.name, "Outlet")
+                                   for v in drawn) and all(v in drawn or getattr(v.node, "name", None) in NOTHING for v in values)
 
     def missing(self, at):
         """The Shown of a component that is in no file of the project."""
@@ -278,16 +302,37 @@ class _Reader:
             todo += new
         return seen
 
-    def base(self, table):
-        """What comes before the routes of a table: "" or the basename of its router. None when a route has to render the
-        table first."""
-        if table.base is not None:
-            return table.base
-        around = [base for base, reach in self.hosts if table.file in reach]
-        if around:
-            return around[0]
-        alone = not self.hosts and all(t.base is None for t in self.found)  # the app's router is outside the project
-        return "" if alone and table.file not in self.reach(self.listed) else None
+    def place_all(self, tables, bases, layouts, inside):
+        """Place the tables at these positions, each below its base. One <Routes> beside another often fills a slot, a title
+        bar or a row of tabs: when at least half of its addresses are another's, what it shows is on the page of the other
+        and is no page. Gives the addresses that the tables answer at."""
+        self.placed.update(tables)
+        self.places += len(tables)
+        addresses = {i: [own for _, own in self.addresses(self.found[i].nodes, bases[i], bases[i])] for i in tables}
+        given, slots = set(), []
+        for i in sorted(tables, key=lambda i: (self.found[i].base is None, -len(addresses[i]))):
+            if self.found[i].base is None and 2 * len(given.intersection(addresses[i])) >= len(addresses[i]) > 0:
+                slots.append(i)
+            else:
+                given.update(addresses[i])
+        below = {name for i in tables if i not in slots
+                 for name in self.place(self.found[i].nodes, bases[i], bases[i], layouts, (*inside, i))}
+        for i in slots:
+            for shown, own in self.addresses(self.found[i].nodes, bases[i], bases[i]):
+                names = {r.name for r in self.tables.routes if own in (r.name, "/") or r.name.startswith(own + "/")}
+                for f in [*shown.pages, *shown.around] if names else ():
+                    self.tables.layouts.setdefault(f, set()).update(names)
+        return below
+
+    def addresses(self, nodes, root, base):
+        """(what a route shows, its address without the splat) for each route of a table that has one."""
+        found = []
+        for node in nodes:
+            name = _name(node, root, base)
+            if name and (node.path is not None or node.index):
+                found.append((node.shown, _own(name)))
+            found += self.addresses(node.children, root, name)
+        return found
 
     def place(self, nodes, root, base, layouts, inside):
         """Add the routes of nodes below the address base, in a table that starts at root; None is an address not known.
@@ -295,19 +340,13 @@ class _Reader:
         return {name for node in nodes for name in self.put(node, root, base, layouts, inside)}
 
     def put(self, node, root, base, layouts, inside):
-        shown, name = node.shown, base
-        if node.path is DYNAMIC:
-            name = None
-        elif node.path is not None and node.path.startswith("/"):
-            name = None if root is None else _join(root, node.path)
-        elif base is not None:
-            name = _join(base, node.path or "")
-        own = name[:-1].rstrip("/") or "/" if name and name.endswith("/*") else name
+        shown, name = node.shown, _name(node, root, base)
+        own = _own(name)
         within = [*layouts, *shown.around, *shown.pages]
         index, below = len(self.tables.routes), self.place(node.children, root, name, within, inside)
-        for i in self.rendered(node, inside):
-            self.placed.add(i)
-            below |= self.place(self.found[i].nodes, own, own, within, (*inside, i))
+        rendered = self.rendered(node, inside)
+        if rendered:
+            below |= self.place_all(rendered, dict.fromkeys(rendered, own), within, inside)
         if node.path is None and not node.index:  # without an address of its own it is a layout
             return below
         if own is None or own not in below:
@@ -323,5 +362,7 @@ class _Reader:
         """The positions of the tables that the page of a splat route renders."""
         if node.path is not DYNAMIC and not (node.path or "").endswith("*"):
             return []
+        if len(inside) > MAX_TABLES[0] or self.places > MAX_TABLES[1]:
+            return []
         reach = self.reach([*node.shown.pages, *node.shown.around])
-        return [i for i, table in enumerate(self.found) if table.file in reach and i not in inside and self.base(table) is None]
+        return [i for i, table in enumerate(self.found) if table.file in reach and i not in inside and self.bases[i] is None]

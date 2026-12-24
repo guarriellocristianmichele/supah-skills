@@ -1280,6 +1280,73 @@ class Surfaces(unittest.TestCase):
         self.assertEqual(unread, [{"route": "`/partners/${partner}`", "file": "src/router/index.ts", "line": 22,
                                    "reason": "dynamic path"}])
 
+    def test_react_router_pages_are_surfaces(self):
+        # the whole inventory: routes as objects and, under a splat, as elements; an index route, a layout route, a page
+        # behind two routes and a guard, lazy pages, paths from an object, and pages that import the router
+        data, units, code = inventory("react")
+        self.assertEqual((code, data["framework"], data["fallback"]), (0, "react-router", None))
+        self.assertEqual(units, {
+            "/": ("route", ["src/components/Hero.tsx", "src/pages/Home.tsx"]),
+            "/account": ("route", ["src/pages/Profile.tsx"]),
+            "/account/settings": ("route", ["src/pages/Settings.tsx"]),
+            "/help": ("route", ["src/pages/help/HelpHome.tsx"]),
+            "/help/contact": ("route", ["src/pages/help/HelpContact.tsx"]),
+            "/help/topics/:topic": ("route", ["src/pages/help/HelpTopic.tsx"]),
+            "/orders": ("route", ["src/components/OrderFilters.tsx", "src/components/Spinner.tsx", "src/pages/Orders.tsx"]),
+            "/orders/:id": ("route", ["src/pages/Order.tsx"]),
+            "shared": ("shared", ["index.html", "src/auth/RequireUser.tsx", "src/auth/useUser.ts",
+                                  "src/components/Badge.tsx", "src/components/PartnerLogo.tsx", "src/config/paths.ts",
+                                  "src/layouts/AccountLayout.tsx", "src/main.tsx", "src/pages/Help.tsx",
+                                  "src/pages/Old.tsx", "src/pages/Partner.tsx", "src/pages/help/HelpSidebar.tsx",
+                                  "src/router.tsx", "src/styles/app.css"]),
+        })
+        self.assertEqual({u["unit"]: u["routes"] for u in data["units"] if len(u.get("routes", ())) > 1},
+                         {"/orders": ["/orders", "/orders/archive"]})
+        root = os.path.join(PLATFORMS, "react")
+        shared = [u for u in data["units"] if u["kind"] == "shared"][0]
+        self.assertEqual([os.path.relpath(f, root).replace("\\", "/") for f in shared["unreached"]], [
+            "index.html", "src/components/PartnerLogo.tsx", "src/main.tsx", "src/pages/Old.tsx", "src/pages/Partner.tsx",
+            "src/styles/app.css"])
+        unread = [dict(r, file=os.path.relpath(r["file"], root).replace("\\", "/")) for r in data["unread_routes"]]
+        self.assertEqual(unread, [{"route": "`/partners/${partner}`", "file": "src/router.tsx", "line": 29,
+                                   "reason": "dynamic path"}])
+
+    def test_angular_pages_are_surfaces(self):
+        # the whole inventory: a page behind two routes, lazy ones, a lazy child route file, a lazy module, a layout, a
+        # path from an enum, components found by selector and pages that import the route table
+        data, units, code = inventory("angular")
+        self.assertEqual((code, data["framework"], data["fallback"]), (0, "angular", None))
+        self.assertEqual(units, {
+            "/": ("route", ["src/app/home/hero.ts", "src/app/home/home.css", "src/app/home/home.html",
+                            "src/app/home/home.ts"]),
+            "/help": ("route", ["src/app/help/help.ts"]),
+            "/orders": ("route", [
+                "src/app/orders/order-filters.component.html", "src/app/orders/order-filters.component.ts",
+                "src/app/orders/order-list.component.html", "src/app/orders/order-list.component.scss",
+                "src/app/orders/order-list.component.ts"]),
+            "/orders/:id": ("route", ["src/app/orders/order-detail.component.ts"]),
+            "/profile/:username": ("route", ["src/app/profile/profile-articles.ts"]),
+            "/profile/:username/favorites": ("route", ["src/app/profile/profile-favorites.ts"]),
+            "shared": ("shared", [
+                "src/app/app.config.ts", "src/app/app.html", "src/app/app.routes.ts", "src/app/app.ts",
+                "src/app/old/old.ts", "src/app/orders/orders-routing.module.ts", "src/app/orders/orders.module.ts",
+                "src/app/partners/partner-page.ts", "src/app/paths.ts", "src/app/profile/profile-layout.ts",
+                "src/app/profile/profile.routes.ts", "src/app/shared/badge.ts", "src/app/shared/shared.module.ts",
+                "src/index.html", "src/main.ts", "src/styles.css"]),
+        })
+        self.assertEqual({u["unit"]: u["routes"] for u in data["units"] if u["kind"] == "route"}, {
+            "/": ["/", "/home"], "/help": ["/help"], "/orders": ["/orders"], "/orders/:id": ["/orders/:id"],
+            "/profile/:username": ["/profile/:username"],
+            "/profile/:username/favorites": ["/profile/:username/favorites"]})
+        root = os.path.join(PLATFORMS, "angular")
+        shared = [u for u in data["units"] if u["kind"] == "shared"][0]
+        self.assertEqual([os.path.relpath(f, root).replace("\\", "/") for f in shared["unreached"]], [
+            "src/app/app.config.ts", "src/app/app.html", "src/app/app.ts", "src/app/old/old.ts",
+            "src/app/partners/partner-page.ts", "src/index.html", "src/main.ts", "src/styles.css"])
+        unread = [dict(r, file=os.path.relpath(r["file"], root).replace("\\", "/")) for r in data["unread_routes"]]
+        self.assertEqual(unread, [{"route": "`partners/${partner}`", "file": "src/app/app.routes.ts", "line": 13,
+                                   "reason": "dynamic path"}])
+
     def test_no_route_convention_falls_back_to_directories(self):
         data, units, code = inventory("plain")
         self.assertEqual((code, data["framework"], data["fallback"]), (0, None, "directories"))

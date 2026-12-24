@@ -13,6 +13,7 @@ JavaScript router. Grouping files into units is inventory.py's work.
 A reader of tables written in JavaScript starts from _code.py, which finds them, follows their values and makes the Found.
 """
 import importlib
+import itertools
 from collections import namedtuple
 
 # name: the full path as declared. pages: the files it shows, its page first. file, line: where it is declared; a route
@@ -24,18 +25,19 @@ Unread = namedtuple("Unread", "route file line reason")
 # routes: [Route] in the order declared. layouts: {file: the names of the routes it is drawn around}.
 # edges: {file: {files}} it reaches with no import. unread: [Unread]. tables: {file: {files}} for a file that holds a route
 # table: all it reaches, in place of its imports. The pages it lists are left out, or a page that imports the router to
-# navigate would reach every other page.
+# navigate would reach every other page. So with a file that lists components for others to use, an Angular module.
 Found = namedtuple("Found", "routes layouts edges unread tables", defaults=((), {}, {}, (), {}))
 
-READERS = ("nextjs", "nuxt", "sveltekit", "astro", "react_router", "vue_router")  # the first that knows the project reads it
+# the first that knows the project reads it
+READERS = ("nextjs", "nuxt", "sveltekit", "astro", "react_router_code", "react_router", "vue_router", "angular")
 BESIDE = ("laravel",)  # a server's: each that knows the project reads it as well, its routes first
 
 
 def read(project):
     """(the names of the project's frameworks, one Found of all their routes)."""
-    beside, own = ([m for m in (importlib.import_module("%s.%s" % (__name__, name)) for name in names) if m.uses(project)]
+    beside, own = ((m for m in (importlib.import_module("%s.%s" % (__name__, name)) for name in names) if m.uses(project))
                    for names in (BESIDE, READERS))
-    readers = beside + own[:1]
+    readers = [*beside, *itertools.islice(own, 1)]  # no question to those after the first: Angular's reads many files
     return [m.NAME for m in readers], _together([m.read(project) for m in readers])
 
 

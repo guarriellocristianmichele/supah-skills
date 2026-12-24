@@ -1,8 +1,9 @@
 """JavaScript and TypeScript values for the route readers: literals, calls, imports and exports. Stdlib only.
 
-A reader asks two things. A Module is one file: uses() finds the calls it makes to a function of a package, calls()
-those to a function or a method by its name, and imports() the files it names. Sources is the project: it follows a node
-to the value it stands for, through constants, enums, object literals, functions that only return a value, imports and
+A reader asks two things. A Module is one file: uses() finds the calls it makes to a function of a package, drawn() the
+JSX elements of a component of one, calls() the calls to a function or a method by its name, decorated() and of_type()
+what a decorator or a type is given to, and imports() the files it names. Sources is the project: it follows a node to
+the value it stands for, through constants, enums, object literals, functions that only return a value, imports and
 re-exports. Nothing is run and nothing is guessed: what cannot be told from the source stays a node that is no string,
 no array and no object. No framework is known here.
 
@@ -10,12 +11,13 @@ A file that is not valid JavaScript is read as far as it goes. Reading is bounde
 whole project by MAX_STEPS, so a hostile file ends in a value that is not known, not in a crash or a long wait.
 """
 import bisect
+import html
 import posixpath
 import re
 from collections import namedtuple
 
 EXTS = {".js", ".jsx", ".ts", ".tsx", ".mjs"}
-MAX_DEPTH = 80  # nested expressions, or values that lead to one another; each one is up to six Python frames
+MAX_DEPTH = 80  # nested expressions, or values that lead to one another; each one is up to seven Python frames
 MAX_STEPS = 500000  # values followed in one project
 
 # Every node starts with its first and last position in the text of its file.
@@ -32,6 +34,9 @@ Function = namedtuple("Function", "start end params body")  # params: (name, the
 Block = namedtuple("Block", "first last")  # the body of a function that is no expression, as its two brace tokens
 Choice = namedtuple("Choice", "start end options")  # one of these at run time: a ? b : c, a || b, a && b
 Imported = namedtuple("Imported", "start end source name")  # name: an export, or "*" for the module, as import() gives
+# <a b={c}>…</a>. name: the node of a component, the String "a" of a tag in lower case, None for a fragment <>…</>.
+# props: an Object, where an attribute alone holds the Name `true`. children: nodes and Spread, without the text.
+Element = namedtuple("Element", "start end name props children")
 Missing = namedtuple("Missing", "start end source")  # an import that leads to no file or export of the project
 Other = namedtuple("Other", "start end")  # anything else
 
@@ -47,12 +52,17 @@ TOKEN = re.compile(
     r"""|(?P<punct>=>|\.\.\.|\?\.(?!\d)|(?:\?\?|&&|\|\|)=?|[=!]==?|<=|\+\+|--|[-+*/%&|^]=|.)""", re.S)
 REGEX = re.compile(r"/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\[\n])+/\w*")
 CHUNK = re.compile(r"(?:[^`\\$]|\\.|\$(?!\{))+", re.S)
+TAG = re.compile(r"<\s*(?:(?=>)|(?P<name>[^\W\d][\w$.:-]*|\$[\w$.]*)"  # and not the type parameters of `<T,>(a: T) => a`
+                 r"(?:<[^<>]{0,500}(?:<[^<>]{0,500}>[^<>]{0,500}){0,9}>)?(?!\s*[,=]|\s+extends\s)(?=[\s/>{]))")
+ATTRIBUTE = re.compile(r"""(?P<attribute>[\w$][\w$:.-]*)|(?P<text>"[^"]*"|'[^']*')|(?P<punct>[={])|(?P<ends>/>|>)""")
+TEXT = re.compile(r"[^<{]+")
+CLOSING = re.compile(r"</\s*([\w$][\w$.:-]*)?")  # its `>` is looked for apart: no two parts here can match one character
 ESCAPE = re.compile(r"\\(?:u\{([0-9a-fA-F]{1,6})\}|u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2})|(\r\n|.))", re.S)
 ESCAPED = {"n": "\n", "t": "\t", "r": "\r", "b": "\b", "f": "\f", "v": "\v", "0": "\0", "\n": "", "\r\n": ""}
 ASSIGNS = re.compile(r"[^=!<>]*=")
-CLOSES = {"(": ")", "[": "]", "{": "}", "${": "}"}
+CLOSES = {"(": ")", "[": "]", "{": "}", "${": "}", "<": "</"}
 BEFORE_REGEX = {"return", "typeof", "case", "in", "of", "delete", "void", "throw", "new", "else", "do", "await",
-                "yield"}
+                "yield", "default"}
 PREFIXES = {"!", "-", "+", "~", "++", "--", "typeof", "void", "delete"}
 STATEMENTS = {"if", "for", "while", "switch", "catch", "with"}
 OPERATORS = {"*", "/", "%", "-", "<", ">", "<=", "==", "===", "!=", "!==", "&", "|", "^", "=", "in", "instanceof"}
@@ -79,7 +89,7 @@ class Module:
     def __init__(self, text, typed=False):
         self.text, self.typed = text, typed  # typed: `<T>` opens a type here, not an element
         self.tokens, self.pair, self.block = [], {}, []
-        self.depth, self.parsed, self.called = 0, {}, {}
+        self.depth, self.parsed, self.called, self.placed, self.elements = 0, {}, {}, {}, {}
         self._lex()
         self.newlines = [m.start() for m in re.finditer("\n", text)]
         self.names = {}  # name -> [(start of its scope, end, what it holds)]: a token index, a node or None
@@ -96,9 +106,17 @@ class Module:
     def calls(self, name):
         """The calls to a function or a method of this name, in order: `name(…)` and `x.name(…)`."""
         if name not in self.called:
-            self.called[name] = [node for i in range(len(self.tokens)) if self.word(i) == name
-                                 and self.word(i - 1) != "function" for node in self._called(i)]
+            self.called[name] = [node for i in self._places(name) if self.word(i - 1) != "function"
+                                 for node in self._called(i)]
         return self.called[name]
+
+    def _places(self, name):
+        """The tokens that are this name."""
+        if not self.placed:
+            for i, token in enumerate(self.tokens):
+                if token.kind == "name":
+                    self.placed.setdefault(token.text, []).append(i)
+        return self.placed.get(name, ())
 
     def _called(self, i):
         """The Call whose function is named by token i, in a list, or an empty one."""
@@ -116,18 +134,34 @@ class Module:
         """The calls to what one of these packages exports as name, under any name this file gives it. A name the file
         does not bind counts too: a build tool may import it."""
         given = [local for local, scopes in self.names.items()
-                 if any(isinstance(s[2], Imported) and s[2].source in packages and s[2].name == name for s in scopes)]
-        found = []
-        for call in (c for local in {name, *given} for c in self.calls(local)):
-            named = call.callee.object if isinstance(call.callee, Member) else call.callee
-            wanted = "*" if isinstance(call.callee, Member) else name
-            if isinstance(named, Name) and (scope := self._bound(named.name, named.start)):
-                held = scope[2]
-                if isinstance(held, Imported) and held.source in packages and held.name == wanted:
-                    found.append(call)
-            elif call.callee == named and isinstance(named, Name):
-                found.append(call)
+                 if any(self._gives(s[2], name, packages) or self._wraps(s[2], name, packages) for s in scopes)]
+        found = [c for local in {name, *given} for c in self.calls(local) if self.means(c.callee, name, *packages)]
         return sorted(found, key=lambda c: c.start)
+
+    def drawn(self, name, *packages):
+        """The JSX elements of what one of these packages exports as name, in order, as uses() finds its calls."""
+        found = [self._element(i) for i, token in enumerate(self.tokens) if i in self.pair and token.text == "<"]
+        return [e for e in found if isinstance(e, Element) and self.means(e.name, name, *packages)]
+
+    def means(self, node, name, *packages):
+        """True for a name, or a member of a module, that stands for what one of these packages exports as name, or for
+        what a call made of it: `const SentryRoutes = wrap(Routes)`."""
+        named, wanted = (node.object, "*") if isinstance(node, Member) and node.key == name else (node, name)
+        if not isinstance(named, Name):
+            return False
+        scope = self._bound(named.name, named.start)
+        if not scope:
+            return named == node and named.name == name
+        return self._gives(scope[2], wanted, packages) or named == node and self._wraps(scope[2], name, packages)
+
+    def _gives(self, held, name, packages):
+        return isinstance(held, Imported) and held.source in packages and held.name == name
+
+    def _wraps(self, held, name, packages):
+        """True for a call with what the packages export as name among its arguments."""
+        node = self._node(held) if self.kind(held if isinstance(held, int) else -1) == "name" else None
+        args = [arg for arg in node.args if isinstance(arg, Name)] if isinstance(node, Call) else []
+        return any(self._gives(scope[2], name, packages) for arg in args for scope in [self._bound(arg.name, arg.start)] if scope)
 
     def imports(self):
         """What the file imports, exports from or requires, as written, comments left out."""
@@ -153,6 +187,32 @@ class Module:
                 parts.append(node)
             found.append(parts[0] if len(parts) == 1 else Concat(parts[0].start, node.end, parts))
         return [node for node in found if isinstance(node, (String, Concat))]
+
+    def decorated(self, call):
+        """The class that a decorator stands before, `@Component({…}) export class A {}`, or None. call: the decorator's."""
+        i = bisect.bisect_left(self.tokens, call.end, key=lambda token: token.start)
+        while self.word(i) == "@":
+            i = self._chain(i + 1, len(self.tokens))[1]
+        while self.word(i) in ("export", "default", "declare", "abstract"):
+            i += 1
+        return self._node(i) if self.word(i) == "class" else None
+
+    def of_type(self, name):
+        """The values this file declares with the type name or an array of it, or gives it with `as` or `satisfies`."""
+        found = []
+        for i in self._places(name):
+            before, after = i - 1, i + 1
+            while self.word(before) in ("<", "Array", "ReadonlyArray", "readonly"):
+                before -= 1
+            while self.word(after) in ("[", "]", ">"):
+                after += 1
+            if self.word(before) == ":" and self.word(after) == "=":
+                found.append(self._node(after + 1))
+            elif self.word(before) in ("as", "satisfies"):
+                before -= 2 * (self.word(before - 1) == "const")
+                if self.word(before - 1) in ("]", "}") and before - 1 in self.pair:
+                    found.append(self._node(self.pair[before - 1]))
+        return found
 
     def value(self, name, pos):
         """What a name used at pos holds: a node, or None when the file does not say."""
@@ -194,7 +254,9 @@ class Module:
         the brace a token is in, or None at the top. A bracket that never closes has no pair and holds nothing."""
         text, tokens, opened, i = self.text, self.tokens, [], 0
         inside = []  # the bracket each token is in
-        waiting = {")": 0, "]": 0, "}": 0, "`": 0}
+        waiting = {")": 0, "]": 0, "}": 0, "`": 0, "</": 0}
+        filled = set()  # the elements whose opening tag has ended: what follows is their children
+        ends = {m.group(1) or "": m.start() for m in CLOSING.finditer(text)} if not self.typed else {}
 
         def add(kind, start, end):
             tokens.append(Token(kind, text[start:end], start, end))
@@ -229,10 +291,52 @@ class Module:
                 else:  # a backslash at the end of the file
                     i += 1
                 continue
-            m = SPACE.match(text, i)
+            tag = opened[-1] if opened and tokens[opened[-1]].kind == "tag" else None
+            among = tag in filled  # among the children of an element, where all but tags and braces is text
+            m = (TEXT if among else SPACE).match(text, i)
             if m:
                 i = m.end()
                 continue
+            if tag is not None and not (among and text[i] == "{"):
+                m = (CLOSING if among else ATTRIBUTE).match(text, i)
+                end = m.end() if m else i
+                if among and m:
+                    end = text.find(">", end, end + 200) + 1
+                    m = m if end else None
+                if among and m or m and m.group("ends") == "/>":
+                    close("</")
+                    add("tag", i, end)
+                elif m and m.group("ends"):
+                    if ends.get(tokens[tag + 1].text if tokens[tag + 1:] else "", -1) < i:
+                        m = None  # nothing closes it: a type parameter
+                    else:
+                        add("tag", i, m.end())
+                        filled.add(tag)
+                elif m:
+                    add(m.lastgroup, i, m.end())
+                    if m.group(0) == "{":
+                        opened.append(len(tokens) - 1)
+                        waiting["}"] += 1
+                if m:
+                    i = end
+                    continue
+                if not among:  # no element after all
+                    opened.pop()
+                    waiting["</"] -= 1
+                    tokens[tag] = tokens[tag]._replace(kind="punct")
+                    if len(tokens) > tag + 1 and tokens[tag + 1].kind == "tagname":
+                        tokens[tag + 1] = tokens[tag + 1]._replace(kind="name")
+                    continue
+            if text[i] == "<" and not self.typed and (among or self._regex_here()):
+                m = TAG.match(text, i)
+                if m:
+                    add("tag", i, i + 1)
+                    opened.append(len(tokens) - 1)
+                    waiting["</"] += 1
+                    if m.group("name"):
+                        add("tagname", *m.span("name"))
+                    i = m.end()
+                    continue
             m = TOKEN.match(text, i)
             kind, sign = m.lastgroup, m.group(0)
             if sign in ("/", "/=") and self._regex_here():
@@ -599,12 +703,14 @@ class Module:
         token, word = self.tokens[i], self.word(i)
         if token.kind == "string":
             return String(token.start, token.end, self._string(token)), i + 1
+        if token.kind == "tag" and i in self.pair:
+            return self._element(i), self.pair[i] + 1
         if token.kind in ("number", "regex"):
             return Other(token.start, token.end), i + 1
         if word in ("(", "[", "{", "`") and i not in self.pair:
             return self._other(i, end)
         if word == "async" and (self.word(i + 1) in ("function", "(", "<") or self.kind(i + 1) == "name"):
-            node, after = self._primary(i + 1, end)
+            node, after = self._nested(i + 1, end)
             if isinstance(node, Function):
                 return node._replace(start=token.start), after
         if word == "(":
@@ -623,7 +729,7 @@ class Module:
         if word == "<":
             after = self._type_arguments(i, end)
             if after and (self.typed or self.word(after) == "("):
-                return self._primary(after, end)
+                return self._nested(after, end)
             return self._other(i, end)
         if word == "function":
             first = self._skip(i + 1, end, ("(",))
@@ -649,6 +755,16 @@ class Module:
                 return self._function(token.start, [(word, None)], i + 2, end)
             return Name(token.start, token.end, word), i + 1
         return self._other(i, end)
+
+    def _nested(self, i, end):
+        """The value after an `async` or a `<T>`, which a hostile file repeats without end."""
+        if self.depth >= MAX_DEPTH - 5 or i >= end:  # short of the depth at which no type is read, or each would be skipped
+            return Other(self._at(i), self._at(i)), i
+        self.depth += 1
+        try:
+            return self._primary(i, end)
+        finally:
+            self.depth -= 1
 
     def _function(self, start, params, body, end):
         if self.word(body) == "{" and body in self.pair:
@@ -715,6 +831,58 @@ class Module:
             found.append(Property(start, value.end, key, value))
             i = max(self._skip(stop, last, (",",)), i + 1)
         return Object(self.tokens[first].start, self.tokens[last].end, found)
+
+    def _element(self, first):
+        if first in self.elements:
+            return self.elements[first]
+        last, i = self.pair[first], first + 1
+        start, end = self.tokens[first].start, self.tokens[last].end
+        if self.depth >= MAX_DEPTH:
+            return Other(start, end)
+        name = None
+        if self.kind(i) == "tagname":
+            name = self._tag(self.tokens[i])
+            i += 1
+        props, children = [], []
+        self.depth += 1
+        try:
+            while i < last and self.kind(i) != "tag":  # the end of the opening tag
+                token = self.tokens[i]
+                if self.word(i) == "{":
+                    props += [item for item in self._items(i) if isinstance(item, Spread)]
+                elif token.kind == "attribute":
+                    value = Name(token.start, token.end, "true")
+                    if self.word(i + 1) == "=":
+                        i += 2
+                        value = self._attribute(i)
+                    props.append(Property(token.start, value.end, token.text, value))
+                i = self.pair.get(i, i) + 1
+            i += 1
+            while i < last:
+                if i in self.pair:
+                    children += self._items(i) if self.word(i) == "{" else [self._element(i)]
+                i = max(self.pair.get(i, i), i) + 1
+        finally:
+            self.depth -= 1
+        self.elements[first] = Element(start, end, name, Object(start, end, props), children)
+        return self.elements[first]
+
+    def _attribute(self, i):
+        token = self.tokens[i]
+        if token.kind == "text":
+            return String(token.start, token.end, html.unescape(token.text[1:-1]))
+        if self.word(i) == "{" and i in self.pair:
+            return next(iter(self._items(i)), Other(token.start, token.end))
+        return Other(token.start, token.end)
+
+    def _tag(self, token):
+        first, *rest = token.text.split(".")
+        if not rest and (first[0].islower() or not first.replace("$", "").isidentifier()):
+            return String(token.start, token.end, first)
+        node = Name(token.start, token.start + len(first), first)
+        for key in rest:
+            node = Member(token.start, token.end, node, key)
+        return node
 
     def _enum(self, i, end):
         body = i + 1
@@ -832,6 +1000,7 @@ class Sources:
     def __init__(self, read, resolve):
         self.read, self.resolve = read, resolve
         self.modules, self.steps, self.asked = {}, 0, []
+        self.barrels, self.holders = {}, {}  # file -> what _starred() found, (file, export) -> what _holder() found
         self.pushes = {}  # file -> [(what a push in it adds to, the values it adds)]
         self.crossed = set()  # (file, the file an import of it led to) for each import followed
 
@@ -843,9 +1012,11 @@ class Sources:
         return self.modules[path]
 
     @bounded
-    def follow(self, at):
+    def follow(self, at, whole=True):
         """The value a node stands for, in the file that holds it. A node that leads nowhere is given back as it is,
-        an import that leads to no file as a Missing, a module as an Imported with name "*"."""
+        an import that leads to no file as a Missing, a module as an Imported with name "*". whole=False stops in the
+        file a component is known by: at a call, since what `wrap(Page)` gives back is written in the file of wrap, and
+        at the `export default View` of a file that imports View, unless it is an index file."""
         seen = set()
         while at.node is not None:
             node, found = at.node, None
@@ -854,6 +1025,8 @@ class Sources:
             if place in seen or self.steps > MAX_STEPS:
                 return At(at.path, Other(node.start, node.end))
             seen.add(place)
+            if not whole and self._renames(at):
+                return at
             if isinstance(node, Name):
                 value = self.module(at.path).value(node.name, node.start)
                 found = value and At(at.path, value)
@@ -861,33 +1034,57 @@ class Sources:
                 found = self._exported(at)
             elif isinstance(node, Member):
                 found = self.member(At(at.path, node.object), node.key)
-            elif isinstance(node, Call):
+            elif isinstance(node, Call) and whole:
                 found = self._result(at)
             if not found:
                 return at
             at = found
         return at
 
-    def _exported(self, at, seen=()):
+    def _renames(self, at):
+        """True for the `export default X` of a file that is no index and takes X from another."""
+        module = self.module(at.path) if isinstance(at.node, Name) else None
+        return module and isinstance(module.exports.get("default"), int) \
+            and at.node == module.export("default") and isinstance(module.value(at.node.name, at.node.start), Imported) \
+            and not posixpath.basename(at.path).startswith("index.")
+
+    def _exported(self, at):
         """The At an import leads to: the export's node, or the whole file."""
         node = at.node
-        missing = At(at.path, Missing(node.start, node.end, node.source))
         path = self.resolve(node.source, at.path) if node.source else None
-        if path is None:
-            return missing
-        module = self.module(path)
-        value = module and module.export(node.name)
-        if value or module is None or not module.exports and not module.stars:
+        module = path and self.module(path)
+        if path and (module is None or not module.exports and not module.stars):
             self.crossed.add((at.path, path))
-            return At(path, value)
-        self.steps += 1
-        if node.name != "default" and path not in seen and len(seen) < MAX_DEPTH and self.steps < MAX_STEPS:
-            for star in module.stars:
-                found = self._exported(At(path, star._replace(name=node.name)), (*seen, path))
-                if not isinstance(found.node, Missing):
-                    self.crossed.add((at.path, path))
-                    return found
-        return missing
+            return At(path, None)
+        file = path and self._holder(path, node.name)
+        if not file:
+            return At(at.path, Missing(node.start, node.end, node.source))
+        found = At(file, self.module(file).export(node.name))
+        while file != path:
+            self.crossed.add((self.barrels[path][file], file))
+            file = self.barrels[path][file]
+        self.crossed.add((at.path, path))
+        return found
+
+    def _holder(self, path, name):
+        """The file that holds an export of path: itself, or one it gives on with `export *`. None when none does."""
+        if (path, name) not in self.holders:
+            files = [path] if name == "default" else self._starred(path)
+            self.holders[path, name] = next((f for f in files if (m := self.module(f)) and m.export(name)), None)
+        return self.holders[path, name]
+
+    def _starred(self, path):
+        """{file: the one that gives on its exports with `export *`} of a barrel and all it gives on, itself first."""
+        if path not in self.barrels:
+            found, todo = {}, [(path, None)]
+            while todo:
+                file, by = todo.pop()
+                if file not in found:
+                    found[file], module = by, self.module(file)
+                    targets = [self.resolve(star.source, file) for star in module.stars] if module else []
+                    todo += [(target, file) for target in reversed(targets) if target]
+            self.barrels[path] = found
+        return self.barrels[path]
 
     def _result(self, at):
         """What a call gives back, when the source of the function says so."""
@@ -998,39 +1195,45 @@ class Sources:
         return [at]
 
     @bounded
-    def loaded(self, at):
-        """What an import() inside a node leads to, as follow() gives it: for `() => import("./a")` the default export,
-        for `import("./a").then((m) => m.B)` the export B. Empty when the node loads nothing."""
+    def loaded(self, at, names=("default",)):
+        """What an import() inside a node leads to, as follow(whole=False) gives it: for `() => import("./a")` the
+        default export, for `import("./a").then((m) => m.B)` the export B. names: the exports, and the keys of an
+        object given back, the first there is wins. Empty when the node loads nothing."""
         at = self.follow(at)
         node = at.node
         if isinstance(node, Imported):
-            return [self.follow(self._exported(At(at.path, node._replace(name="default"))))]
+            wanted = [At(at.path, node._replace(name=name)) for name in names]
+            return [self.follow(next((w for w in wanted if not isinstance(self._exported(w).node, Missing)), wanted[0]), False)]
         if isinstance(node, Choice):
-            return [value for option in node.options for value in self.loaded(At(at.path, option))]
+            return [value for option in node.options for value in self.loaded(At(at.path, option), names)]
         if isinstance(node, Function):
-            value = self.module(at.path).returned(node)
+            value = self._under(self.module(at.path).returned(node), names)
             if not value:
                 return []
             target = At(at.path, value)
-            found = self.loaded(target)
+            found = self.loaded(target, names)
             # `const m = await import("./a"); return m.B` leads to B itself, in another file
-            return found or [t for t in [self.follow(target)] if t.path != at.path]
+            return found or [t for t in [self.follow(target, False)] if t.path != at.path]
         if isinstance(node, Call) and isinstance(node.callee, Member) and node.callee.key == "then":
             module = self.follow(At(at.path, node.callee.object))
             if isinstance(module.node, Imported):
-                name = self._picked(at.path, node.args)
-                return [self.follow(self._exported(At(module.path, module.node._replace(name=name))))]
+                return self.loaded(module, self._picked(at.path, node.args, names))
         return []
 
-    def _picked(self, path, args):
-        """The export the function given to then() takes from the module, or "default"."""
+    def _under(self, value, names):
+        """The value under the first of names in an object literal, any other value as it is."""
+        if not isinstance(value, Object):
+            return value
+        under = {m.key: m.value for m in value.members if isinstance(m, Property) and isinstance(m.key, str)}
+        return next((under[name] for name in names if name in under), None)
+
+    def _picked(self, path, args, names):
+        """The export that the function given to then() takes from the module, or names when it takes none."""
         function = args[0] if args else None
         value = self.module(path).returned(function) if isinstance(function, Function) else None
-        if isinstance(value, Object):  # (m) => ({ default: m.B })
-            value = next((m.value for m in value.members if isinstance(m, Property) and m.key == "default"), None)
+        value = self._under(value, names)  # (m) => ({ default: m.B })
         params = dict(function.params) if value else {}
         if isinstance(value, Member) and isinstance(value.object, Name) and value.object.name in params \
                 and isinstance(value.key, str):
-            return value.key
-        return params.get(value.name) or "default" if isinstance(value, Name) else "default"
-
+            return value.key,
+        return (params[value.name],) if isinstance(value, Name) and params.get(value.name) else names

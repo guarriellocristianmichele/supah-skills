@@ -20,17 +20,19 @@ Declared = namedtuple("Declared", "path written verb handler domain file line")
 # The method of a class. classes: the full names it can have, the first that exists is it.
 Method = namedtuple("Method", "classes name")
 Closure = namedtuple("Closure", "body")  # a handlers.Body
-Shows = namedtuple("Shows", "view scope")  # the Expr that names the view of Route::view, or the page of Route::inertia
+Shows = namedtuple("Shows", "view scope")  # the Expr that names what a verb of SHOWS shows
 LEADS_AWAY = "redirect"  # the handler of Route::redirect, which takes its path from a page declared before it
 
 # What the groups around a route give it. prefix: None when it cannot be told. controller: the names of a class.
 Group = namedtuple("Group", "prefix namespace controller domain", defaults=("", None, None, None))
 
-FACADE = ("Route", "Illuminate\\Support\\Facades\\Route")
+FACADES = ("Route", "Illuminate\\Support\\Facades\\Route", "Volt", "Livewire\\Volt\\Volt")
 NOT_READ = ("api", "console", "channels")  # route files that hold no page
 GROUP_ATTRIBUTES = ("prefix", "namespace", "controller", "domain")
 REDIRECTS = ("redirect", "permanentredirect")
-READING = ("get", "any", "match", "view", "inertia", "fallback", *REDIRECTS)
+# the verbs that name what they show: a view, a page of Inertia, a component of Livewire, one of Volt -> its parameter
+SHOWS = {"view": "view", "inertia": "component", "livewire": "component", "route": "componentName"}
+READING = ("get", "any", "match", "fallback", *SHOWS, *REDIRECTS)
 RESOURCES = {"resource": False, "apiresource": True, "singleton": False, "apisingleton": True}
 SEVERAL = {"resources": "resource", "apiresources": "apiresource", "singletons": "singleton",
            "apisingletons": "apisingleton", "softdeletableresources": "resource"}
@@ -121,7 +123,7 @@ class _Reader:
         while i < end:
             token, after = source.tokens[i], source.text(i + 1)
             word = token.text.lower()
-            if token.kind == "name" and after == "::" and source.resolve(token.text) in FACADE or \
+            if token.kind == "name" and after == "::" and source.resolve(token.text) in FACADES or \
                     token.kind == "var" and after == "->" and token.text in place.routers:
                 chain, i = chain_of(source, i + 1)
                 self.statement(place, chain)
@@ -198,7 +200,7 @@ class _Reader:
                 self.load_path(place, each, around.group)
 
     def route(self, place, given, index, name, arguments, after):
-        """Route::get, any, match, view, inertia or fallback."""
+        """A route that a verb of READING declares."""
         source, first = place.scope.source, 0
         if name == "match":
             methods, first = argument(arguments, 0, "methods"), 1
@@ -211,8 +213,8 @@ class _Reader:
             uri, first, path = None, -1, "{fallbackPlaceholder}"
         else:
             path = place.scope.one(uri)
-        if name in ("view", "inertia"):
-            view = argument(arguments, 1, "view" if name == "view" else "component")
+        if name in SHOWS:
+            view = argument(arguments, 1, SHOWS[name])
             handler = Shows(view, place.scope) if view else None
         elif name in REDIRECTS:
             handler = LEADS_AWAY
@@ -343,8 +345,8 @@ class _Place(namedtuple("_Place", "scope group routers")):
         cls, _, method = name.partition("@")
         group = self.group.controller
         if group and not method:
-            found = _first(self.scope.app, group)
-            if found and self.scope.app.method(found, name) or not _first(self.scope.app, self.classes(name, None)):
+            found = first(self.scope.app, group)
+            if found and self.scope.app.method(found, name) or not first(self.scope.app, self.classes(name, None)):
                 return Method(group, name)
         return Method(self.classes(cls, self.group.namespace), method or "__invoke")
 
@@ -380,13 +382,14 @@ def full(path):
     return "/" + "/".join(part for part in FIELD.sub(r"{\1\2}", path).split("/") if part)
 
 
-def _first(app, names):
+def first(app, names):
+    """The Class of the first of some full names that the project has, or None."""
     return next((c for c in map(app.find, names) if c), None)
 
 
 def find(app, method):
     """The Body of a Method, or None when the project has no such class or method."""
-    cls = _first(app, method.classes)
+    cls = first(app, method.classes)
     return cls and handlers.of_method(app, cls, method.name)
 
 

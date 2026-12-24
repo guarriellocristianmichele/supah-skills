@@ -124,8 +124,8 @@ The same three apps with what a page's template leads to, before (the readers of
 - Monica, named as a candidate in the ticket, no longer uses Inertia: at the commit above it is Blade.
 - What the apps hold: `Route::inertia`, controllers and closures; props built before the call; `Pages/` with a glob and a `resolve` that also knows names of extensions (solidtime, which holds no extension); `pages/` with neither `resolve` nor glob, where Inertia's Vite plugin finds the page (both kits).
 - Before, all three went by directory: 93, 11 and 31 units, none of them a page.
-- 606 of 774, 69 of 90 and 141 of 178 files are in `shared`. The kits choose their layouts in the script that starts the app, so every page reaches all of them.
-- The machine was doing other work during these runs: another set of five gave solidtime 2.03 s and 2.08 s.
+- 540 of 774, 69 of 90 and 141 of 178 files are in `shared`. In solidtime 66 more were there before its Filament panel was read, whose 15 surfaces the table leaves out. The kits choose their layouts in the script that starts the app, so every page reaches all of them.
+- The machine was doing other work during these runs: another set of five gave solidtime 2.03 s and 2.08 s, and a later one, with its Filament panel read too, 1.43 s and 2.00 s.
 
 **Limits.** Seven more pages of each app (login, register, password reset and the like) belong to routes of the Fortify package and stay in `shared` as `unreached`. A page name is looked up as the server writes it, so one that `resolve` or `Inertia::transformComponentUsing` changes is found only when a file has the written name; with a `transform` in `pages` every name is a `dynamic page`. The root template is the `$rootView` of `HandleInertiaRequests`, else `app`; a `rootView()` method that chooses one is not followed.
 
@@ -133,17 +133,36 @@ The same three apps with what a page's template leads to, before (the readers of
 
 | app | Filament | commit | folder | declared | read | unread | wrong | surfaces | before | after |
 |---|---|---|---|---|---|---|---|---|---|---|
-| filamentphp/demo | 5.12.3 | 0ae999b | `.` | 52 | 51 | 1 | 0 | 21 | 1.34 s | 2.26 s |
-| pelican/panel | 5.12.7 | 889c8cb | `.` | 82 | 78 | 4 | 0 | 33 | 9.03 s | 13.67 s |
-| ploi/roadmap | 5.12.7 | c711942 | `.` | 54 | 48 | 6 | 0 | 28 | 4.34 s | 5.12 s |
+| filamentphp/demo | 5.12.3 | 0ae999b | `.` | 52 | 52 | 0 | 0 | 22 | 0.74 s | 1.16 s |
+| pelican/panel | 5.12.7 | 889c8cb | `.` | 82 | 79 | 3 | 0 | 34 | 4.15 s | 5.94 s |
+| ploi/roadmap | 5.12.7 | c711942 | `.` | 54 | 48 | 6 | 0 | 28 | 2.24 s | 2.59 s |
 
-- Unread by reason: `handler not found` for five Livewire components and package controllers named as the handler of a route (`/form` of the demo, `/installer` of Pelican, three of Roadmap); `dynamic page` for the OAuth callback of Pelican and three sitemaps of Roadmap; `dynamic path` for `ListLogs` and `ViewLogs` of Pelican, whose address the package class they extend takes from the configuration. Of the panels alone, the two last are the only pages without a name.
+- The table is of the reader with Livewire's components in it (next section), which reads `/form` of the demo and `/installer` of Pelican.
+- Unread by reason: `handler not found` for three routes of Roadmap, which the next section names; `dynamic page` for the OAuth callback of Pelican and three sitemaps of Roadmap; `dynamic path` for `ListLogs` and `ViewLogs` of Pelican, whose address the package class they extend takes from the configuration. Of the panels alone, the two last are the only pages without a name.
 - **Checked.** The script compared the pages of the panels: 51, 77 and 31 addresses, each with the class of its resource and its own. The slugs in its table are the hand-read ones, the paths below them those that `getPages()` writes. The rest of the routes are Laravel's own and were not compared here.
 - The slug derivation was read in the source of Filament 5.12.7, 4.17.7 and 3.3.62. No app here is on version 3 or 4, so their rules rest on that reading and on the tests. The plural agrees with all 354 pairs in the English test of doctrine/inflector, and the singular too.
 - Two more apps, whose resources lie in one flat folder, NativePHP/nativephp.com (e137139) and solidtime (b4ee40a), gave 53 of 53 and 44 of 44 addresses. Their slugs were derived by a second implementation of the rules and not by hand.
 - What the apps hold: two and three panels, with tenants and without, a panel at the root, resources in folders of their own and in groups, relation managers, and pages to sign in with a class of the project. None has a cluster or a nested resource; the tests have both.
 - One class is in `shared` that a reader may look for in its resource: `EditItem` of Roadmap, because the page of another resource extends it.
-- Before, all three went by directory: 25, 47 and 29 units, none of them a page. After, 38 of 177, 206 of 375 and 114 of 187 files are in `shared`, 25, 145 and 92 of them `unreached`: in Pelican the scripts that Filament publishes to `public/` and forms that a service picks while the app runs, in Roadmap its Livewire components.
-- The machine was doing other work during these runs, and the times of one command vary by up to 40%.
+- Before, all three went by directory: 25, 47 and 29 units, none of them a page. After, 33 of 177, 184 of 375 and 74 of 187 files are in `shared`, 20, 123 and 46 of them `unreached`: in the demo a tool for theme previews, in Pelican the scripts that Filament publishes to `public/` and forms that a service picks while the app runs, in Roadmap the Livewire components that a computed name picks, mails and the views of Fortify's pages.
+- Times are the median of 5 runs after a warm-up, with every reader of Laravel in place.
 
 **Limits.** Pages that a package brings are not looked for: Filament's own login, profile and dashboard when no class of the project extends them, and what a plugin of a package registers. So the widgets of a panel that uses the package's dashboard are `unreached`. A panel is read only in a class that extends `PanelProvider` and is registered in the project. A resource registered with a configuration of its own (`X::make('key')`) is read as the plain resource. An address computed at run time is a `dynamic path`. Another resource or page that a class names is taken for a link, so a form borrowed through the resource that owns it stays with that resource. The theme of a panel (`viteTheme`) leads nowhere.
+
+## Livewire
+
+| app | commit | folder | declared | read | unread | wrong | surfaces | before | after |
+|---|---|---|---|---|---|---|---|---|---|
+| laravel/livewire-starter-kit | 4f798b4 | `.` | 5 | 5 | 0 | 0 | 5 | 0.38 s | 0.46 s |
+| NativePHP/nativephp.com | e137139 | `.` | 78 | 76 | 2 | 0 | 76 | 1.60 s | 2.73 s |
+| ploi/roadmap | c711942 | `.` | 23 | 17 | 6 | 0 | 15 | 2.24 s | 2.59 s |
+
+- **Declared** is the pages read plus the unread routes, as for Laravel above. The Filament panels of the last two are not counted here.
+- Unread by reason: nativephp.com has one `page not found` (`/alt-pricing` names a view that has no file; the hand reading had taken it for a page) and one `handler not found` (`/oauth/authorize`, a controller of the Passport package). Roadmap has three `handler not found` (a controller of Fortify, and two methods that a project class has from a package) and three `dynamic page` (its sitemaps, objects of a package's class). `dynamic path` occurs in none.
+- What the apps hold: three pages that are Livewire 4 files with class and template in one, under the `pages::` prefix (the starter kit); 28 class components as pages, 14 of them without a `render()`, so that their view comes from their name (nativephp.com); class components embedded in Blade pages, one of which gives a view with another name than its own, and one that embeds itself (Roadmap).
+- **Checked.** A throwaway script with line patterns of its own followed the directives, the tags, the `view()` calls and the layouts from the pages of each surface, and compared the unit of every other template and component class: 35, 303 and 99 files. 1, 2 and 12 differ, all on purpose. Two are classes that only the code of a component uses (`Logout` in the starter kit, `MarkdownEditor` in Roadmap), five are views that a schema of Filament names on Roadmap's profile page (`View::make`), and eight belong to a page of a panel or are shared with one. The script looks for none of these.
+- With the panels read too, `shared` holds 32 of 45, 232 of 537 and 74 of 187 files, of which 22, 164 and 46 are `unreached`. In the starter kit these are the pages of Fortify and the layouts it offers and does not use. In nativephp.com 116 are Blade components, 62 of them icons, and 33 are files that Filament publishes to `public/`. In Roadmap they are the `welcome.*` components, which a computed name picks, modals, mails and the views of Fortify's pages.
+- **Volt and folders.** None of the apps uses Volt, a component in a folder of its own, or the bolt that Livewire puts in front of file names. Reading them rests on Livewire's documentation and on the source of livewire/livewire 4.4.13 and 3.8.15 and livewire/volt 1.11.2; only the fixture app and the tests check it.
+- Before, all three went by directory: 5, 73 and 29 units, none of them a page. Times are the median of 5 runs after a warm-up, with the panels read too.
+
+**Limits.** A component with a computed name leads nowhere. Names, folders and namespaces are read from `config/livewire.php` and from the calls in service providers, when they are plain. Components that a package registers, Flux's among them, are not in the project. A component opened by an event in the browser (`openModal`) is not tied to the page that sends it. `@volt` inside a page is a part of that page's file.

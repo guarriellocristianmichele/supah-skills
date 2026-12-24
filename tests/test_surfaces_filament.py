@@ -296,6 +296,41 @@ class FilamentPanels(SurfacesProject):
         self.assertEqual({k: [f[len(VIEWS):-len(".blade.php")] for f in v if f.startswith(VIEWS)] for k, v in units.items()}, {
             "/admin/stock": ["column", "field", "panel", "part"], "/admin/rooms": ["own"], "shared": ["other"]})
 
+    def test_livewire_pages_stand_beside_the_panels_and_a_page_of_a_panel_stays_one(self):
+        # The page of orders links to the rota, which embeds a clock, and both embed a badge. Routes of the app lead to
+        # two pages of the panel as well, one of them without a view, and to a page of Filament that is in no panel
+        parts = {"app/Livewire/%s.php" % name: "<?php\nnamespace App\\Livewire;\nclass %s extends \\%s\n{\n%s\n}\n" % (
+            name, base, body) for name, base, body in (
+            ("Orders", "Livewire\\Component", "function go() { return redirect(\\App\\Filament\\Pages\\Rota::getUrl()); }"),
+            ("Clock", "Livewire\\Component", ""), ("Badge", "Livewire\\Component", ""),
+            ("Setup", "Filament\\Pages\\SimplePage", "protected string $view = 'setup';"))}
+        parts.update((VIEWS + name + ".blade.php", text + "\n") for name, text in {
+            "layouts/app": "{{ $slot }}", "livewire/orders": "<livewire:badge />", "livewire/clock": "<time></time>",
+            "livewire/badge": "<b></b>", "setup": "<p>Setup</p>", "filament/stock": "<p>Stock</p>",
+            "filament/rota": "@livewire(\\App\\Livewire\\Clock::class) <livewire:badge />"}.items())
+        data = self.inventory(project(
+            page("Pages/Rota", "protected string $view = 'filament.rota';"),
+            page("Pages/Stock", "protected string $view = 'filament.stock';"),
+            resource("Resources/ItemResource", pages="'index' => Pages\\ListItems::route('/')"),
+            page("Resources/Pages/ListItems", base="Filament\\Resources\\Pages\\ListRecords"), parts,
+            routes="Route::get('orders', \\App\\Livewire\\Orders::class);\n"
+                   "Route::livewire('stock', \\App\\Filament\\Pages\\Stock::class);\n"
+                   "Route::get('items', \\App\\Filament\\Resources\\Pages\\ListItems::class);\n"
+                   "Route::get('setup', \\App\\Livewire\\Setup::class);\n"))
+        self.assertEqual(data["unread_routes"], [])
+        items = ["app/Filament/Resources/" + f for f in ("ItemResource.php", "Pages/ListItems.php")]
+        self.assertEqual([(u.get("routes"), u["entries"], u["files"]) for u in data["units"]], [
+            (["/admin/rota"], ["app/Filament/Pages/Rota.php"], [
+                "app/Filament/Pages/Rota.php", "app/Livewire/Clock.php", VIEWS + "filament/rota.blade.php",
+                VIEWS + "livewire/clock.blade.php"]),
+            (["/items", "/admin/items"], items, items),
+            (["/orders"], [VIEWS + "livewire/orders.blade.php"], [
+                "app/Livewire/Orders.php", VIEWS + "layouts/app.blade.php", VIEWS + "livewire/orders.blade.php"]),
+            (["/setup"], [VIEWS + "setup.blade.php"], ["app/Livewire/Setup.php", VIEWS + "setup.blade.php"]),
+            (["/stock", "/admin/stock"], ["app/Filament/Pages/Stock.php"], [
+                "app/Filament/Pages/Stock.php", VIEWS + "filament/stock.blade.php"]),
+            (None, [], ["app/Livewire/Badge.php", PROVIDER % "Admin", VIEWS + "livewire/badge.blade.php"])])
+
     def test_a_dashboard_shows_the_widgets_of_its_panel_or_its_own(self):
         widget, dashboard = "Filament\\Widgets\\Widget", "Filament\\Pages\\Dashboard"
         own = "public function getWidgets(): array { return [\\App\\Filament\\Widgets\\Stock::class]; }"

@@ -34,7 +34,7 @@ class Class:
     """A class, trait, interface or enum. name: in full. parent: the class it extends, in full, or None. traits: in
     full. constants, properties: {name: its Expr, None without a value}, enum cases with the constants. types: {the
     name of a property: what it holds, as the types of a Method}. methods: {name in lower case: Method}. at: the index of
-    its name in the tokens of source."""
+    its name in the tokens of source, of the word `class` when it has none."""
 
     def __init__(self, name, source, parent, at, abstract):
         self.name, self.source, self.parent, self.at, self.abstract = name, source, parent, at, abstract
@@ -43,14 +43,18 @@ class Class:
 
 class Source:
     """path: the file, relative to the project. tokens: of its code, without comments. closer: {the index of an opening
-    bracket: that of the one that closes it}, opener the other way round. classes: {short name in lower case: Class}."""
+    bracket: that of the one that closes it}, opener the other way round. imports, functions: {short name in lower case:
+    full name} of the classes and of the functions it imports. classes: {short name in lower case: Class}.
+    anonymous: the first Class without a name that is no part of another one (`new class extends Component`), or None.
+    """
 
     def __init__(self, text, path):
         self.path, self._text = path, text
         self.tokens, self._heredocs = _tokens(text)
         self._lines = [m.start() for m in re.finditer("\n", text)]
         self.closer, self.opener = _pairs(self.tokens)
-        self.namespace, self.imports, self.classes = "", {}, {}
+        self.namespace, self.imports, self.functions = "", {}, {}
+        self.classes, self.anonymous = {}, None
         self._read()
 
     def line(self, index):
@@ -126,42 +130,55 @@ class Source:
                 self.namespace = tokens[i + 1].text
             elif word == "use" and self.text(i + 1) != "(":
                 i = self._imports(i + 1)
-            elif word in KINDS and named and self.text(i - 1).lower() != "new":
-                i = self._class(i + 1)
+            elif word == "class" and self._is_new(i):
+                cls, i = self._class(i, "class@anonymous " + self.path)
+                self.anonymous = self.anonymous or cls
+            elif word in KINDS and named:
+                cls, i = self._class(i + 1, self._inside(tokens[i + 1].text))
+                self.classes[cls.name.rpartition("\\")[2].lower()] = cls
             i += 1
 
     def _imports(self, i):
         """Read a `use`, which starts at i: the index of its end."""
         end = self.find(i, len(self.tokens), ";")
-        if self.text(i).lower() in ("function", "const"):
+        word, known = self.text(i).lower(), self.imports
+        if word == "const":
             return end
+        if word == "function":
+            i, known = i + 1, self.functions
         for a, b in ((e.start, e.end) for e in self.split(i, end)):
             brace = next((k for k in range(a, b) if self.text(k) == "{"), None)
             if brace is None:
-                self._import("", a, b)
+                self._import(known, "", a, b)
             else:
                 prefix = self.text(a) + "\\"
                 for part in self.arguments(brace):
-                    self._import(prefix, part.start, part.end)
+                    self._import(known, prefix, part.start, part.end)
         return end
 
-    def _import(self, prefix, a, b):
+    def _import(self, known, prefix, a, b):
         name = (prefix + self.text(a)).lstrip("\\")
         alias = self.text(b - 1) if b - a == 3 and self.text(a + 1).lower() == "as" else name.rpartition("\\")[2]
-        self.imports[alias.lower()] = name
+        known[alias.lower()] = name
 
-    def _class(self, i):
-        """Read the class whose name is at i: the index of its closing brace."""
+    def _is_new(self, i):
+        """True when `new` stands before the word at i, attributes and `readonly` between them."""
+        i -= 1
+        while self.text(i) == "]" or self.text(i).lower() == "readonly":
+            i = self.opener.get(i, 0) - 2 if self.text(i) == "]" else i - 1  # `#[…]`
+        return self.text(i).lower() == "new"
+
+    def _class(self, i, name):
+        """(the class whose head starts at i, the index of its closing brace)."""
         body = self.find(i, len(self.tokens), "{")
         extends = next((k for k in range(i, body) if self.text(k).lower() == "extends"), None)
         abstract = "abstract" in (self.text(i - 2).lower(), self.text(i - 3).lower())
-        cls = Class(self._inside(self.text(i)), self, self.resolve(self.text(extends + 1)) if extends else None, i, abstract)
-        self.classes[self.text(i).lower()] = cls
+        cls = Class(name, self, self.resolve(self.text(extends + 1)) if extends else None, i, abstract)
         end = self.closer.get(body, len(self.tokens))
         j = body + 1
         while j < end:
             j = self._member(cls, j, end)
-        return end
+        return cls, end
 
     def _member(self, cls, j, end):
         """Read what starts at j in the body of a class: where to go on."""

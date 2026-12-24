@@ -1,7 +1,7 @@
 """The singular and the plural of an English word as Laravel makes them, for the parameter of a resource's route and
-for the address Filament gives a resource. Stdlib only.
+for the address Filament gives a resource, and a name written with dashes. Stdlib only.
 
-The rules are those of doctrine/inflector 2 (MIT licence), which Laravel's Str::singular and Str::plural call, in its
+The rules of the first two are those of doctrine/inflector 2 (MIT licence), which Laravel's Str::singular and Str::plural call, in its
 order: a word that is the same in both, an irregular one, then the first pattern that fits.
 """
 import re
@@ -58,6 +58,7 @@ PLURAL_PATTERNS = [(re.compile(pattern, re.I), plural) for pattern, plural in (
     (r"(c)hild$", r"\1hildren"), (r"(f)oot$", r"\1eet"), (r"(buffal|her|potat|tomat|volcan)o$", r"\1oes"),
     (r"(alumn|bacill|cact|foc|fung|nucle|radi|stimul|syllab|termin|vir)us$", r"\1i"), (r"us$", "uses"),
     (r"(alias)$", r"\1es"), (r"(analys|ax|cris|test|thes)is$", r"\1es"), (r"s$", "s"), (r"$", "s"))]
+WORD_START = re.compile(r"(?<=.)(?=[A-Z])")
 CASES = (str.lower, str.upper, lambda s: s[:1].upper() + s[1:])
 
 
@@ -75,6 +76,11 @@ def plural_studly(words):
     """The plural of the last of some WordsWrittenTogether."""
     last = max((i for i in range(1, len(words)) if "A" <= words[i] <= "Z"), default=0)
     return words[:last] + plural(words[last:])
+
+
+def kebab(name, joint="-"):
+    """OrderLine is order-line, SMS is s-m-s."""
+    return WORD_START.sub(joint, name).lower()
 
 
 def _turned(word, same, irregular, patterns):

@@ -2376,6 +2376,17 @@ class UsabilityCandidates(unittest.TestCase):
                 self.assertEqual(hits, [(line, "table-as-cards", match) for line, match in expected])
                 self.assertEqual(code, 0)
 
+    def test_a_record_with_badges_of_its_own_is_still_a_row_and_a_box_of_several_fields_still_a_card(self):
+        with tempfile.TemporaryDirectory() as d:
+            rows = scan(write(d, "a.tsx", "{users.map((u) => <Card key={u.id}>{u.name} {u.role} {u.team} "
+                                          "{u.tags.map((tag) => <Badge key={tag}>{tag}</Badge>)}</Card>)}\n"))[0]["hits"]
+        self.assertEqual([h["match"] for h in rows if h["rule"] == "table-as-cards"], ["<Card> repeats u.name, u.role, u.team"])
+        for inside in ('<Input name="a" /> <Input name="b" />', '<h4>Step 1</h4> <Switch name="a" />',
+                       '<input name="a" /> <button>Copy</button>', "<Button><Loader /> Save</Button> <p>Or later</p>"):
+            with self.subTest(inside):
+                self.assertEqual(self.nested("b.tsx", '<Card><div className="rounded-lg border p-4">%s</div></Card>\n' % inside),
+                                 [(1, "<div rounded-lg border p-4> in <Card>")])
+
     def test_a_card_is_named_as_the_file_writes_it_and_a_description_is_no_short_value(self):
         card = ("@foreach ($areas as $area)\n<{{ $tag }} class=\"rounded-lg border p-4\">{{ $area['title'] }} <b>{{ $area->kind() }}</b>"
                 " <i>{{ %s }}</i></{{ $tag }}>\n@endforeach\n")

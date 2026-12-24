@@ -91,7 +91,7 @@ The map issue holds plan.md's header lines (coverage, finding counts, report-onl
 A developer who has never seen the ledger works from this issue, so these parts of the template change; the evidence block and the marker stay:
 
 - **Interface**, a section in place of Change: the batch's `Change:`, one line per thing the page must do or show.
-- **API change**, a section after it: the batch's `API:` line per finding, with the data call as a permalink, or `None needed.`
+- **API change**, a section after it: the batch's `API:` line per finding, with the data call as a permalink (a `not read` call by the place its line names), or `None needed.`
 - **Work it**: the batch's `Work:` line, then `Files:` as where the work starts, not its limit. Close the issue as completed when the checks pass (on the local route, set its first line to `State: done`): the next `/ai-slop-design publish` then marks its findings fixed.
 - **Done when**: the batch's `usability`, `content` and `render` checks, the first split into one box per finding.
 - **Not part of this**: findings outside the batch's `Findings:`, and the look of the page beyond what the interface needs; the surface's own batch, blocked by this one, sees to that.

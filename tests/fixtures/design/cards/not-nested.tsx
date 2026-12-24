@@ -19,6 +19,13 @@ export function Account({ plan, code, open }: Props) {
           <Alert className="rounded-md border p-4">Renews soon</Alert>
           <pre className="rounded-md border p-4">{code}</pre>
           <div className="rounded-md border p-4 font-mono">{code}</div>
+          <div className="rounded-lg border p-4">{plan.message}</div>
+          <div className="rounded-lg border p-4">
+            <Checkbox id="logo" /> <div><Label htmlFor="logo">Show no logo</Label> <p>On every page</p></div>
+          </div>
+          <div className="rounded-lg border p-3"><Info /> <div><p>Before you start</p> <ol><li>Open the portal</li></ol></div></div>
+          <div className="rounded-lg border p-5"><div className="h-4 w-4 animate-spin" /> <span>Loading the plan</span></div>
+          <div className="rounded-lg border p-6"><AppIcon icon="info-solid" /> <div><b>Saved in part</b> <p>Try again</p></div></div>
           <div className="rounded-lg bg-gray-50 p-4">No border and no shadow</div>
           <div className="border-t p-4">A divider</div>
           <div className="flex h-12 w-12 items-center rounded-lg border p-3"><PlanIcon /></div>
@@ -35,6 +42,12 @@ export function Account({ plan, code, open }: Props) {
       <Suspense fallback={<Card>Loading</Card>}>
         <Card>One</Card>
       </Suspense>
+      <div aria-hidden="true" className="w-full">
+        <div className="rounded-xl border p-6"><div className="rounded-lg border p-4"><b>A picture of a page</b> <p>12</p></div></div>
+      </div>
+      <Card>
+        <div className={cn("mt-4 flex", variant === "card" ? "p-4" : "p-2")}><b>{plan.name}</b> <p>{plan.seats}</p></div>
+      </Card>
       {/* <Card><Card>old</Card></Card> */}
       {open ? <Card>Two</Card> : <Card>Three</Card>}
     </main>

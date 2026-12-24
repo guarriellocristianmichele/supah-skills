@@ -5,8 +5,11 @@ A card is a component named so, or a box with rounded corners, a border or shado
 nested-cards). A box is read from its classes, its style attribute and the page's own <style>; a class set in another
 file is not. Everything here is a candidate for the reader to judge.
 """
+import bisect
 import re
 from collections import defaultdict
+
+from outline import LITERAL
 
 COMPONENT = re.compile(  # Card, Card.Root, UCard, ElCard, x-card, x-ui.card, flux:card, v-card: not CreditCard, an icon
     r"(?:Ui|UI|Base|App|Mat|Ion|El|[UVNAQB])?Card(?:\.Root)?\Z|(?:x-(?:[\w-]+(?:\.|::))*|flux:|(?:v|el|n|a|q|u|b|mat|ion|ui|app|base)-)card\Z")
@@ -18,6 +21,7 @@ NO_CARD = set("""input textarea select field fieldset label textbox combobox che
     iframe""".split())
 CLASS_NO_CARD = re.compile(r"(?:alert|btn|button|badge|chip|pill|toast|callout|modal|dialog|dropdown|popover|tooltip|menu|"
                            r"input|form-control|code)(?:$|[-_])")
+HIDDEN = re.compile(r"""<[^<>]*?\saria-hidden(?:\s*=\s*["'{]*true|(?=[\s/>]))""")  # what it holds is a picture of a page
 ROLE = re.compile(r"""(?<![\w:.-])role\s*=\s*["']([\w-]+)""")
 NO_CARD_ROLES = {"alert", "alertdialog", "button", "checkbox", "combobox", "dialog", "listbox", "menu", "menuitem",
                  "option", "radio", "status", "switch", "tab", "textbox", "tooltip"}
@@ -40,6 +44,11 @@ CSS_RADIUS = re.compile(r"border-?radius\s*:\s*['\"]?(?!0(?:px)?\s*['\";,}]|50%|
 CSS_EDGE = re.compile(r"(?<![\w-])(border|box-?shadow)\s*:\s*['\"]?(?!0\b|none\b)", re.I)
 CSS_PADDING = re.compile(r"(?<![\w-])padding\s*:\s*['\"]?(\d*\.?\d+)(px|r?em)?", re.I)
 STYLE = re.compile(r"""(?<![\w-]):?style\s*=\s*(?:\{\{(.{0,2000}?)\}\}|"([^"]*)"|'([^']*)')""", re.S)
+# the opening tag of what a notice starts with: <Info />, <GeneralIcon icon="ncAlertCircle">, a spinner
+NOTICE = re.compile(r"<[\w.-]*(?:Info|Alert|Warning|Spinner|Loader|Loading)|animate-spin|"
+                    r"\bicon\s*=\s*[\"'][^\"']*(?:info|alert|warning|spinner|loader)", re.I)
+ACTION, HEADING = re.compile(r"button\Z|btn\Z", re.I), re.compile(r"h[1-6]\Z")
+FIELDS = {"input", "textarea", "select", "checkbox", "switch", "toggle", "radio", "combobox"}
 ONE_CLASS = re.compile(r"\.([A-Za-z_][\w-]*)\Z")
 
 LEAST_VALUES = 3  # short values that make a repeated card a record: this project's choice, no source gives a number
@@ -48,15 +57,25 @@ MAX_WRAPPERS = 4  # elements around the card that a loop repeats, each with noth
 IMAGES = {"img", "image", "picture", "photo", "thumbnail", "thumb", "cover", "avatar", "video", "poster", "gallery"}
 IMAGE_STYLE = re.compile(r"background-?image|bg-\[(?:image:)?url", re.I)
 PHONE_ONLY = re.compile(r"(?:sm|md|lg|xl|2xl):hidden\Z")  # a table takes over on a wider screen
+PHONE_SHOWN = re.compile(r"max-(?:sm|md|lg|xl|2xl):(?:block|grid|flex)\Z")  # with hidden, the same thing
+LONG_TEXT = {"prose", "whitespace-pre-wrap", "whitespace-pre-line"}
+# what a card may repeat in itself and still be one record
+INLINE = {"badge", "chip", "pill", "tag", "span", "icon", "avatar", "a", "link", "button", "btn", "option", "b", "i", "em",
+          "strong", "code", "kbd", "small", "time", "label"}
 BRACES = re.compile(r"\$?(?:\{\{\{?|\{!!|\{)\s*(.*?)\s*(?:\}\}\}?|!!\}|\})\Z", re.S)
 # an expression that shows no value of a record: a translated label, the element's content, markup
 NO_VALUE = re.compile(r"""(?:(?:\$?tc?|i18n\.t|__|_|trans|@lang)\(\s*(?:"[^"]*"|'[^']*')\s*\)|(?:props\.)?children|"""
-                      r"""\$\w*slot|@(?:html|lang|json|include)\b.*)\Z""", re.I | re.S)
+                      r"""\$\w*slot|@(?:html|lang|json|include|icon)\b.*|[\w$.]*\bicons\.\w+|[\w$.>-]*(?:\.|->)icon|"""
+                      r"""[^?]*?(?:[!=]==?|>)\s*1\s*\?\s*(?:"[^"]*"|'[^']*')\s*:\s*(?:"[^"]*"|'[^']*'))\Z""", re.I | re.S)
 OF_RECORD = r"(?:^|[.>'\"])\w*(?:%s)\b(?!\s*(?:\??\.|->))"
 LONG = re.compile(OF_RECORD % "description|desc", re.I)
 PROSE = re.compile(OF_RECORD % "excerpt|content|abstract|summary|answer|quote|testimonial|biography|bio|body", re.I)
+# cards that are no records though they repeat short values: the plans one can buy, and facts of one thing as tiles
+PLAN = re.compile(r"(?<![^\W_])(?:plan|offer|tier)(?:s|card|item)?(?:\??\.|->|\[)", re.I)
+PRICE = re.compile(r"price|amount|cost", re.I)
+LABEL, VALUE = (re.compile(r"(?:\.|->|\[['\"])%s\b" % name) for name in ("label", "value"))
 FIXED_LIST = re.compile(  # const plans = [{…   const steps = ref<Step[]>([{…   $stats = [[…
-    r"(?:\b(?:const|let|var)\s+|\$)([\w$]+)\b[^=\n;]{0,80}=\s*(?:(?:ref|shallowRef|reactive|\$state)(?:<[^()\n]{0,80}>)?\(\s*)?"
+    r"(?:\b(?:const|let|var)\s+|\$)([\w$]+)\b(?:\{[^{}\n=]{0,200}\}|[^=\n;{]){0,80}=\s*(?:(?:ref|shallowRef|reactive|\$state)(?:<[^()\n]{0,80}>)?\(\s*)?"
     r"\[\s*[^\s\].]")
 
 
@@ -70,37 +89,39 @@ def nested(nodes, text, blocks):
         # an attribute's element (fallback={<Card />}) shows where the component puts it, not in the component's box
         outer = around.get(node.parent.parent if node.slot else node.parent)
         look = judge.card(node)
-        if look and outer and (outer, look) not in seen:
+        if look and outer and (outer, look) not in seen and not judge.aside(node):
             seen.add((outer, look))
             yield node.start, "%s in %s" % (look, judge.card(outer))
         around[node] = None if judge.layer(node) else node if look and node.end else outer
 
 
 def rows(nodes, text, blocks):
-    """(offset, match) for each card that a loop repeats with at least LEAST_VALUES short values and no image. A list
-    written in the file has a known length, long text is read and not compared, and a list hidden from some width on
-    is what a table becomes on a phone: none of them is a hit."""
-    judge, holds, shown, images = _Judge(nodes, text, blocks), defaultdict(list), {}, set()
+    """(offset, match) for each card that a loop repeats with at least LEAST_VALUES short values. A list written in
+    the file has a known length, a list hidden from some width on is what a table becomes on a phone, and a card with
+    an image, long text, a table or list of its own or a radio button is browsed, read or picked: none is a hit."""
+    judge, holds, shown, unlike = _Judge(nodes, text, blocks), defaultdict(list), {}, set()
     phone_only = set()
     for node in nodes:
-        if node.parent in phone_only or any(PHONE_ONLY.match(t) for value in node.classes for t in value.split()):
+        if node.parent in phone_only or _phone_only({t for value in node.classes for t in value.split()}):
             phone_only.add(node)
     for node in reversed(nodes):  # what an element holds comes before it
         values = node.values + [v for child in reversed(holds[node]) if child.loop is None for v in shown[child]]
         shown[node] = values[:MAX_VALUES]
-        if _words(node.name) & IMAGES or IMAGE_STYLE.search(text, node.start, node.open_end) or \
-                any(child in images for child in holds[node]):
-            images.add(node)
+        words = _words(node.name)
+        if words & (IMAGES | {"table", "radio"}) or IMAGE_STYLE.search(text, node.start, node.open_end) or \
+                any(t in LONG_TEXT for value in node.classes for t in value.split()) or \
+                any(child in unlike or child.loop is not None and not _words(child.name) & INLINE for child in holds[node]):
+            unlike.add(node)
         if not node.slot:
             holds[node.parent].append(node)
     fixed = {m.group(1) for m in FIXED_LIST.finditer(text)}
     for node in nodes:
-        if node.loop is None or node.loop.lstrip("$") in fixed or node in phone_only:
+        if node.loop is None or node.loop == LITERAL or node.loop.lstrip("$") in fixed or node in phone_only:
             continue
         card = _repeated_card(node, holds, judge)
-        if card and card not in images and card not in phone_only:
+        if card and card not in unlike and card not in phone_only:
             values = _short_values(text, shown[card])
-            if len(values) >= LEAST_VALUES:
+            if len(values) >= LEAST_VALUES and not _plan_or_fact(values):
                 yield card.start, "%s repeats %s" % (judge.card(card), ", ".join(values))
 
 
@@ -113,6 +134,16 @@ def _repeated_card(node, holds, judge):
             return None
         node = holds[node][0]
     return None
+
+
+def _phone_only(tokens):
+    return any(map(PHONE_ONLY.match, tokens)) or "hidden" in tokens and any(map(PHONE_SHOWN.match, tokens))
+
+
+def _plan_or_fact(values):
+    """True for the values of a plan with its price, or of a tile that shows any label with any value."""
+    return any(map(PLAN.search, values)) and any(map(PRICE.search, values)) or \
+        any(map(LABEL.search, values)) and any(map(VALUE.search, values))
 
 
 def _short_values(text, spans):
@@ -133,8 +164,15 @@ class _Judge:
     """Says which elements of a page are cards."""
 
     def __init__(self, nodes, text, blocks):
-        self.text, self.looks = text, {}
+        self.text, self.looks, self.pictures = text, {}, set()
+        for node in nodes:
+            if node.parent in self.pictures or HIDDEN.match(text, node.start):
+                self.pictures.add(node)
         self.with_blocks = {node.parent for node in nodes if BLOCK.match(node.name)}
+        self.nodes, self.starts, self.first = nodes, [node.start for node in nodes], {}  # an element -> the first in it
+        for node in nodes:
+            if not node.slot:
+                self.first.setdefault(node.parent, node)
         self.boxes = {m.group(1) for _, selector, body in blocks if _css_box(body)
                       for m in map(ONE_CLASS.match, re.split(r"\s*,\s*", selector)) if m}
 
@@ -144,8 +182,13 @@ class _Judge:
             self.looks[node] = self._look(node)
         return self.looks[node]
 
+    def _name(self, node):
+        return self.text[node.start + 1:node.start + 1 + len(node.name)]  # `{{ $tag }}`, a filler in node.name
+
     def _look(self, node):
-        name = self.text[node.start + 1:node.start + 1 + len(node.name)]  # `{{ $tag }}`, a filler in node.name
+        name = self._name(node)
+        if node in self.pictures:
+            return None
         if COMPONENT.match(name):
             return "<%s>" % name
         if not node.name or self._is_other(node):
@@ -173,6 +216,21 @@ class _Judge:
         """True for the panel of a dialog, a box straight in the layer that covers the page."""
         return any({"fixed", "inset-0"} <= {t for value in up.classes for t in value.split()}
                    for up in list(node.above(3))[1:])
+
+    def aside(self, node):
+        """True for a box that no loop repeats around one text, one field with its label or a notice that opens with its
+        icon."""
+        if node.loop is not None or COMPONENT.match(self._name(node)):
+            return False
+        first = self.first.get(node)
+        if not first:
+            return True
+        inside = self.nodes[bisect.bisect_right(self.starts, node.start):bisect.bisect_left(self.starts, node.end or 0)]
+        while first in self.first and not ACTION.search(first.name):
+            first = self.first[first]
+        field = sum(bool(_words(inner.name) & FIELDS) for inner in inside) == 1 and \
+            not any(ACTION.search(inner.name) or HEADING.match(inner.name) for inner in inside)
+        return field or bool(NOTICE.search(self.text, first.start, first.open_end))
 
     def layer(self, node):
         """True when the element's content lies over the page: it is not in the card around it."""

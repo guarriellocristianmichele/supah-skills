@@ -43,7 +43,7 @@ The batch format is the contract with `sweep B<n>`, `craft <surface>` and `publi
 
 Coverage: COMPLETE 12/12 surfaces
 Findings: 41 planned, 2 rejected, 3 stale; 0 unjudged new hits
-Report-only: type-scale 3, flat-hierarchy 2; in no batch
+Report-only: lost-state 3, flat-hierarchy 2; in no batch
 Next: B9
 
 ## B1 · token/component:expand · `--color-brand` for `#6d28d9`
@@ -93,7 +93,7 @@ Status: planned
 Issue: none
 ```
 
-The example reads as if `table-as-cards` and `missing-sort` were `planned` rules.
+In the example DS-034 is a finding of `table-as-cards` and DS-035 one of `missing-sort`.
 
 - **Report-only**: the header's count of the findings step 3 set aside, per rule, `none` when there are none.
 - **Heading**: `## B<n> · <kind> · <title>`. `<kind>` is one of `token/component:expand`, `token/component:migrate`, `token/component:contract`, `behaviour`, `surface` or `handoff`.
@@ -104,7 +104,7 @@ The example reads as if `table-as-cards` and `missing-sort` were `planned` rules
 - **Findings**: the IDs this batch closes; every planned finding is in exactly one batch.
 - **Depends-on**: the batch IDs that must be `done` first.
 - **Change**: one paragraph of what the batch changes and what stays; for a behaviour batch, what the interface must do, in terms a developer can estimate: columns, orders, page size, states and their words, the phone layout.
-- **API**: behaviour batches only, after `Change:`: per finding, what its data call allows, `supports it` with the parameter, `needs <change>`, or `none needed` when the cure uses what the page already loads. A finding whose `Fix:` has no `API:` gets it from the data call, read now.
+- **API**: behaviour batches only, after `Change:`: per finding, what its data call allows, `supports it` with the parameter, `needs <change>`, `not read, <where the call is>` for a call outside the repository, or `none needed` when the cure uses what the page already loads. A finding whose `Fix:` has no `API:` gets it from the data call, read now.
 - **Checks**: the lines of step 5, with the batch's own files and surfaces.
 - **Work**: the command that works the batch: `/ai-slop-design sweep B<n>`, or `craft <surface>` for each surface of a handoff, in order. A behaviour batch's line is `development outside this skill`, followed by `/to-spec`, or `/implement` once the batch is published, where those skills are installed (`docs/agents/issue-tracker.md` exists, or the session lists them); it runs nothing.
 - **Status**: `planned` until the batch is worked; `done` once every ID in `Findings:` is `fixed`, `stale` or `rejected:<reason>`, and for an expand or migrate batch once its checks pass. A behaviour batch gets there through its closed issue (PUBLISH.md, Sync), or unpublished through the next `audit` and `plan`.

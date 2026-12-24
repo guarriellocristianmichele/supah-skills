@@ -1,5 +1,6 @@
 """ai-slop-design's usability rules (spec #108, ADR 0029): the files an agent follows agree on the rules, the
 answers, the ledger and the report line. Run: python -m unittest discover -s tests"""
+import json
 import os
 import re
 import unittest
@@ -45,6 +46,18 @@ def usability_rules():
             for name in re.findall(r"^## (.+)$", blocks, re.M)}
 
 
+# the judged sample a rule's Status comes from (ADR 0024, ADR 0029): counts, repositories with their commits, and pages
+SAMPLE = ("docs", "research", "2026-12-usability-precision.md")
+MIN_JUDGED, PRECISION_BAR = 8, 0.70
+
+
+def table(text, heading):
+    """The rows of the first Markdown table under `## <heading>`, as lists of cell texts."""
+    first = re.search(r"(?:^\|.*\n)+", section(text, heading) + "\n", re.M).group(0)
+    rows = [line.strip().strip("|").split("|") for line in first.splitlines()]
+    return [[cell.strip().strip("`") for cell in row] for row in rows[2:]]
+
+
 def note():
     return doc("docs", "research", "2026-12-design-usability.md")
 
@@ -64,8 +77,37 @@ class Rules(unittest.TestCase):
                 self.assertRegex(fields["Cure"], r"^(presentation|behaviour|either; .*presentation.*behaviour.*)$")
                 self.assertRegex(fields["Render"], r"^(no|yes|part; .+)$")
 
-    def test_no_rule_is_planned_before_a_judged_sample(self):
-        self.assertEqual({f["Status"] for f in usability_rules().values()}, {"report-only"})
+    def test_each_rule_has_the_status_its_judged_sample_gives_it(self):
+        rules, rows = usability_rules(), table(doc(*SAMPLE), "Precision")
+        self.assertEqual([row[0] for row in rows], list(RULES))
+        for name, judged, real, precision, status in rows:
+            with self.subTest(name):
+                enough = int(judged) >= MIN_JUDGED and int(real) >= PRECISION_BAR * int(judged)
+                self.assertEqual(status, "planned" if enough else "report-only")
+                self.assertEqual(rules[name]["Status"], status)
+                self.assertEqual(precision, "%.0f%%" % (100 * int(real) / int(judged)))
+
+    def test_the_sample_adds_up_and_names_the_commit_of_every_repository_it_counts(self):
+        text = doc(*SAMPLE)
+        commits = {row[0]: row[1] for row in table(text, "Repositories")}
+        for commit in commits.values():
+            self.assertRegex(commit, r"^[0-9a-f]{40}$")
+        totals = {name: [0, 0] for name in RULES}
+        for repository, rule, judged, real in table(text, "Counts"):
+            self.assertIn(repository, commits)
+            totals[rule][0] += int(judged)
+            totals[rule][1] += int(real)
+        self.assertEqual({name: tuple(counts) for name, counts in totals.items()},
+                         {row[0]: (int(row[1]), int(row[2])) for row in table(text, "Precision")})
+
+    def test_the_scanner_rules_ship_at_the_tier_their_judged_hits_give(self):
+        shipped = json.loads(design(os.path.join("scripts", "designscan-calibration.json")))["rules"]
+        rows = table(doc(*SAMPLE), "Scanner hits")
+        self.assertEqual({row[0] for row in rows}, {"nested-cards", "table-as-cards"})
+        for name, judged, real, tier in rows:
+            with self.subTest(name):
+                self.assertEqual(shipped[name]["precision"], [int(real), int(judged)])
+                self.assertEqual(shipped[name]["tier"], tier)
 
     def test_brand_never_excuses_a_defect(self):
         self.assertIn("`brand` is never one", design("USABILITY.md"))
@@ -97,6 +139,11 @@ class Rules(unittest.TestCase):
                     self.assertRegex(rest, "rests? on judgment|evidence is thin")
         self.assertIn("evidence is thin", usability_rules()["nested-cards"]["Source"])
 
+    def test_the_readings_the_sample_left_open_are_settled_in_the_rules(self):
+        rules = usability_rules()
+        self.assertIn("one control and its label is a field", rules["nested-cards"]["Matches"])
+        self.assertIn("the number of records", rules["missing-pagination"]["Matches"])
+
     def test_the_note_follows_the_rules_with_the_merged_pair_under_flat_hierarchy(self):
         self.assertEqual(re.findall(r"^## \d+\. (.+)$", note(), re.M), list(RULES))
         self.assertEqual(re.findall(r"^\| \d+ ([a-z-]+) \|", note(), re.M), list(RULES))
@@ -117,6 +164,17 @@ class Audit(unittest.TestCase):
             for answer in ANSWERS:
                 with self.subTest(where=where, answer=answer):
                     self.assertIn("`%s`" % answer, text)
+
+    def test_a_rule_broken_at_one_width_is_a_defect_that_names_the_width(self):
+        defect = section(design("USABILITY.md"), "Answers").split("- `defect`: ", 1)[1].split("\n", 1)[0]
+        self.assertIn("one width", defect)
+        self.assertIn("names the width", defect)
+
+    def test_a_run_without_keep_lines_passes_no_keep_file(self):
+        keep = section(design("SKILL.md"), "Ledger").split("\n- `keep.tsv`: ", 1)[1].split("\n", 1)[0]
+        for where, text in (("ledger", keep), ("merge", step(7, "Merge"))):
+            with self.subTest(where):
+                self.assertRegex(text, r"drop `--keep`[^.]* while the file does not exist")
 
     def brief(self):
         """What a worker is told about usability, inside step 5's quoted brief."""
@@ -141,6 +199,7 @@ class Audit(unittest.TestCase):
             self.assertIn("`missing-sort` and `missing-pagination`", text)
             self.assertIn("`API: supports it`", text)
             self.assertIn("`API: needs <change>`", text)
+            self.assertIn("`API: not read, <where the call is>`", text)
 
     def test_the_ledger_holds_one_row_per_surface_and_rule_and_a_defect_is_also_a_finding(self):
         self.assertIn("`%s`" % ROW, self.ledger())
@@ -455,7 +514,8 @@ class Plan(unittest.TestCase):
         fmt = self.format()
         self.assertIn("`behaviour`", fmt.split("- **Heading**", 1)[1].split("\n", 1)[0])
         api = fmt.split("- **API**: ", 1)[1].split("\n", 1)[0]
-        for form in ("behaviour batches only", "`supports it`", "`needs <change>`", "`none needed`"):
+        for form in ("behaviour batches only", "`supports it`", "`needs <change>`", "`not read, <where the call is>`",
+                     "`none needed`"):
             self.assertIn(form, api)
         block = fmt.split(" · behaviour · ", 1)[1].split("\n## ", 1)[0]
         keys = re.findall(r"^([A-Z][A-Za-z-]+):", block, re.M)
@@ -472,15 +532,15 @@ class Plan(unittest.TestCase):
         for text in ("`/to-spec`", "`/implement`", "where those skills are installed", "runs nothing"):
             self.assertIn(text, rule)
 
-    def test_the_example_batches_promoted_rules_and_counts_the_report_only_ones_in_its_header(self):
+    def test_the_example_batches_planned_rules_and_counts_the_report_only_ones_in_its_header(self):
         fmt, rules = self.format(), usability_rules()
-        promoted = re.findall(r"`([a-z-]+)`", re.search(r"as if (.+?) were `planned`", fmt).group(1))
-        self.assertTrue(promoted)
-        self.assertEqual({rules[name]["Cure"] for name in promoted}, {"behaviour"})
+        batched = re.findall(r"`([a-z-]+)`", re.search(r"In the example (DS-.+)", fmt).group(1))
+        self.assertTrue(batched)
+        self.assertEqual({(rules[name]["Status"], rules[name]["Cure"]) for name in batched}, {("planned", "behaviour")})
         example = self.example()
         counted = re.findall(r"([a-z-]+) \d+", example[None]["Report-only"])
         self.assertTrue(counted)
-        self.assertLessEqual(set(counted), set(RULES) - set(promoted))
+        self.assertEqual({rules[name]["Status"] for name in counted}, {"report-only"})
 
     def test_a_usability_finding_is_read_again_when_its_files_changed(self):
         fresh = self.step(2, "Freshness")

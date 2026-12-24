@@ -2,7 +2,7 @@
   <main>
     <Card>
       <p>Plan</p>
-      <div :class="['rounded-md border p-4', late && 'opacity-50']">{{ seats }} seats</div>
+      <div :class="['rounded-md border p-4', late && 'opacity-50']"><b>{{ seats }}</b> seats</div>
     </Card>
     <section class="panel">
       <v-card>{{ address }}</v-card>

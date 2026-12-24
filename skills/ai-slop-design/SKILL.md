@@ -72,7 +72,7 @@ An audit adds the rest, in the same roles as ai-slop-audit's ledger and in forma
 - `STATUS.md`: at most 15 lines: last mode and commit, the brand line, coverage `k/N surfaces` with any unread formats, finding counts by status, next action.
 - `surfaces.json`: the scanner's inventory; `inventory.md`: `| unit | kind | files | category | status |`, status `pending`, `scanned@<sha>` or `skipped:<reason>`.
 - `hits.json`: the scanner's hits grouped by unit, written with `--out`.
-- `keep.tsv`: the persistent keep file, same format as above; sweep reads it, so a hit judged once is not judged again.
+- `keep.tsv`: the persistent keep file, same format as above; sweep reads it, so a hit judged once is not judged again. The first keep line creates it: drop `--keep` from every command while the file does not exist.
 - `findings.md`: one block per reflex or usability defect, IDs `DS-001` upward, never reused. Status `open` → `planned` → `fixed`; `stale` or `rejected:<reason>` from any state. A re-run audit moves them with `designscan.py reconcile` (AUDIT.md step 4): a finding whose hit is gone becomes `fixed`, one whose hit is back `open`, one a keep line now covers `rejected:kept`. A `usability ·` finding is moved by answering its surface again (AUDIT.md, Usability on a re-run).
 - `usability.md`: `| surface | rule | answer | evidence | commit |`, one row per surface and rule of `USABILITY.md`. The answer is `pass`, `defect`, `n/a` or `not judged`; the evidence is a file and line, a measure or a screenshot, for a `defect` its `DS-` ID as well, and for the last two answers the reason, worded as USABILITY.md gives it; the commit is written as in a finding's `Scanned:`.
 - `report.md`: the last audit's report.

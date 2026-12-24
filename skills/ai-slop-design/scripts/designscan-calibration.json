@@ -642,8 +642,8 @@
    "tier": "W",
    "designed": "W",
    "precision": [
-    0,
-    0
+    12,
+    18
    ],
    "human_rate": 0.0,
    "human_upper": 0.0275,
@@ -654,8 +654,8 @@
    "tier": "W",
    "designed": "W",
    "precision": [
-    0,
-    0
+    11,
+    16
    ],
    "human_rate": 0.0,
    "human_upper": 0.0275,

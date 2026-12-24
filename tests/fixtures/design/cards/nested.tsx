@@ -7,7 +7,7 @@ export function Account({ plan, seats, invoices }: Props) {
         <CardHeader>Plan</CardHeader>
         <CardContent>
           <Card>{plan.name}</Card>
-          <div className={cn("rounded-md border p-4", plan.late && "border-red-300")}>{seats} seats</div>
+          <div className={cn("rounded-md border p-4", plan.late && "border-red-300")}><b>{seats}</b> seats</div>
         </CardContent>
       </Card>
       <section className="rounded-xl bg-white p-6 shadow-sm">

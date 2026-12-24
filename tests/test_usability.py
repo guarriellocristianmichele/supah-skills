@@ -53,7 +53,8 @@ MIN_JUDGED, PRECISION_BAR = 8, 0.70
 
 def table(text, heading):
     """The rows of the first Markdown table under `## <heading>`, as lists of cell texts."""
-    rows = [line.strip().strip("|").split("|") for line in section(text, heading).splitlines() if line.startswith("|")]
+    first = re.search(r"(?:^\|.*\n)+", section(text, heading) + "\n", re.M).group(0)
+    rows = [line.strip().strip("|").split("|") for line in first.splitlines()]
     return [[cell.strip().strip("`") for cell in row] for row in rows[2:]]
 
 
@@ -513,15 +514,15 @@ class Plan(unittest.TestCase):
         for text in ("`/to-spec`", "`/implement`", "where those skills are installed", "runs nothing"):
             self.assertIn(text, rule)
 
-    def test_the_example_batches_promoted_rules_and_counts_the_report_only_ones_in_its_header(self):
+    def test_the_example_batches_planned_rules_and_counts_the_report_only_ones_in_its_header(self):
         fmt, rules = self.format(), usability_rules()
-        promoted = re.findall(r"`([a-z-]+)`", re.search(r"as if (.+?) were `planned`", fmt).group(1))
-        self.assertTrue(promoted)
-        self.assertEqual({rules[name]["Cure"] for name in promoted}, {"behaviour"})
+        batched = re.findall(r"`([a-z-]+)`", re.search(r"In the example (DS-.+)", fmt).group(1))
+        self.assertTrue(batched)
+        self.assertEqual({(rules[name]["Status"], rules[name]["Cure"]) for name in batched}, {("planned", "behaviour")})
         example = self.example()
         counted = re.findall(r"([a-z-]+) \d+", example[None]["Report-only"])
         self.assertTrue(counted)
-        self.assertLessEqual(set(counted), set(RULES) - set(promoted))
+        self.assertEqual({rules[name]["Status"] for name in counted}, {"report-only"})
 
     def test_a_usability_finding_is_read_again_when_its_files_changed(self):
         fresh = self.step(2, "Freshness")

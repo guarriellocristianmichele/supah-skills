@@ -43,7 +43,7 @@ The batch format is the contract with `sweep B<n>`, `craft <surface>` and `publi
 
 Coverage: COMPLETE 12/12 surfaces
 Findings: 41 planned, 2 rejected, 3 stale; 0 unjudged new hits
-Report-only: type-scale 3, flat-hierarchy 2; in no batch
+Report-only: lost-state 3, flat-hierarchy 2; in no batch
 Next: B9
 
 ## B1 · token/component:expand · `--color-brand` for `#6d28d9`
@@ -93,7 +93,7 @@ Status: planned
 Issue: none
 ```
 
-The example reads as if `table-as-cards` and `missing-sort` were `planned` rules.
+In the example DS-034 is a finding of `table-as-cards` and DS-035 one of `missing-sort`.
 
 - **Report-only**: the header's count of the findings step 3 set aside, per rule, `none` when there are none.
 - **Heading**: `## B<n> · <kind> · <title>`. `<kind>` is one of `token/component:expand`, `token/component:migrate`, `token/component:contract`, `behaviour`, `surface` or `handoff`.

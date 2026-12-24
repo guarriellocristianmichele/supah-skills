@@ -62,15 +62,15 @@ The scanner reads one file at a time, so no hit is no `pass`. Look yourself for 
 
 ## Status
 
-**Status** says where a rule's findings may go: `planned` rules enter a plan's batches; `report-only` ones stay in the report and the ledger. A rule becomes `planned` once at least 70% of 8 or more judged findings were real (ADR 0024, ADR 0029).
+**Status** says where a rule's findings may go: `planned` rules enter a plan's batches; `report-only` ones stay in the report and the ledger. A rule becomes `planned` once at least 70% of 8 or more judged findings were real (ADR 0024, ADR 0029). The counts behind each line are in `docs/research/2026-12-usability-precision.md` in the supah-skills repository.
 
-The sources, their quotes and their dates are in `docs/research/2026-12-design-usability.md` in the supah-skills repository, under the rule's name.
+The sources, their quotes and their dates are in `docs/research/2026-12-design-usability.md` there, under the rule's name.
 
 # Rules
 
 ## missing-pagination
 
-- Status: report-only
+- Status: planned
 - Cure: behaviour
 - Render: no
 - Matches: a list that can grow and is not split, or is split but does not show the total and the position in it. Pages, load more and infinite scroll all split a list; the fault is a missing total or position, whichever is used.
@@ -84,7 +84,7 @@ The sources, their quotes and their dates are in `docs/research/2026-12-design-u
 
 ## missing-sort
 
-- Status: report-only
+- Status: planned
 - Cure: behaviour
 - Render: no
 - Matches: records carrying a date, an amount, a name or a state that cannot be ordered by it; or a list that can be ordered and does not show the current column and direction.
@@ -98,7 +98,7 @@ The sources, their quotes and their dates are in `docs/research/2026-12-design-u
 
 ## table-as-cards
 
-- Status: report-only
+- Status: planned
 - Cure: behaviour
 - Render: no
 - Matches: records with the same fields drawn as a stack or grid of cards, where users compare or look up rather than browse. Cards of unlike things, a dashboard's panels, long text and a product grid with images are not this.
@@ -154,7 +154,7 @@ The sources, their quotes and their dates are in `docs/research/2026-12-design-u
 
 ## type-scale
 
-- Status: report-only
+- Status: planned
 - Cure: presentation
 - Render: yes
 - Matches: more text sizes on one page than it has levels, or sizes too close to tell apart. Text that is too small is `tiny-text`.
@@ -168,7 +168,7 @@ The sources, their quotes and their dates are in `docs/research/2026-12-design-u
 
 ## nested-cards
 
-- Status: report-only
+- Status: planned
 - Cure: presentation
 - Render: no
 - Matches: a card inside a card. A card is a component named so, or a box with rounded corners, a border or shadow, and padding. Fields, buttons, badges, alerts, code blocks, dialogs, menus and a card's own header, body and footer are not cards.

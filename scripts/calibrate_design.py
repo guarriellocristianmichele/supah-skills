@@ -404,12 +404,50 @@ def cmd_sample(args):
 #   Jakub003/larabladeui@49e90964, laravolt/laravolt@66e70da1, magweter/spacepad@220a0bf3,
 #   shopperlabs/shopper@81af803a, tallstackui/tallstackui@76898bdc. With only rewritten hits of role-split:
 #   sparrowhawk-labs/pinion-ui@0c512f43, wirechat/wirechat@824d49fe.
+#
+# 2026-12-24, judged by fresh sessions of the model that ran the sample (issue #115), none of which saw what the first
+#   reader thought: the two usability rules, which the archived pages hardly hit. Three scans of the source of 77
+#   public applications, each judged by another session; the repositories with their commits, the rates and the method
+#   are in docs/research/2026-12-usability-precision.md. Each scan was judged whole, and the scanner fixed after it
+#   for every kind of fp that came back.
+# - PRECISION counts the last scan only, less the 3 hits that its fixes removed: 14 repositories no fix had been
+#   fitted to, and 3 new hits of the first two scans. With every judged hit that is still printed, nested-cards would
+#   be 59 of 70 and table-as-cards 41 of 75; the hits of the first two scans shaped the fixes, so they flatter the
+#   rules.
+# - nested-cards: 12 of 18 real, 9 of them defects and 3 kept as objects one opens. The fps are notices without an
+#   icon the rule knows (CapSoftware/Cap ContentManagement.tsx:379, pocket-id/pocket-id claims-preview.svelte:112,
+#   mfts/papermark slack.tsx:545), a box standing in for one field (elie222/inbox-zero ReferralDialog.tsx:164,
+#   nocodb/nocodb Form.vue:1844) and the placeholder shapes of an empty state (dubinc/dub
+#   animated-empty-state.tsx:55).
+# - table-as-cards: 11 of 16 real, all defects. The fps are text one reads (CapSoftware/Cap Examples.tsx:57,
+#   elie222/inbox-zero ConversationActivity.tsx:58 and page.tsx:528), fixed tiles of a statistic (elie222/inbox-zero
+#   StatsCards.tsx:21) and a history that holds one record (calcom/cal.com BlocklistEntryDetailsSheet.tsx:150).
+# - The fps of the first two scans that are still printed. nested-cards: documenso/documenso document-dropzone.tsx:94,
+#   mealie-recipes/mealie SearchFilter.vue:51; invoiceninja/invoiceninja pay_livewire.blade.php:75, nocodb/nocodb
+#   License.vue:277, rybbit-io/rybbit EmbedWidgetDemo.tsx:229. table-as-cards: coollabsio/coolify
+#   deployments-indicator.blade.php:27, documenso/documenso email-domains.$id.tsx:218, firefly-iii/firefly-iii
+#   index.blade.php:93, index.blade.php:95, report.blade.php:30, formbricks/formbricks
+#   contact-directory-removal-dialog.tsx:179, hatchet-dev/hatchet membership-claims.tsx:87, langfuse/langfuse
+#   PlanLossSummary.tsx:74, SessionAnnotationProcessor.tsx:372, ConnectedSessionOutputCorrectionsDialog.tsx:85,
+#   AutomationSidebar.tsx:78, TierConditionsEditor.tsx:87, marmelab/react-admin MobileGrid.tsx:32,
+#   satnaing/shadcn-admin index.tsx:149, vendure-ecommerce/vendure customer-address-selector.tsx:154,
+#   order-modification-preview-dialog.tsx:217, windmill-labs/windmill templates.ts:1145; directus/directus
+#   notification-dialogs.vue:84, gitroomhq/postiz-app first.billing.component.tsx:314, leantime/leantime
+#   showBoards.blade.php:20, kanbanCards.blade.php:20, mfts/papermark directory-sync-config-modal.tsx:128,
+#   rybbit-io/rybbit HashtagGenerator.tsx:224, PageNameGenerator.tsx:181, UsernameGenerator.tsx:167, page.tsx:404,
+#   AnalyticsDetectorForm.tsx:141, OGTagForm.tsx:144, SEOTitleForm.tsx:131.
+# - The last scan: anonaddy/anonaddy@5ef3320e, appwrite/console@843f17e6, calcom/cal.com@ae027bb7,
+#   CapSoftware/Cap@647184ad, dubinc/dub@d491d094, elie222/inbox-zero@3a4cfc4a, langgenius/dify@db3578ab,
+#   logto-io/logto@5a6ad481, lukevella/rallly@1ee7bb74, Mintplex-Labs/anything-llm@0e277cd0,
+#   openpanel-dev/openpanel@a8ac25a9, pocket-id/pocket-id@02e323f3, solidtime-io/solidtime@b4ee40a3,
+#   usememos/memos@9e197910.
 PRECISION = {
     "purple-gradient": (8, 9), "gradient-text": (8, 8), "accent-stripe": (8, 8), "faux-chrome": (8, 8),
     "emoji-icon": (21, 21), "transition-all": (54, 54), "low-contrast": (44, 46), "dead-link": (8, 8),
     "missing-viewport": (8, 8), "placeholder-name": (4, 4), "placeholder-phone": (1, 1),
     "eyebrow": (7, 8), "middot-meta": (151, 163), "glued-arrow": (30, 30),
-    "word-dash-label": (18, 21), "bypass": (2, 2),
+    "word-dash-label": (18, 21), "bypass": (2, 2), "nested-cards": (12, 18),
+    "table-as-cards": (11, 16),
 }
 # (real, judged) for the rules that only the Blade components of issue #106 measure: the results note shows them, and
 # they set no tier (ADR 0028)
@@ -511,6 +549,10 @@ def write_note(rows, sizes):
         "`scripts/calibrate_design.py` name each repository, its commit, the counts and every false positive. The same holds "
         "for the classes a Blade component gives its attribute bag, with `merge` or `class`, which a page has already "
         "printed: hits of `low-contrast`, `purple-gradient`, `transition-all` and `bypass` judged there are in the counts.",
+        "",
+        "The archived pages hardly hit the two usability rules, `nested-cards` and `table-as-cards`, so their precision comes "
+        "from the source of public applications: the last of three scans, nearly all of it on repositories no fix had "
+        "been fitted to (docs/research/2026-12-usability-precision.md).",
         "",
         "*Not counted* marks a rule whose only judged hits come from those Blade components. They are one framework and the "
         "rule reads every one, so they set no tier: it ships as if none were judged, until hits from elsewhere are "

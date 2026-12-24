@@ -53,20 +53,20 @@ def surfaces(routes):
 def by_route(project, found):
     """One unit per surface, with the files only it reaches, and the shared unit for the rest."""
     units = surfaces(found.routes)
-    graph = {**{f: project.imports(f) for f in project.files}, **found.tables}
-    for f, targets in found.edges.items():
-        graph[f] = graph[f] | targets
+    graph = {}  # file -> those it leads to, of the files that a surface reaches
     owner = {f: s for s in units for f in s.pages}
     reach = {f: [] for f in project.files}
     for s in units:
-        todo = [*s.pages, *s.views, *(f for f, below in found.layouts.items() if not below.isdisjoint(s.routes))]
+        todo = {*s.pages, *s.views, *(f for f, below in found.layouts.items() if not below.isdisjoint(s.routes))}
         seen = set()
         while todo:
-            f = todo.pop()
-            if f not in seen:
-                seen.add(f)
-                reach[f].append(s)
-                todo += graph[f]
+            seen |= todo
+            for f in todo.difference(graph):
+                targets = found.tables[f] if f in found.tables else project.imports(f)
+                graph[f] = targets | found.edges.get(f, set())
+            todo = set().union(*(graph[f] for f in todo)) - seen
+        for f in seen:
+            reach[f].append(s)
     members, shared, unreached = {id(s): list(s.pages) for s in units}, [], set()
     for f in project.files:
         if f in owner:

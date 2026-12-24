@@ -136,6 +136,7 @@ import builtstrings  # noqa: E402  (strings that code builds)
 import cards  # noqa: E402  (cards, and which card holds another)
 import learn  # noqa: E402  (a copy of ai-slop-prose's learn.py, kept equal by release.py --sync)
 import outline  # noqa: E402  (the elements of a page as a tree)
+import phpcode  # noqa: E402  (PHP code: its strings and comments)
 import pieces  # noqa: E402  (the parts of a text)
 import textnodes  # noqa: E402  (text nodes and the values in them)
 from blade import ClassString  # noqa: E402
@@ -428,6 +429,10 @@ class Source:
         """False when pos sits in the code of a plain PHP file, outside the strings a reader sees: the code of a
         class is not markup, so a rule that searches the text finds nothing there."""
         return not self._code or not self._code[pos] or pos in self._shown
+
+    def shows_text(self):
+        """False when is_read() is False everywhere, so that no rule has a hit: a PHP file without text for a reader."""
+        return not self._code or bool(self._shown) or 0 in self._code
 
     def end_of(self, pos, match):
         """The offset where a hit ends: with the text it reports, or with its match, which a rule on classes finds
@@ -1809,10 +1814,18 @@ def php_shows_ui(path):
     """True for a PHP file an audit judges: it has markup outside its PHP tags, a UI class or a hit. Every other
     class is left out, so no worker is sent to read a controller."""
     try:
-        src = Source(read(path), path)
+        text = read(path)
     except OSError:
         return False
-    return bool(PHP_MARKUP.search(src.shape) or UI_CLASS.search(src.text) or file_hits(src))
+    if UI_CLASS.search(text):
+        return True
+    # In a file that is PHP to its end a rule reads only the strings with a tag or a middot, so most classes end here
+    opened = blade.PHP_TAG.match(text)
+    if opened and "?>" not in text and not pieces.SEPARATOR.search(text) and not (
+            pieces.MARKUP.search(text) and phpcode.read(text, opened.end(), len(text)).markup):  # a tag, and not in a comment
+        return False
+    src = Source(text, path)
+    return bool(PHP_MARKUP.search(src.shape) or src.shows_text() and file_hits(src))
 
 
 def list_files(root):

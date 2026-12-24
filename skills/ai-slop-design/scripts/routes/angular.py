@@ -119,16 +119,15 @@ class _Reader:
 
     def beside(self, at, above, first):
         """A route of a named outlet with no path of its own shows next to its siblings: a view of the page at the same
-        address, or a layout around them all when no page is there. first: the place of the first sibling."""
+        address, a layout around the others. first: the place of the first sibling."""
         self.seen.add((at.path, at.node.start))
         files, _ = self.tables.listed(self.pages, at)
-        siblings = range(first, len(self.tables.routes))
-        same = [i for i in siblings if self.tables.routes[i].name == above.base]
-        for i in same:
-            route = self.tables.routes[i]
-            self.tables.routes[i] = route._replace(pages=list(dict.fromkeys([*route.pages, *files])))
-        for f in files if siblings and not same else ():
-            self.tables.layouts.setdefault(f, set()).update(self.tables.routes[i].name for i in siblings)
+        siblings = self.tables.routes[first:]
+        for i, route in enumerate(siblings, first):
+            if route.name == above.base:
+                self.tables.routes[i] = route._replace(pages=list(dict.fromkeys([*route.pages, *files])))
+        for f in files if siblings else ():
+            self.tables.layouts.setdefault(f, set()).update(route.name for route in siblings)
 
     def record(self, at, above, inside):
         """Read a route and those below it: the addresses they answer at, a redirect's too. None stands for the parent's

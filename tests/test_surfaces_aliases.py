@@ -45,6 +45,12 @@ class ConfigAliases(SurfacesProject):
         files = {**NEXT, "app/page.tsx": "import '/#/hero';\n", "app/orders/page.tsx": "import '@/orders';\n"}
         self.assertEqual(self.units({**files, "tsconfig.json": '{"compilerOptions": {"paths": {"/#/*": ["src/*"]}}}'}), FOUND)
 
+    def test_an_import_without_an_extension_leads_to_a_script_first_and_from_a_stylesheet_to_a_stylesheet(self):
+        units = self.units({**NEXT, "app/page.tsx": "import { Hero } from './hero';\nimport './look.scss';\n",
+                            **{"app/hero." + ext: "" for ext in ("css", "html", "tsx")}, "app/look.scss": "@use './tones';\n",
+                            **{"app/tones." + ext: "" for ext in ("js", "scss")}})
+        self.assertEqual(units["/"], ["app/hero.tsx", "app/look.scss", "app/page.tsx", "app/tones.scss"])
+
     def test_a_config_with_comments_and_trailing_commas_is_read(self):
         self.assertEqual(self.units({**NEXT, "tsconfig.json": """\ufeff{
   // the "paths" below, not { these }

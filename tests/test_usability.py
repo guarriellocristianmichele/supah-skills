@@ -200,11 +200,15 @@ class Audit(unittest.TestCase):
         self.assertIn("Usability exceptions", brief)
 
     def test_sort_and_page_findings_say_whether_the_data_call_supports_the_fix(self):
-        for text in (self.brief(), section(design("USABILITY.md"), "Findings")):
-            self.assertIn("`missing-sort` and `missing-pagination`", text)
-            self.assertIn("`API: supports it`", text)
-            self.assertIn("`API: needs <change>`", text)
-            self.assertIn("`API: not read, <where the call is>`", text)
+        forms = section(design("USABILITY.md"), "Findings")
+        for part in ("`missing-sort` and `missing-pagination`", "`API: supports it`", "`API: needs <change>`",
+                     "`API: not read, <where the call is>`"):
+            self.assertIn(part, forms)
+        unread = design("UNREAD.md").split("Brief for an `unread:` row:", 1)[1].split("\n## ", 1)[0]
+        for brief in (self.brief(), unread):
+            self.assertIn("`missing-sort` and `missing-pagination`", brief)
+            self.assertIn("the `API:` line as USABILITY.md, Findings gives it", brief)
+            self.assertNotIn("API: needs", brief)  # a copy of the forms left one of them out
 
     def test_the_ledger_holds_one_row_per_surface_and_rule_and_a_defect_is_also_a_finding(self):
         self.assertIn("`%s`" % ROW, self.ledger())
@@ -220,6 +224,9 @@ class Audit(unittest.TestCase):
         self.assertIn("`not judged`", sample)
         self.assertIn("USABILITY.md", sample)
         self.assertIn("`usability.md`", sample)
+        answer = sample.split("- **Answer**", 1)[1]
+        self.assertIn("the answers source gave to the rules a measure serves", answer)
+        self.assertIn("rewrite the row", answer)
 
     def test_the_usability_line_stands_under_the_first_line_and_leaves_complete_as_it_is(self):
         report = step("AUDIT.md", 9, "Report")
@@ -354,6 +361,11 @@ class Rerun(unittest.TestCase):
         for name in ("missing", "browser"):
             self.assertIn("those rules", triggers[name][1])
         self.assertIn("keeps its rows as they are", self.part("Triggers"))
+
+    def test_a_defect_whose_finding_was_closed_is_answered_again_even_when_no_file_changed(self):
+        # an issue closed early, or merged and not pulled, marks the finding `fixed` with the defect still there
+        closed = "a row says `defect` and its finding is `fixed` or `stale`"
+        self.assertIn(closed, self.rows(self.part("Triggers"))["changed"][0])
 
     def test_every_reason_for_not_judged_says_whether_a_trigger_takes_it_up(self):
         triggers = self.part("Triggers")
@@ -613,6 +625,26 @@ class Sweep(unittest.TestCase):
         self.assertIn("eleven rules", self.checklist())
         self.assertIn("every page the files in scope render", self.checklist())
         self.assertIn("Usability", step("SWEEP.md", 6, "Read for what the scanner cannot see"))
+
+    def test_an_opened_page_is_measured_before_an_answer_and_after_a_fix(self):
+        look = step("CRAFT.md", 10, "Look")
+        for text in (self.checklist(), look):
+            self.assertIn("`MEASURE.md` (in this folder)", text)
+        self.assertIn("measured again", self.item("fixed"))
+        self.assertIn("measure and answer the rule again", look)
+
+    def test_a_batch_closes_a_usability_finding_only_on_a_pass(self):
+        ledger = step("SWEEP.md", 11, "Ledger")
+        self.assertIn("its rule answered `pass` after the fix", ledger)
+        self.assertIn("goes back to `open` and leaves the batch's `Findings:`", ledger)
+        self.assertIn("SWEEP.md step 11", design("CRAFT.md"))
+
+    def test_an_unpublished_behaviour_batch_has_a_way_out_wherever_a_batch_waits_for_it(self):
+        plan = section(design("SKILL.md"), "Ledger").split("\n- `plan.md`: ", 1)[1].split("\n", 1)[0]
+        for where, text in (("sweep", section(design("SWEEP.md"), "Batch")), ("ledger", plan),
+                            ("restyle", section(design("CRAFT.md"), "Restyle").split("- **Batch**", 1)[1].split("\n", 1)[0])):
+            with self.subTest(where):
+                self.assertRegex(text, r"never published, `/ai-slop-design audit` and then `plan`")
 
     def test_only_a_presentation_defect_of_a_planned_rule_is_fixed(self):
         fixed, listed = self.item("fixed"), self.item("listed")

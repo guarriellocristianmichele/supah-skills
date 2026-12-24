@@ -26,7 +26,8 @@ Unread = namedtuple("Unread", "route file line reason")
 # navigate would reach every other page. So with a file that lists components for others to use, an Angular module.
 Found = namedtuple("Found", "routes layouts edges unread tables", defaults=((), {}, {}, (), {}))
 
-READERS = ("nextjs", "nuxt", "sveltekit", "astro", "react_router", "vue_router", "angular")  # the first that knows the project reads it
+# the first that knows the project reads it
+READERS = ("nextjs", "nuxt", "sveltekit", "astro", "react_router_code", "react_router", "vue_router", "angular")
 
 
 def reader_for(project):

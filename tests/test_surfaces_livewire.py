@@ -190,9 +190,9 @@ class LivewirePages(SurfacesProject):
 
     def test_a_component_shows_its_view_however_it_gives_it(self):
         y, file = blade(y="<i></i>"), CLASSES + "Orders/ListOrders.php"
+        conventional = {VIEWS + "livewire/orders/list-orders.blade.php": "<i></i>"}
         for name, cls, more, files in (
-                ("the convention", component("Livewire/Orders/ListOrders"), blade(livewire__orders__list_orders="").keys(),
-                 [VIEWS + "livewire/orders/list-orders.blade.php"]),
+                ("the convention", component("Livewire/Orders/ListOrders"), conventional, [*conventional]),
                 ("a view", component("Livewire/Orders/ListOrders", "function render() { return view('y', ['a' => 1])->title('A'); }"),
                  y, [*y]),
                 ("the name of a view", component("Livewire/Orders/ListOrders", "function render() { return 'y'; }"), y, [*y]),
@@ -206,7 +206,6 @@ class LivewirePages(SurfacesProject):
                 ("a property that its package reads", component(
                     "Livewire/Orders/ListOrders", "protected string $view = 'y';", parent="\\Filament\\Pages\\SimplePage"), y, [*y])):
             with self.subTest(name):
-                more = more if isinstance(more, dict) else {VIEWS + "livewire/orders/list-orders.blade.php": "<i></i>"}
                 self.assertEqual(self.pages("Route::get('a', \\App\\Livewire\\Orders\\ListOrders::class);", {file: cls, **more}),
                                  {"/a": sorted([file, *files])})
 

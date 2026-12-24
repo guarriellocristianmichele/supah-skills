@@ -1,9 +1,9 @@
-"""The components of Livewire in a project, by the names and the classes that its routes and templates give. Stdlib only.
+"""The components of Livewire in a project, by the names and the classes that routes and templates give. Stdlib only.
 
-A component is a class with a template, which its render() names or else Livewire's convention; one file that holds both;
-a folder with a file for each; or a file of Volt. Where Livewire looks for them is in config/livewire.php and in the
-calls that service providers make, with the defaults of its version for the rest. A route shows a component inside a
-layout, which neither its template nor the template that embeds it names.
+A component is a class with a template, which its render() names or else Livewire's convention; one file that holds
+both; a folder with a file for each; or a file of Volt. Where Livewire looks for them is in config/livewire.php and in
+the calls that service providers make, with the defaults of its version for the rest. A route shows a component inside
+a layout, which its template does not name.
 """
 import itertools
 import posixpath
@@ -18,8 +18,8 @@ from laravel.handlers import argument, of_method
 from laravel.php import MEMBER_OF
 from laravel.returns import returned_exprs
 
-# cls: its Class, of its own file too, or None for functions of Volt. template: None for the views of a class. files: all
-# that it is written in, those of the project that an audit reads.
+# cls: its Class, or None for functions of Volt. template: the one it is written with, None when its class names one.
+# files: the frontend files that it is written in.
 Component = namedtuple("Component", "cls template files")
 
 NEWEST = 4  # the version whose rules hold when the project does not tell its own
@@ -34,6 +34,7 @@ BOLTS = (BOLT, BOLT + "\ufe0e", BOLT + "\ufe0f", "")
 BOLTED = re.compile(BOLT + "[\ufe0e\ufe0f]?")
 WORD_START = re.compile(r"(?<=.)(?=[A-Z])")
 OWN = re.compile(r"(?:^|\\)Livewire")  # in the name of a parent that makes a class a component
+KEYS = ("class_namespace", "view_path", "component_locations", "component_namespaces", "component_layout", "layout")
 # what service providers call -> its parameters
 PARAMETERS = {"component": ("name", "class"), "addcomponent": ("name", "viewPath", "class"), "mount": ("paths",),
               "addlocation": ("viewPath", "classNamespace"), "addnamespace": ("name", "viewPath", "classNamespace")}
@@ -69,13 +70,13 @@ class Livewire:
 
     def _configured(self, source):
         """Read the project's configuration, whose keys replace the defaults."""
-        code = source and source.find(0, len(source.tokens), "return")
-        if not source or code == len(source.tokens):
+        end = len(source.tokens) if source else 0
+        code = source.find(0, end, "return") if source else 0
+        if code == end:
             return
         scope = Scope(self.app, source)
-        items = scope.items(source.expression(code + 1, len(source.tokens)))
-        given = {name: scope.option(items, name) for name in (
-            "class_namespace", "view_path", "component_locations", "component_namespaces", "layout", "component_layout")}
+        items = scope.items(source.expression(code + 1, end))
+        given = {name: scope.option(items, name) for name in KEYS}
         namespace = scope.one(given["class_namespace"])
         self._namespaces = [namespace.strip("\\")] if namespace else self._namespaces
         self.view_path = given["view_path"] and scope.path(given["view_path"]) or self.view_path
@@ -110,8 +111,9 @@ class Livewire:
             if method == "addlocation":
                 self._places += filter(None, [folder])
                 self._namespaces += filter(None, [namespace])
-            for known, value in ((self._spaces, folder), (self._class_spaces, namespace)) if method == "addnamespace" else \
-                    ((self._registered, folder), (self._aliases, cls)):
+            spaces = method == "addnamespace"
+            for known, value in ((self._spaces if spaces else self._registered, folder),
+                                 (self._class_spaces if spaces else self._aliases, namespace if spaces else cls)):
                 if name and value:
                     known[name] = value
 
@@ -152,11 +154,13 @@ class Livewire:
         if registered:
             return self._in_folder(registered) or self._in_file(registered)
         folder, _, last = inner.replace(".", "/").rpartition("/")
-        paths = [posixpath.join(place, folder, form) for place in places for form in (
-            *(bolt + last for bolt in BOLTS), *("%s/%s%s" % (last, bolt, base) for base in ("index", last) for bolt in BOLTS))]
+        forms = [prefix + bolt + base for prefix, base in (("", last), (last + "/", "index"), (last + "/", last))
+                 for bolt in BOLTS]
+        paths = [posixpath.join(place, folder, form) for place in places for form in forms]
+        volt = [] if space else [posixpath.join(place, folder, last) for place in self._volt]
         return next(filter(None, itertools.chain(
             map(self._in_folder, paths), (self._in_file(path + ".blade.php") for path in paths),
-            (self._of_volt(posixpath.join(place, folder, last + ".blade.php")) for place in self._volt if not space))), None)
+            (self._of_volt(path + ".blade.php") for path in volt))), None)
 
     def _in_folder(self, folder):
         """The Component whose files lie in a folder, or None."""
@@ -179,8 +183,10 @@ class Livewire:
     def code(self, file):
         """The Source of the PHP in a template that is a component, or None for another template."""
         source = self.app.source(file)
-        return source if source and (source.anonymous or any(name.startswith(VOLT) for name in source.functions.values())) \
-            else None
+        if not source:
+            return None
+        volt = any(name.startswith(VOLT) for name in source.functions.values())
+        return source if source.anonymous or volt else None
 
     # Views
 

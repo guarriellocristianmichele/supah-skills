@@ -44,7 +44,8 @@ class Source:
     """path: the file, relative to the project. tokens: of its code, without comments. closer: {the index of an opening
     bracket: that of the one that closes it}, opener the other way round. imports, functions: {short name in lower case:
     full name} of the classes and of the functions it imports. classes: {short name in lower case: Class}.
-    anonymous: the first Class without a name that is no part of another one, as `new class extends Component`, or None."""
+    anonymous: the first Class without a name that is no part of another one (`new class extends Component`), or None.
+    """
 
     def __init__(self, text, path):
         self.path, self._text = path, text

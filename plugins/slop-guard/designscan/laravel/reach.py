@@ -174,4 +174,5 @@ class Reach:
                     (source.text(i + 1) != "(" or before.lower() == "new"):
                 names.add(source.resolve(word))
             i += 1
-        return set().union(*(self.class_named(name) for name in names - self.livewire.shown if "\\Controllers\\" not in name))
+        used = {name for name in names - self.livewire.shown if "\\Controllers\\" not in name}
+        return set().union(*map(self.class_named, used))

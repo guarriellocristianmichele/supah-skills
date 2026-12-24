@@ -64,6 +64,19 @@ def _together(parts):
     return Shown(pages, around, reasons, any(part.empty for part in parts))
 
 
+def is_from(sources, path, node, name):
+    return sources.module(path).means(node, name, *PACKAGES)
+
+
+def passes_on(sources, at):
+    """True for a component that only redirects or only shows the routes below it."""
+    returned = sources.module(at.path).returned(at.node) if isinstance(at.node, Function) else None
+    values = sources.options(At(at.path, returned)) if returned else []
+    drawn = [v for v in values if isinstance(v.node, Element)]
+    return bool(drawn) and all(any(is_from(sources, v.path, v.node.name, name) for name in ("Navigate", "Outlet"))
+                               for v in drawn) and all(v in drawn or getattr(v.node, "name", None) in NOTHING for v in values)
+
+
 class _Reader:
     def __init__(self, project):
         self.project = project
@@ -138,7 +151,7 @@ class _Reader:
         return [self.unknown(at)]
 
     def is_from(self, path, node, name):
-        return self.sources.module(path).means(node, name, *PACKAGES)
+        return is_from(self.sources, path, node, name)
 
     def unknown(self, at):
         """A part of a table that cannot be read: a route whose path is not known."""
@@ -248,16 +261,8 @@ class _Reader:
         if isinstance(node, Name) and node.name in NOTHING:
             return Shown()
         if value.path != table:
-            return Shown(around=[value.path], empty=True) if self.passes_on(value) else Shown([value.path])
+            return Shown(around=[value.path], empty=True) if passes_on(self.sources, value) else Shown([value.path])
         return self.local(value, table, inside) if isinstance(node, Function) else UNKNOWN
-
-    def passes_on(self, at):
-        """True for a component that only redirects or only shows the routes below it."""
-        returned = self.sources.module(at.path).returned(at.node) if isinstance(at.node, Function) else None
-        values = self.sources.options(At(at.path, returned)) if returned else []
-        drawn = [v for v in values if isinstance(v.node, Element)]
-        return bool(drawn) and all(self.is_from(v.path, v.node.name, "Navigate") or self.is_from(v.path, v.node.name, "Outlet")
-                                   for v in drawn) and all(v in drawn or getattr(v.node, "name", None) in NOTHING for v in values)
 
     def missing(self, at):
         """The Shown of a component that is in no file of the project."""

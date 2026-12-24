@@ -29,7 +29,8 @@ Unread = namedtuple("Unread", "route file line reason")
 Found = namedtuple("Found", "routes layouts edges unread tables", defaults=((), {}, {}, (), {}))
 
 # the first that knows the project reads it
-READERS = ("nextjs", "nuxt", "sveltekit", "astro", "react_router_code", "react_router", "vue_router", "angular")
+READERS = ("nextjs", "nuxt", "sveltekit", "astro", "react_router_config", "react_router_code", "react_router",
+           "vue_router", "angular")
 BESIDE = ("laravel",)  # a server's: each that knows the project reads it as well, its routes first
 
 

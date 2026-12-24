@@ -57,7 +57,7 @@ def named(app, body, seen=None):
 
 def template(name, files, folder=FOLDER):
     """The template of a view among files, the project's frontend files, or None. folder: where it lies."""
-    if "::" in name:  # of a package
+    if "::" in name or name.startswith(COMPONENT):  # of a package, or a page of Inertia
         return None
     path = folder + name.replace(".", "/")
     return next((path + ending for ending in ENDINGS if path + ending in files), None)

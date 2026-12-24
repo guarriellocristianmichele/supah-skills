@@ -103,6 +103,40 @@ class InertiaRoutes(SurfacesProject):
             "shared": [JS + "app.js", JS + "theme.css", "resources/views/app.blade.php"]})
         self.assertEqual(units[-1]["unreached"], [])
 
+    def test_the_entries_of_the_root_template_do_not_join_the_pages(self):
+        # Laravel's own kit gives @vite the page of the request, to load it sooner. The entry and what the template
+        # includes are around every page; one page named in full is still not a part of the others
+        for name, entry in (("the page of the request", "\"resources/js/Pages/{$page['component']}.vue\""),
+                            ("a page by its name", "'resources/js/Pages/Home.vue'")):
+            with self.subTest(name):
+                units = self.inventory(app(
+                    "Route::inertia('/', 'Home'); Route::inertia('/orders', 'Orders');",
+                    "resolve: (name) => import(`./Pages/${name}.vue`)", "Pages/Orders.vue", "Hero.vue", "Row.vue", **{
+                        JS + "Pages/Home.vue": "<script setup>\nimport Hero from '../Hero.vue'\n</script>\n<template><Hero /></template>\n",
+                        "resources/css/app.css": "h1 { margin: 0; }\n",
+                        "resources/views/app.blade.php": "@vite(['resources/css/app.css', 'resources/js/app.js', %s])\n"
+                                                         "@include('head')\n@inertia\n" % entry,
+                        "resources/views/head.blade.php": "<meta charset=\"utf-8\">\n"}))["units"]
+                self.assertEqual({u["unit"]: u["files"] for u in units}, {
+                    "/": [JS + "Hero.vue", JS + "Pages/Home.vue"], "/orders": [JS + "Pages/Orders.vue"],
+                    "shared": ["resources/css/app.css", JS + "Row.vue", JS + "app.js", "resources/views/app.blade.php",
+                               "resources/views/head.blade.php"]})
+                self.assertEqual(units[-1]["unreached"], [JS + "Row.vue"])
+
+    def test_a_page_of_inertia_beside_the_views_of_its_handler(self):
+        # the first answer is a part of the root template, sent alone; the class of a component that renders a page
+        # does not lead to it
+        project = app("Route::get('/', fn () => request('part') ? view('menu') : Inertia::render('Home'));\n"
+                      "Route::view('/old', 'old');", "", "Pages/Home.vue", **{
+                          "resources/views/app.blade.php": "@include('menu')\n@inertia\n",
+                          "resources/views/menu.blade.php": "<nav>Menu</nav>\n",
+                          "resources/views/old.blade.php": "<x-card />\n",
+                          "app/View/Components/Card.php": "<?php\nnamespace App\\View\\Components;\nuse Inertia\\Inertia;\n"
+                          "class Card extends \\Illuminate\\View\\Component { function render() { return Inertia::render('Home'); } }\n"})
+        self.assertEqual(self.units(project), {
+            "/": [JS + "Pages/Home.vue", JS + "app.js", "resources/views/app.blade.php", "resources/views/menu.blade.php"],
+            "/old": ["app/View/Components/Card.php", "resources/views/old.blade.php"]})
+
     def test_a_handler_names_its_page_in_each_form_of_inertia(self):
         enum = "<?php\nnamespace App;\nenum Page: string { case Home = 'Home'; }\n"
         for name, body, shown in (

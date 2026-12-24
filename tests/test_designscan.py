@@ -1311,6 +1311,38 @@ class Surfaces(unittest.TestCase):
         self.assertEqual(unread, [{"route": "`/partners/${partner}`", "file": "src/router.tsx", "line": 29,
                                    "reason": "dynamic path"}])
 
+    def test_react_router_routes_of_a_config_are_surfaces(self):
+        # the whole inventory: routes.ts with nested routes, a layout, a prefix, helpers of a folder of its own, a page behind
+        # two routes, a component of two pages, a route commented out, a redirect and a path that is not known
+        data, units, code = inventory("react-config")
+        self.assertEqual((code, data["framework"], data["fallback"]), (0, "react-router", None))
+        self.assertEqual(units, {
+            "/": ("route", ["app/components/hero.tsx", "app/routes/home.tsx"]),
+            "/account": ("route", ["app/account/profile.tsx"]),
+            "/account/settings": ("route", ["app/account/settings.tsx"]),
+            "/help": ("route", ["app/pages/help-home.tsx"]),
+            "/help/topics": ("route", ["app/pages/topics.tsx"]),
+            "/help/topics/:topic": ("route", ["app/pages/topic.tsx"]),
+            "/orders": ("route", ["app/components/order-filters.tsx", "app/pages/orders.tsx"]),
+            "/orders/:id": ("route", ["app/pages/order.tsx"]),
+            "/prices": ("route", ["app/pages/pricing.tsx"]),
+            "shared": ("shared", [
+                "app/account/routes.ts", "app/app.css", "app/components/badge.tsx", "app/components/cart.tsx",
+                "app/components/logo.tsx", "app/layouts/shop.tsx", "app/pages/help.tsx", "app/pages/offers.tsx",
+                "app/pages/partner.tsx", "app/partner.ts", "app/root.tsx", "app/routes.ts", "app/routes/to-orders.ts",
+                "react-router.config.ts"]),
+        })
+        self.assertEqual({u["unit"]: u["routes"] for u in data["units"] if len(u.get("routes", ())) > 1},
+                         {"/orders": ["/orders", "/orders/archive"]})
+        root = os.path.join(PLATFORMS, "react-config")
+        shared = [u for u in data["units"] if u["kind"] == "shared"][0]
+        self.assertEqual([os.path.relpath(f, root).replace("\\", "/") for f in shared["unreached"]], [
+            "app/account/routes.ts", "app/components/logo.tsx", "app/pages/offers.tsx", "app/pages/partner.tsx",
+            "app/partner.ts", "app/routes.ts", "app/routes/to-orders.ts", "react-router.config.ts"])
+        unread = [dict(r, file=os.path.relpath(r["file"], root).replace("\\", "/")) for r in data["unread_routes"]]
+        self.assertEqual(unread, [{"route": "`partners/${partner()}`", "file": "app/routes.ts", "line": 23,
+                                   "reason": "dynamic path"}])
+
     def test_angular_pages_are_surfaces(self):
         # the whole inventory: a page behind two routes, lazy ones, a lazy child route file, a lazy module, a layout, a
         # path from an enum, components found by selector and pages that import the route table

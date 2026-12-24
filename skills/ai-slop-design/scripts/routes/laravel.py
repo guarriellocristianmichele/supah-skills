@@ -1,5 +1,6 @@
-"""Laravel: the routes its route files declare, each with the Blade templates, the page of Inertia or the component of Livewire that it shows,
-and what those lead to. What the source says is read by the laravel package; here it becomes a Found. Stdlib only."""
+"""Laravel: the routes its route files declare, each with the Blade templates, the page of Inertia or the component of
+Livewire that it shows, and what those lead to. What the source says is read by the laravel package; here it becomes a
+Found. Stdlib only."""
 from laravel import routing, views
 from laravel.app import App, Values
 from laravel.inertia import Pages
@@ -30,13 +31,21 @@ def read(project):
         if pages:
             shown.append((Route(name, pages, route.file, route.line), beside))
         unread += [Unread(name, route.file, route.line, reason) for reason in reasons]
-    edges = Reach(app, project.files, livewire).edges(project.read) if shown else {}
+    edges = _edges(app, project, inertia, livewire) if shown else {}
     found = [route._replace(pages=_whole_first(route.pages, edges)) for route, _ in shown]
     for route, (_, beside) in zip(found, shown):
         edges.setdefault(route.pages[0], set()).update(beside)
+    return Found(found, edges=edges, unread=unread, tables=inertia.tables())
+
+
+def _edges(app, project, inertia, livewire):
+    """{file: the files it leads to}. A page of Inertia that a template gives to @vite is only loaded sooner: the root
+    template is around every page, and would tie them to that one."""
+    edges = Reach(app, project.files, livewire).edges(project.read)
+    edges = {file: reached - inertia.shown.keys() for file, reached in edges.items()}
     for page, around in inertia.edges().items():
         edges.setdefault(page, set()).update(around)
-    return Found(found, edges=edges, unread=unread, tables=inertia.tables())
+    return edges
 
 
 def _whole_first(pages, edges):
@@ -48,7 +57,7 @@ def _whole_first(pages, edges):
 
 
 def _held(page, edges):
-    """Every file that a template leads to, over the edges."""
+    """Every file that a page leads to, over the edges."""
     seen, todo = set(), [page]
     while todo:
         new = edges.get(todo.pop(), set()) - seen

@@ -62,6 +62,7 @@ class Livewire:
             self._provided(source)
         if "livewire/volt" in app.packages and not self._volt:
             self._volt = [self.view_path, VIEWS + "pages"]
+        self._names = {cls: name for name, cls in reversed(self._aliases.items())}
         del self._places[MOST_PLACES:], self._namespaces[MOST_PLACES:], self._volt[MOST_PLACES:]
 
     # Where Livewire looks
@@ -200,10 +201,9 @@ class Livewire:
 
     def by_convention(self, cls):
         """The template of a component's class that has no render(), or None for another class."""
-        *_, oldest = self.app.lineage(cls)
-        if self.app.method(cls, "render") or not OWN.search(cls.parent or "") and not OWN.search(oldest.parent or ""):
+        if self.app.method(cls, "render") or not self._is_own(cls):
             return None
-        name = next((n for n, c in self._aliases.items() if c == cls.name), None)
+        name = self._names.get(cls.name)
         if name is None:
             name = cls.name
             for namespace in (*self._class_spaces.values(), *self._namespaces):
@@ -218,9 +218,13 @@ class Livewire:
     # Pages
 
     def is_component(self, cls):
-        """True for a class that Livewire can show as a page: itself, or one of a package that builds on it."""
-        return any(OWN.search(each.parent or "") or (each.parent or "").startswith("Filament\\")
-                   for each in self.app.lineage(cls)) or cls.name.startswith(tuple(n + "\\" for n in self._namespaces))
+        """True for a class that Livewire can show as a page, one built on Filament's too."""
+        return self._is_own(cls) or cls.name.startswith(tuple(n + "\\" for n in self._namespaces)) or \
+            any((each.parent or "").startswith("Filament\\") for each in self.app.lineage(cls))
+
+    def _is_own(self, cls):
+        """True for a class whose parents end in one of Livewire, or of a package that has its name."""
+        return any(OWN.search(each.parent or "") for each in self.app.lineage(cls))
 
     def pages(self, names):
         """(the templates that a route shows, the files around them, the reasons why some are not read), for the Values
@@ -272,7 +276,8 @@ class Livewire:
             sources = [each.source for each in self.app.lineage(component.cls)]
         given = [found for source in sources if source for found in self._given(source, component.cls)]
         given.sort(key=lambda item: not item[0])  # an attribute wins over a call
-        names = union(values for _, values in given[:1]).strings if given else self._layouts
+        usual = self._layouts if not component.cls or self._is_own(component.cls) else ()  # Filament has its own
+        names = union(values for _, values in given[:1]).strings if given else usual
         files = filter(None, map(self._drawn, names))
         return set(files if given else itertools.islice(files, 1))
 

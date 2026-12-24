@@ -1,0 +1,160 @@
+"""Vue Router: the records given to createRouter, inline, in a constant, spread or imported, and those that push and
+addRoute add. Stdlib only."""
+from collections import namedtuple
+
+from jscode import At, Call, Function, Member, Missing, Name, Object, Other, Spread
+from routes._code import Tables
+
+NAME = "vue-router"
+# what the children of a record are drawn in. bases: the record's full paths, or None when they cannot be told.
+# layouts: the files of the components around them
+Above = namedtuple("Above", "bases layouts")
+TOP = Above([""], [])
+OUTLET = "RouterView"  # as a record's component it shows the children and nothing else
+
+
+def uses(project):
+    return NAME in project.packages
+
+
+def read(project):
+    return _Reader(project).read()
+
+
+def _join(base, path):
+    """The full path of a child's: one that starts with a slash is full already."""
+    if path.startswith("/"):
+        return path
+    return base.rstrip("/") + "/" + path if path else base or "/"
+
+
+class _Reader:
+    def __init__(self, project):
+        self.tables = Tables(project)
+        self.sources = self.tables.sources
+        self.named = {}  # a record's name -> the Above of its children, for addRoute(name, record)
+
+    def read(self):
+        files = [(f, self.sources.module(f)) for f in self.tables.scripts("createRouter", "addRoute")]
+        for f, module in files:
+            for call in module.uses("createRouter", NAME):
+                self.table(f, call)
+        for f, module in files:
+            for call in module.calls("addRoute"):
+                self.added(f, call)
+        return self.tables.found()
+
+    def table(self, f, call):
+        self.tables.table(f)
+        if not call.args:
+            return
+        options = At(f, call.args[0])
+        routes = self.sources.member(options, "routes")
+        if routes:
+            self.records(routes, TOP)
+        elif not isinstance(self.sources.follow(options).node, Object):
+            self.tables.miss(options, "dynamic path")
+
+    def added(self, f, call):
+        """router.addRoute(record), or router.addRoute(the parent's name, record)."""
+        if not call.args or not isinstance(call.callee, Member) or getattr(call.callee.object, "name", None) == "this" \
+                or isinstance(self.sources.follow(At(f, call.callee)).node, Function):  # a method of the project's own
+            return
+        above = TOP
+        if len(call.args) > 1:
+            above = self.named.get(self.sources.string(At(f, call.args[0])), Above(None, []))
+        for record in self.sources.options(At(f, call.args[-1])):
+            self.record(record, above, ())
+
+    def records(self, at, above, inside=()):
+        """Read an array of records: the addresses they answer at."""
+        return {name for item in self.sources.items(at) for name in self.record(item, above, inside)}
+
+    def record(self, at, above, inside):
+        """Read a record and its children: the addresses they answer at, those that redirect too. "" stands for the
+        parent's own address when that cannot be told. inside: the records around it, so that a loop ends."""
+        if not isinstance(at.node, Object) or at in inside:
+            self.tables.miss(at, "dynamic path")
+            return set()
+        self.tables.table(at.path)
+        own, children, redirect = (self.known(at, key) for key in ("path", "children", "redirect"))
+        path = self.sources.string(own) if own else None
+        names = [] if path is None else [_join(base, p) for p in [path, *self.aliases(at)]
+                                         for base in (above.bases or ()) or [""] if above.bases or p.startswith("/")]
+        names = list(dict.fromkeys(names))
+        pages, reasons = self.tables.listed(self.pages, at)
+        index, below = len(self.tables.routes), set()
+        if children:
+            pages = [p for p in pages if p != at.path]  # what is written in the table only shows the children
+            inner = Above(names or None, above.layouts + pages)
+            below = self.records(children, inner, (*inside, at))
+            name = self.known(at, "name")
+            if name:
+                self.named[self.sources.string(name)] = inner
+        answers = set(names) or {""} & {path}
+        if not redirect and not (names[0] if names else "") in below:
+            if names and pages:
+                self.tables.route(names, pages, own, above.layouts, index)
+            elif pages or reasons:
+                reasons = reasons if names else ["dynamic path"]
+            for reason in reasons:
+                self.tables.miss(own or at, reason, names[0] if names else None)
+        return answers | below - {""}
+
+    def known(self, at, key):
+        """A record's value, or None when it has none or something spread into the record may set it."""
+        value = self.sources.member(at, key)
+        return None if value and isinstance(value.node, Spread) else value
+
+    def aliases(self, at):
+        """The aliases of a record as written, one or an array of them. One that cannot be read is an unread route."""
+        found = []
+        alias = self.known(at, "alias")
+        for value in self.sources.items(alias) if alias else ():
+            text = self.sources.string(value)
+            if text is None:
+                self.tables.miss(value, "dynamic path")
+            else:
+                found.append(text)
+        return found
+
+    def pages(self, record):
+        """(the page files of a record, the one of the default view first; why others cannot be read)."""
+        page, views = self.sources.member(record, "component"), self.sources.member(record, "components")
+        shown = [page] if page else []
+        if views and not page:
+            entries = self.sources.entries(views) or [(None, views)]
+            shown = [value for _, value in sorted(entries, key=lambda e: e[0] != "default")]
+        files, reasons = [], []
+        for value in shown:
+            for option in self.sources.options(value):
+                for found in self.sources.loaded(option) or [option]:
+                    file, reason = self.page(found, option, value.path)
+                    files += [file] if file and file not in files else []
+                    reasons += [reason] if reason and reason not in reasons else []
+        return files, reasons
+
+    def page(self, at, option, table):
+        """(file, None) of a component, (None, why) for one that cannot be read, (None, None) for one that is no page.
+        option: what the record names, `at` itself unless it loads it. table: the file of the record."""
+        node = at.node
+        if isinstance(node, Missing) and node.source:
+            return None, None if node.source == NAME else "page not found"
+        if node is None or at != option and not isinstance(node, Missing):
+            return at.path, None
+        if isinstance(node, Call):
+            wrapped = {found.path for arg in node.args for found in self.wrapped(At(at.path, arg))}
+            if len(wrapped) == 1:  # defineAsyncComponent(() => import("./A.vue"))
+                return wrapped.pop(), None
+            if at.path != table or getattr(node.callee, "name", None) == "defineComponent":
+                return at.path, None
+        if isinstance(node, Name) and node.name == OUTLET:
+            return None, None
+        if isinstance(node, Object) or isinstance(node, (Function, Other)) and at.path != table:
+            return at.path, None
+        return None, "dynamic page"
+
+    def wrapped(self, at):
+        """The files an argument leads to when it is a page or loads one."""
+        return [found for option in self.sources.options(at) for found in self.sources.loaded(option) or [option]
+                if found.node is None or found.path != at.path]

@@ -1,9 +1,10 @@
 """JavaScript and TypeScript values for the route readers: literals, calls, imports and exports. Stdlib only.
 
-A reader asks two things. A Module is one file: calls() finds the calls it makes to a function, elements() its JSX
-elements, by name. Sources is the project: it follows a node to the value it stands for, through constants, enums,
-object literals, functions that only return a value, imports and re-exports. Nothing is run and nothing is guessed: what
-cannot be told from the source stays a node that is no string, no array and no object. No framework is known here.
+A reader asks two things. A Module is one file: uses() finds the calls it makes to a function of a package, drawn() the
+JSX elements of a component of one, calls() the calls to a function or a method by its name, and imports() the files it
+names. Sources is the project: it follows a node to the value it stands for, through constants, enums, object literals,
+functions that only return a value, imports and re-exports. Nothing is run and nothing is guessed: what cannot be told
+from the source stays a node that is no string, no array and no object. No framework is known here.
 
 A file that is not valid JavaScript is read as far as it goes. Reading is bounded: nested expressions by MAX_DEPTH, the
 whole project by MAX_STEPS, so a hostile file ends in a value that is not known, not in a crash or a long wait.
@@ -87,7 +88,7 @@ class Module:
     def __init__(self, text, typed=False):
         self.text, self.typed = text, typed  # typed: `<T>` opens a type here, not an element
         self.tokens, self.pair, self.block = [], {}, []
-        self.depth, self.parsed, self.elements_read = 0, {}, {}
+        self.depth, self.parsed, self.called, self.elements = 0, {}, {}, {}
         self._lex()
         self.newlines = [m.start() for m in re.finditer("\n", text)]
         self.names = {}  # name -> [(start of its scope, end, what it holds)]: a token index, a node or None
@@ -101,33 +102,66 @@ class Module:
     def source(self, node):
         return self.text[node.start:node.end]
 
-    def calls(self, *names):
-        """The calls to a function or a method with one of these names, in order: `name(…)` and `x.name(…)`."""
+    def calls(self, name):
+        """The calls to a function or a method of this name, in order: `name(…)` and `x.name(…)`."""
+        if name not in self.called:
+            self.called[name] = [node for i in range(len(self.tokens)) if self.word(i) == name
+                                 and self.word(i - 1) != "function" for node in self._called(i)]
+        return self.called[name]
+
+    def _called(self, i):
+        """The Call whose function is named by token i, in a list, or an empty one."""
+        first = i
+        while self.word(first - 1) in (".", "?.") and self.kind(first - 2) == "name":
+            first -= 2
+        node = self._chain(first, len(self.tokens))[0]
+        while isinstance(node, (Call, Member)):
+            if isinstance(node, Call) and node.callee.end == self.tokens[i].end:
+                return [node]
+            node = node.callee if isinstance(node, Call) else node.object
+        return []
+
+    def uses(self, name, *packages):
+        """The calls to what one of these packages exports as name, under any name this file gives it. A name the file
+        does not bind counts too: a build tool may import it."""
+        given = [local for local, scopes in self.names.items()
+                 if any(isinstance(s[2], Imported) and s[2].source in packages and s[2].name == name for s in scopes)]
+        found = [c for local in {name, *given} for c in self.calls(local) if self.means(c.callee, name, *packages)]
+        return sorted(found, key=lambda c: c.start)
+
+    def drawn(self, name, *packages):
+        """The JSX elements of what one of these packages exports as name, in order, as uses() finds its calls."""
+        found = [self._element(i) for i, token in enumerate(self.tokens) if i in self.pair and token.text == "<"]
+        return [e for e in found if isinstance(e, Element) and self.means(e.name, name, *packages)]
+
+    def means(self, node, name, *packages):
+        """True for a name, or a member of a module, that stands for what one of these packages exports as name."""
+        named, wanted = (node.object, "*") if isinstance(node, Member) and node.key == name else (node, name)
+        if not isinstance(named, Name):
+            return False
+        scope = self._bound(named.name, named.start)
+        held = scope and scope[2]
+        if not scope:
+            return named == node and named.name == name
+        return isinstance(held, Imported) and held.source in packages and held.name == wanted
+
+    def imports(self):
+        """What the file imports, exports from or requires, as written, comments left out."""
         found = []
         for i, token in enumerate(self.tokens):
-            if token.kind != "name" or token.text not in names or self.word(i - 1) == "function":
-                continue
-            first = i
-            while self.word(first - 1) in (".", "?.") and self.kind(first - 2) == "name":
-                first -= 2
-            node = self._chain(first, len(self.tokens))[0]
-            while isinstance(node, (Call, Member)):
-                if isinstance(node, Call) and node.callee.end == token.end:
-                    found.append(node)
-                    break
-                node = node.callee if isinstance(node, Call) else node.object
+            before = i - 1 - (self.word(i - 1) == "(" and self.word(i - 2) in ("import", "require"))
+            if token.kind == "string" and self.word(before) in ("from", "import", "require"):
+                found.append(self._string(token))
         return found
-
-    def elements(self, *names):
-        """The JSX elements whose tag has one of these names, in order: `<name …>` and `<x.name …>`."""
-        return [self._node(i) for i, token in enumerate(self.tokens)
-                if token.kind == "tag" and i in self.pair and self.kind(i + 1) == "tagname"
-                and self.tokens[i + 1].text.rpartition(".")[2] in names]
 
     def value(self, name, pos):
         """What a name used at pos holds: a node, or None when the file does not say."""
-        scopes = [s for s in self.names.get(name, ()) if s[0] <= pos < s[1]]
-        return self._node(max(scopes, key=lambda s: s[0])[2]) if scopes else None
+        scope = self._bound(name, pos)
+        return self._node(scope[2]) if scope else None
+
+    def _bound(self, name, pos):
+        """The innermost scope that binds a name used at pos, or None."""
+        return max((s for s in self.names.get(name, ()) if s[0] <= pos < s[1]), key=lambda s: s[0], default=None)
 
     def export(self, name):
         return self._node(self.exports.get(name))
@@ -272,7 +306,7 @@ class Module:
         for i, token in enumerate(self.tokens):
             if token.kind == "punct" and token.text in ("=>", ")"):
                 self._function_scope(i)
-            if token.kind != "name" or self.word(i - 1) in (".", "?."):
+            if token.kind != "name" or self.word(i - 1) in (".", "?.", "as"):  # `x as const` declares nothing
                 continue
             word, top = token.text, self.block[i] is None
             if word == "import" and top:
@@ -584,7 +618,11 @@ class Module:
                 i = close + 1
             elif word == "(" and i in self.pair:
                 close = self.pair[i]
-                node, i = Call(node.start, self.tokens[close].end, node, self._items(i)), close + 1
+                args = self._items(i)
+                if isinstance(node, Name) and node.name == "require" and len(args) == 1 and isinstance(args[0], String):
+                    node, i = Imported(node.start, self.tokens[close].end, args[0].value, "*"), close + 1
+                    continue
+                node, i = Call(node.start, self.tokens[close].end, node, args), close + 1
             elif word == "<" and (after := self._type_arguments(i, end)) and self.word(after) == "(":
                 i = after
             elif word == "!" and not self._new_line(i):
@@ -721,8 +759,8 @@ class Module:
         return Object(self.tokens[first].start, self.tokens[last].end, found)
 
     def _element(self, first):
-        if first in self.elements_read:
-            return self.elements_read[first]
+        if first in self.elements:
+            return self.elements[first]
         last, i = self.pair[first], first + 1
         start, end = self.tokens[first].start, self.tokens[last].end
         if self.depth >= MAX_DEPTH:
@@ -752,8 +790,8 @@ class Module:
                 i = max(self.pair.get(i, i), i) + 1
         finally:
             self.depth -= 1
-        self.elements_read[first] = Element(start, end, name, Object(start, end, props), children)
-        return self.elements_read[first]
+        self.elements[first] = Element(start, end, name, Object(start, end, props), children)
+        return self.elements[first]
 
     def _attribute(self, i):
         token = self.tokens[i]
@@ -888,6 +926,8 @@ class Sources:
     def __init__(self, read, resolve):
         self.read, self.resolve = read, resolve
         self.modules, self.steps, self.asked = {}, 0, []
+        self.pushes = {}  # file -> [(what a push in it adds to, the values it adds)]
+        self.crossed = set()  # (file, the file an import of it led to) for each import followed
 
     def module(self, path):
         """The Module of a script, or None for a file of another type."""
@@ -931,16 +971,16 @@ class Sources:
         if path is None:
             return missing
         module = self.module(path)
-        if module is None or not module.exports and not module.stars:
-            return At(path, None)
-        value = module.export(node.name)
-        if value:
+        value = module and module.export(node.name)
+        if value or module is None or not module.exports and not module.stars:
+            self.crossed.add((at.path, path))
             return At(path, value)
         self.steps += 1
         if node.name != "default" and path not in seen and len(seen) < MAX_DEPTH and self.steps < MAX_STEPS:
             for star in module.stars:
                 found = self._exported(At(path, star._replace(name=node.name)), (*seen, path))
                 if not isinstance(found.node, Missing):
+                    self.crossed.add((at.path, path))
                     return found
         return missing
 
@@ -958,8 +998,8 @@ class Sources:
 
     @bounded
     def member(self, at, key):
-        """The value under key, a string or a node, of an object, an enum or a module; None when it has none or it
-        cannot be told."""
+        """The value under key, a string or a node, of an object, an enum or a module, or None when it has none. A Spread
+        stands for one that cannot be told: something spread into the object, or a computed key, may set it."""
         if key is not None and not isinstance(key, str):
             key = self.string(At(at.path, key))
         at = self.follow(at)
@@ -981,11 +1021,25 @@ class Sources:
             else:
                 name = entry.key if isinstance(entry.key, str) else self.string(At(at.path, entry.key))
                 if name is None:
-                    return At(at.path, Other(entry.start, entry.end))
+                    return At(at.path, Spread(*entry[:2], entry.value))
                 found = At(at.path, entry.value) if name == key else None
             if found:
                 return found
         return None
+
+    @bounded
+    def entries(self, at):
+        """[(key, value)] of an object, in order, with those of the objects spread into it. A key is None when it, or what
+        is spread, cannot be told."""
+        at = self.follow(at)
+        found = []
+        for entry in at.node.members if isinstance(at.node, Object) else ():
+            value = At(at.path, entry.value)
+            if isinstance(entry, Spread):
+                found += self.entries(value) if isinstance(self.follow(value).node, Object) else [(None, value)]
+            else:
+                found.append((entry.key if isinstance(entry.key, str) else self.string(At(at.path, entry.key)), value))
+        return found
 
     def _lacks(self, at, key):
         at = self.follow(at)
@@ -1005,23 +1059,30 @@ class Sources:
 
     @bounded
     def items(self, at):
-        """The values in an array, followed, with those of the arrays spread into it, joined to it or chosen between.
-        A part that cannot be read is in the list as the node that stands for it."""
-        at = self.follow(at)
+        """The values in an array, followed, with those of the arrays spread into it, joined to it, chosen between or
+        pushed to it by a file read so far. A part that cannot be read is in the list as it is written there."""
+        written, at = at, self.follow(at)
         node = at.node
         if isinstance(node, Array):
-            found = []
-            for item in node.items:
-                if isinstance(item, Spread):
-                    found += self.items(At(at.path, item.value))
-                else:
-                    found += self.options(At(at.path, item))
-            return found
+            return [value for part in [At(at.path, item) for item in node.items] + self._pushed(at) for value in (
+                self.items(At(part.path, part.node.value)) if isinstance(part.node, Spread) else self._item(part))]
         if isinstance(node, Choice):
             return [item for option in node.options for item in self.items(At(at.path, option))]
         if isinstance(node, Call) and isinstance(node.callee, Member) and node.callee.key == "concat":
             return [item for part in [node.callee.object, *node.args] for item in self.items(At(at.path, part))]
-        return [at]
+        return [written]
+
+    def _item(self, at):
+        return [at if isinstance(value.node, (Missing, Name, Member, Other)) else value for value in self.options(at)]
+
+    def _pushed(self, array):
+        """What `x.push(…)` and `x.unshift(…)` add to an array, in the files read so far."""
+        for path, module in list(self.modules.items()):
+            if path not in self.pushes:
+                calls = module.calls("push") + module.calls("unshift") if module else []
+                self.pushes[path] = [(self.follow(At(path, c.callee.object)), [At(path, arg) for arg in c.args])
+                                     for c in calls if isinstance(c.callee, Member)]
+        return [arg for pushes in self.pushes.values() for to, args in pushes if to == array for arg in args]
 
     @bounded
     def options(self, at):

@@ -215,7 +215,7 @@ class LoadsLittle(unittest.TestCase):
         loaded = {line.rsplit("|", 1)[-1].strip() for line in out.stderr.splitlines()}
         self.assertIn("designscan", loaded)
         copies = os.path.join(ROOT, "plugins", "slop-guard", "designscan")
-        for name in ("inventory", "routes", "project", "tsconfig"):
+        for name in ("inventory", "routes", "project", "tsconfig", "jscode"):
             self.assertTrue(os.path.exists(os.path.join(copies, name)) or os.path.exists(os.path.join(copies, name + ".py")), name)
             self.assertNotIn(name, loaded)
 

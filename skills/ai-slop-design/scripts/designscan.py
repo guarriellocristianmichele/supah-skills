@@ -25,7 +25,7 @@
       Imports are followed through the path aliases of tsconfig.json or jsconfig.json too, of a config
       it extends or refers to inside ROOT, and of package.json's imports. An Angular component reaches
       its template, its styles and the components its template names by selector; a Blade template its
-      layout, its includes, its components with their class, the Livewire components in it and the
+      layout, its includes, its components with their class, the Livewire components it embeds and the
       files it gives to @vite; a route that renders through Inertia the page component it names. Every
       frontend file is in exactly one unit; a plain PHP file is listed only when it has markup, a UI
       class (Filament, Livewire, a view component) or a hit. With --out the JSON goes to FILE and one

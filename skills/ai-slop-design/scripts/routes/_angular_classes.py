@@ -10,6 +10,7 @@ from collections import namedtuple
 
 from frontend import split_ext
 from jscode import EXTS, Array, At, Call, Function, Member, Missing, Name, Other
+from routes._code import HELPER
 
 CORE, ROUTER = "@angular/core", "@angular/router"
 KINDS = ("Component", "Directive", "NgModule")
@@ -17,7 +18,6 @@ MAX_LISTS = 20  # lists of classes in one another
 # key: (file, start), which tells it from another class. options: what its decorator is given
 Declared = namedtuple("Declared", "key kind options")
 
-TEST = re.compile(r"\.(?:spec|test|stories|story|cy|e2e)\.\w+$")
 COMMENT = re.compile(r"<!--.*?(?:-->|\Z)", re.S)
 TAG = re.compile(r"<([A-Za-z][\w:.-]*)")
 ATTRIBUTE = re.compile(r"""[\s/]*([^\s=<>/"'][^\s=<>/]*)(?:\s*=\s*("[^"]*(?:"|\Z)|'[^']*(?:'|\Z)|[^\s<>"']+))?""")
@@ -97,7 +97,7 @@ class Classes:
 
     def all(self, *kinds):
         """The classes of the project, but for those of its tests and stories."""
-        return [d for f in self.project.files if not TEST.search(f) for d in self.of(f).values() if d.kind in kinds]
+        return [d for f in self.project.files if not HELPER.search(f) for d in self.of(f).values() if d.kind in kinds]
 
     def declared(self, at):
         """The Declared of a class that sources.follow led to, or None when it is something else."""
@@ -174,6 +174,7 @@ class Classes:
         shown = self.all("Component", "Directive")
         self.index, self.around = {}, {}
         for d in shown:
+            self.sources.fresh()
             text = self.sources.string(at) if (at := self.option(d, "selector")) else None
             for selector in selectors(text or ""):
                 self.index.setdefault(selector.index(), []).append((selector, d.key))
@@ -186,6 +187,7 @@ class Classes:
         found = {}
         for d in shown:
             if d.kind == "Component":
+                self.sources.fresh()
                 found.setdefault(d.key[0], set()).update(self._reached(d))
         return found
 

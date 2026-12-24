@@ -19,10 +19,10 @@ Measured from 2026-12-24 for ADR 0030 and issue #118. Each reader of `designscan
 
 - Unread by reason: none for any reason (`dynamic path`, `dynamic page`, `handler not found`, `page not found`). The three tables are plain, so the forms that end as unread are covered by the tests alone.
 - Before, all three went by directory: 13, 38 and 68 units, none of them a page.
-- What the tables hold: pages behind two or three addresses, children with absolute paths, a parent whose child sits at its own address (Uptime Kuma), a parent that redirects and still draws its children, redirects written as methods, and commented-out components above the live ones (Vikunja). None has an alias or named views; the fixture app and the tests have both.
+- What the tables hold: pages behind two or three addresses, children with absolute paths, a parent whose child sits at its own address (Uptime Kuma), a parent that redirects and still draws its children, redirects written as methods, and commented-out components above the live ones (Vikunja). None has an alias or named views; the tests have both.
 - The time added is mostly reading the imports of every file, which units by directory never needed. Only a file that names `createRouter` or `addRoute`, and what is followed from it, is parsed.
 
-**Limits.** A table that Vue Router 5 makes from files (`vue-router/auto-routes`) has nothing in code to read, so the project keeps its directories. So does one on Vue Router 3, which has no `createRouter`. Pages found with `import.meta.glob` are unread. A component the app's frame (`App.vue`) shares with a single page is in that page's surface, since the frame is no route. A repository with several apps gives one inventory that mixes them; run it per app.
+**Limits.** A table that Vue Router 5 makes from files (`vue-router/auto-routes`) has nothing in code to read, so the project keeps its directories. So does one on Vue Router 3 (`new VueRouter`), whose table is one unread route, so the printed line names the framework. A page given to a function of the project (`withLayout(Orders)`) is the page and the function's file is around it; a function given two, or none and loading none, is a `dynamic page`. Pages found with `import.meta.glob` are unread. A component the app's frame (`App.vue`) shares with a single page is in that page's surface, since the frame is no route. A repository with several apps gives one inventory that mixes them; run it per app.
 
 ## React Router: route objects and `<Route>` elements
 
@@ -40,7 +40,7 @@ Measured from 2026-12-24 for ADR 0030 and issue #118. Each reader of `designscan
 - In Actual, 19 routes end in one component file that picks its content by a prop (`<NarrowAlternate name="Budget" />`). They are one surface, `/budget`, with 145 files. That follows from the rule of one page file, one surface, and it is the largest unit there.
 - The time added is reading the imports of every file, and parsing the files that hold a table and the page files it names: Coder's table names about 150.
 
-**Limits.** React Router 5 (`<Switch>`, `component=`, `render=`) is not read, and such a project keeps its directories. A page written in the file of its table has no file of its own, so it is unread (`dynamic page`). A `<Routes>` below a route whose path has no `*`, or that no route or router is seen to render, is unread. A `<Routes>` is taken for a slot when another table has a page at half or more of its addresses, so two alternative tables that mostly share theirs give the pages of the larger one; a slot at addresses of its own is read as pages. Routes added while the app runs (`patchRoutesOnNavigation`) are not looked for. A `basename` is part of the names when the source tells it, and left out when it comes from the environment.
+**Limits.** React Router 5 (`<Switch>`, `component=`, `render=`) is not read: each `<Switch>` is one unread route, and such a project keeps its directories. A page given to a wrapper or a function is the page, whether as a child, in a prop such as `element`, `component` or `render`, or as an argument. When a wrapper holds an element or a component in a prop whose name says neither page nor slot, or a child the source does not tell, the route is a `dynamic page`. A page written in the file of its table has no file of its own, so it is unread (`dynamic page`). A `<Routes>` below a route whose path has no `*`, or that no route or router is seen to render, is unread. A `<Routes>` is taken for a slot when another table has a page at half or more of its addresses, so two alternative tables that mostly share theirs give the pages of the larger one; an address that only the smaller one has is an unread route (`dynamic page`). A slot at addresses of its own is read as pages. Routes added while the app runs (`patchRoutesOnNavigation`) are not looked for. A `basename` is part of the names when the source tells it, and left out when it comes from the environment.
 
 ## React Router: `routes.ts`
 
@@ -58,7 +58,7 @@ Measured from 2026-12-24 for ADR 0030 and issue #118. Each reader of `designscan
 - `flatRoutes()` was also compared with the framework's own function, taken from the React Router repository on 2026-12-24 and run on file names alone: 60,000 made-up folders of one to seven files, with optional, escaped, pathless and splat segments. The first run gave 625 differences in 20,000 folders, all from layouts without a path that share an address. After the fix there are none.
 - The time added is parsing the page modules the table names, to see whether they show a page.
 
-**Limits.** Route files in Markdown (`.md`, `.mdx`) are no frontend files: `flatRoutes()` passes over them, and a `route()` to one is `page not found`. Tables that another package builds (`remix-flat-routes`, `autoRoutes()`) are unread. So is a `flatRoutes()` whose folder or ignored files the source does not tell, or whose globs hold a group such as `!(…)`. A page whose loader always redirects is a surface.
+**Limits.** Route files in Markdown (`.md`, `.mdx`) are no frontend files: `flatRoutes()` passes over them, and a `route()` to one is `page not found`. Tables that another package builds (`remix-flat-routes`, `autoRoutes()`, Remix's `remixRoutesOptionAdapter()`) are unread. So is a `flatRoutes()` whose folder or ignored files the source does not tell, or whose globs hold a group such as `!(…)`. A page whose loader always redirects is a surface.
 
 ## Angular
 
@@ -124,7 +124,45 @@ The same three apps with what a page's template leads to, before (the readers of
 - Monica, named as a candidate in the ticket, no longer uses Inertia: at the commit above it is Blade.
 - What the apps hold: `Route::inertia`, controllers and closures; props built before the call; `Pages/` with a glob and a `resolve` that also knows names of extensions (solidtime, which holds no extension); `pages/` with neither `resolve` nor glob, where Inertia's Vite plugin finds the page (both kits).
 - Before, all three went by directory: 93, 11 and 31 units, none of them a page.
-- 606 of 774, 69 of 90 and 141 of 178 files are in `shared`. The kits choose their layouts in the script that starts the app, so every page reaches all of them.
-- The machine was doing other work during these runs: another set of five gave solidtime 2.03 s and 2.08 s.
+- 540 of 774, 69 of 90 and 141 of 178 files are in `shared`. In solidtime 66 more were there before its Filament panel was read, whose 15 surfaces the table leaves out. The kits choose their layouts in the script that starts the app, so every page reaches all of them.
+- The machine was doing other work during these runs: another set of five gave solidtime 2.03 s and 2.08 s, and a later one, with its Filament panel read too, 1.43 s and 2.00 s.
 
 **Limits.** Seven more pages of each app (login, register, password reset and the like) belong to routes of the Fortify package and stay in `shared` as `unreached`. A page name is looked up as the server writes it, so one that `resolve` or `Inertia::transformComponentUsing` changes is found only when a file has the written name; with a `transform` in `pages` every name is a `dynamic page`. The root template is the `$rootView` of `HandleInertiaRequests`, else `app`; a `rootView()` method that chooses one is not followed.
+
+## Filament
+
+| app | Filament | commit | folder | declared | read | unread | wrong | surfaces | before | after |
+|---|---|---|---|---|---|---|---|---|---|---|
+| filamentphp/demo | 5.12.3 | 0ae999b | `.` | 52 | 52 | 0 | 0 | 22 | 0.74 s | 1.16 s |
+| pelican/panel | 5.12.7 | 889c8cb | `.` | 82 | 79 | 3 | 0 | 34 | 4.15 s | 5.94 s |
+| ploi/roadmap | 5.12.7 | c711942 | `.` | 54 | 48 | 6 | 0 | 28 | 2.24 s | 2.59 s |
+
+- The table is of the reader with Livewire's components in it (next section), which reads `/form` of the demo and `/installer` of Pelican.
+- Unread by reason: `handler not found` for three routes of Roadmap, which the next section names; `dynamic page` for the OAuth callback of Pelican and three sitemaps of Roadmap; `dynamic path` for `ListLogs` and `ViewLogs` of Pelican, whose address the package class they extend takes from the configuration. Of the panels alone, the two last are the only pages without a name.
+- **Checked.** The script compared the pages of the panels: 51, 77 and 31 addresses, each with the class of its resource and its own. The slugs in its table are the hand-read ones, the paths below them those that `getPages()` writes. The rest of the routes are Laravel's own and were not compared here.
+- The slug derivation was read in the source of Filament 5.12.7, 4.17.7 and 3.3.62. No app here is on version 3 or 4, so their rules rest on that reading and on the tests. The plural agrees with all 354 pairs in the English test of doctrine/inflector, and the singular too.
+- Two more apps, whose resources lie in one flat folder, NativePHP/nativephp.com (e137139) and solidtime (b4ee40a), gave 53 of 53 and 44 of 44 addresses. Their slugs were derived by a second implementation of the rules and not by hand.
+- What the apps hold: two and three panels, with tenants and without, a panel at the root, resources in folders of their own and in groups, relation managers, and pages to sign in with a class of the project. None has a cluster or a nested resource; the tests have both.
+- One class is in `shared` that a reader may look for in its resource: `EditItem` of Roadmap, because the page of another resource extends it.
+- Before, all three went by directory: 25, 47 and 29 units, none of them a page. After, 33 of 177, 184 of 375 and 74 of 187 files are in `shared`, 20, 123 and 46 of them `unreached`: in the demo a tool for theme previews, in Pelican the scripts that Filament publishes to `public/` and forms that a service picks while the app runs, in Roadmap the Livewire components that a computed name picks, mails and the views of Fortify's pages.
+- Times are the median of 5 runs after a warm-up, with every reader of Laravel in place.
+
+**Limits.** Pages that a package brings are not looked for: Filament's own login, profile and dashboard when no class of the project extends them, and what a plugin of a package registers. So the widgets of a panel that uses the package's dashboard are `unreached`. A panel is read only in a class that extends `PanelProvider` and is registered in the project. A resource registered with a configuration of its own (`X::make('key')`) is read as the plain resource. An address computed at run time is a `dynamic path`. Another resource or page that a class names is taken for a link, so a form borrowed through the resource that owns it stays with that resource. The theme of a panel (`viteTheme`) leads nowhere.
+
+## Livewire
+
+| app | commit | folder | declared | read | unread | wrong | surfaces | before | after |
+|---|---|---|---|---|---|---|---|---|---|
+| laravel/livewire-starter-kit | 4f798b4 | `.` | 5 | 5 | 0 | 0 | 5 | 0.38 s | 0.46 s |
+| NativePHP/nativephp.com | e137139 | `.` | 78 | 76 | 2 | 0 | 76 | 1.60 s | 2.73 s |
+| ploi/roadmap | c711942 | `.` | 23 | 17 | 6 | 0 | 15 | 2.24 s | 2.59 s |
+
+- **Declared** is the pages read plus the unread routes, as for Laravel above. The Filament panels of the last two are not counted here.
+- Unread by reason: nativephp.com has one `page not found` (`/alt-pricing` names a view that has no file; the hand reading had taken it for a page) and one `handler not found` (`/oauth/authorize`, a controller of the Passport package). Roadmap has three `handler not found` (a controller of Fortify, and two methods that a project class has from a package) and three `dynamic page` (its sitemaps, objects of a package's class). `dynamic path` occurs in none.
+- What the apps hold: three pages that are Livewire 4 files with class and template in one, under the `pages::` prefix (the starter kit); 28 class components as pages, 14 of them without a `render()`, so that their view comes from their name (nativephp.com); class components embedded in Blade pages, one of which gives a view with another name than its own, and one that embeds itself (Roadmap).
+- **Checked.** A throwaway script with line patterns of its own followed the directives, the tags, the `view()` calls and the layouts from the pages of each surface, and compared the unit of every other template and component class: 35, 303 and 99 files. 1, 2 and 12 differ, all on purpose. Two are classes that only the code of a component uses (`Logout` in the starter kit, `MarkdownEditor` in Roadmap), five are views that a schema of Filament names on Roadmap's profile page (`View::make`), and eight belong to a page of a panel or are shared with one. The script looks for none of these.
+- With the panels read too, `shared` holds 32 of 45, 232 of 537 and 74 of 187 files, of which 22, 164 and 46 are `unreached`. In the starter kit these are the pages of Fortify and the layouts it offers and does not use. In nativephp.com 116 are Blade components, 62 of them icons, and 33 are files that Filament publishes to `public/`. In Roadmap they are the `welcome.*` components, which a computed name picks, modals, mails and the views of Fortify's pages.
+- **Volt and folders.** None of the apps uses Volt, a component in a folder of its own, or the bolt that Livewire puts in front of file names. Reading them rests on Livewire's documentation and on the source of livewire/livewire 4.4.13 and 3.8.15 and livewire/volt 1.11.2; only the fixture app and the tests check it.
+- Before, all three went by directory: 5, 73 and 29 units, none of them a page. Times are the median of 5 runs after a warm-up, with the panels read too.
+
+**Limits.** A component with a computed name leads nowhere. Names, folders and namespaces are read from `config/livewire.php` and from the calls in service providers, when they are plain. Components that a package registers, Flux's among them, are not in the project. A component opened by an event in the browser (`openModal`) is not tied to the page that sends it. `@volt` inside a page is a part of that page's file.

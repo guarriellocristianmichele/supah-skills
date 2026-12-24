@@ -1,0 +1,402 @@
+"""The pages of Filament's panels, for the versions 3 to 5: what a panel provider registers, and the address that
+Filament gives each resource and page. Stdlib only.
+
+read() gives a Declared for each page as routing.py does for the route files, its handler a Screen: the classes that draw
+it, that of the resource first, so that the pages of one resource are one surface. The form, table, widgets and relation
+managers follow from there (reach.py).
+"""
+import fnmatch
+import posixpath
+import re
+from collections import namedtuple
+
+from laravel import routing
+from laravel.app import DEEPEST, bare
+from laravel.handlers import MOST_FOLLOWED, Body, argument, called, calls, of_method, own_method
+from laravel.php import MEMBER_OF, Expr
+from laravel.returns import returned_exprs
+from laravel.words import kebab, plural, plural_studly, singular
+
+# What a page shows. files: of its classes, the one that stands for its surface first. beside: what its code does not
+# name. reason: why its classes are not known, or None.
+Screen = namedtuple("Screen", "files beside reason", defaults=((), None))
+# What a class says of itself. text: a string, "" when it says nothing, None when that cannot be told. at: the Expr
+# that says it, or None.
+Said = namedtuple("Said", "text at")
+# The resource that another sits below. cls: its Class, None when it is not one of the project. parameter: of the route
+# between them, or None. at: the Expr that names it, or None.
+Parent = namedtuple("Parent", "cls parameter at")
+
+RESOURCE, PAGE, CLUSTER = "resource", "page", "cluster"
+RESOURCE_PAGE, SIMPLE_PAGE = "page of a resource", "simple page"  # a page of the second kind is not found in a folder
+RESOURCES, PAGES = "resources", "pages"
+DASHBOARD = "Filament\\Pages\\Dashboard"
+# the classes of Filament that a page can extend -> the slug they give it, None for one made from its name
+SLUGS = {"Filament\\Pages\\Page": None, "Filament\\Pages\\SettingsPage": None, DASHBOARD: "/",
+         "Filament\\Auth\\Pages\\EditProfile": "profile", "Filament\\Pages\\Auth\\EditProfile": "profile",
+         "Filament\\Pages\\Tenancy\\EditTenantProfile": "profile", "Filament\\Pages\\Tenancy\\RegisterTenant": "new"}
+HIDDEN = [name for name, slug in SLUGS.items() if slug == "profile"]  # $isDiscovered is false in them
+KINDS = {"Filament\\Resources\\Resource": RESOURCE, "Filament\\Clusters\\Cluster": CLUSTER,
+         **{name: PAGE for name in SLUGS if not name.endswith("RegisterTenant")}}
+# the classes a package's own class can be taken for, by its name
+GUESSES = ((re.compile(r".*\\Resources\\(?:.*\\)?Pages\\.*"), RESOURCE_PAGE), (re.compile(r".*Resource"), RESOURCE),
+           (re.compile(r".*\\Pages\\.*|.*(?:Page|Dashboard)"), PAGE), (re.compile(r".*Cluster"), CLUSTER))
+KNOWN = ("Filament\\", "Illuminate\\", "Livewire\\")  # no class of theirs that is not above is one of these
+DISCOVERS = {"discoverresources": (RESOURCES,), "discoverpages": (PAGES,), "discoverwidgets": ("widgets",),
+             "discoverclusters": (PAGES, RESOURCES)}
+FOUND_AS = {RESOURCES: RESOURCE, PAGES: PAGE}
+GROUPS = ("routes", "authenticatedroutes", "tenantroutes", "authenticatedtenantroutes")
+CONDITIONS = ("when", "unless", "tap")  # they give the panel to a closure
+# the call that sets a page -> the place and name of its class, the call that sets the folder of its address and the
+# usual one, the call that sets its last part and the usual one
+SIGN_IN = (
+    ("login", 0, "action", None, "", "loginrouteslug", "login"),
+    ("registration", 0, "action", None, "", "registrationrouteslug", "register"),
+    ("passwordreset", 0, "requestAction", "passwordresetrouteprefix", "password-reset", "requestpasswordresetrouteslug",
+     "request"),
+    ("passwordreset", 1, "resetAction", "passwordresetrouteprefix", "password-reset", "resetpasswordrouteslug", "reset"),
+    ("emailverification", 0, "promptAction", "emailverificationrouteprefix", "email-verification",
+     "emailverificationpromptrouteslug", "prompt"),
+    ("multifactorauthentication", 1, "setUpRequiredAction", "multifactorauthenticationrouteprefix",
+     "multi-factor-authentication", "setuprequiredmultifactorauthenticationrouteslug", "set-up"))
+# the methods that give an address when a class overrides them, the one that wins first
+SLUG_METHODS = {RESOURCE: ("getRoutePrefix", "getSlug", "getDefaultSlug", "resolveDefaultSlug"),
+                PAGE: ("getRoutePath", "getSlug", "getDefaultSlug")}
+OPTIONAL = re.compile(r"/?\{\w+\?\}")
+
+
+def read(app):
+    """[Declared] of the panels that an App registers, the last one for an address, as Laravel keeps it."""
+    panels = [cls for source in routing.providers(app) for cls in source.classes.values()
+              if not cls.abstract and app.base(cls) == routing.PANEL]
+    routes = [route for cls in panels for route in _Panel(app, cls).routes()]
+    return list({(r.file, r.line, r.written) if r.path is None else (r.domain, r.path): r for r in routes}.values())
+
+
+def kind(app, cls):
+    """What a class is to Filament: RESOURCE, PAGE, CLUSTER, RESOURCE_PAGE, SIMPLE_PAGE, or None."""
+    base = app.base(cls)
+    if not base or base in KINDS:
+        return KINDS.get(base)
+    if base.startswith("Filament\\Resources\\Pages\\"):
+        return RESOURCE_PAGE
+    if base.startswith(("Filament\\Pages\\", "Filament\\Auth\\Pages\\")):
+        return SIMPLE_PAGE
+    return None if base.startswith(KNOWN) else next((k for name, k in GUESSES if name.fullmatch(base)), None)
+
+
+def is_linked(app, name):
+    """True for a class that is named to link to it: a resource or a page."""
+    cls = app.find(name)
+    return bool(cls) and kind(app, cls) not in (None, CLUSTER)
+
+
+class _Panel:
+    """What the panel() of a provider registers. given: {method in lower case: (the Scope of its arguments, them)}, of
+    the last call. found: {RESOURCES, PAGES or "widgets": {name: Class}}."""
+
+    def __init__(self, app, cls):
+        self.app, self.version = app, app.version("filament/filament") or 5
+        self.given, self.groups, self.out = {}, [], []
+        self.found = {RESOURCES: {}, PAGES: {}, "widgets": {}}
+        self.entered = 0
+        body = of_method(app, cls, "panel")
+        if body and body.params:
+            self.walk(body, {"$" + body.params[0].name})
+
+    # --- what panel() does
+
+    def walk(self, body, held, depth=0):
+        """Read the calls on the panel in a Body. held: the variables that hold it."""
+        self.entered += 1
+        if self.entered > MOST_FOLLOWED or depth > DEEPEST:
+            return
+        source, scope, i = body.code.source, body.scope, body.code.start
+        while i < min(body.code.end, len(source.tokens)):
+            token, before = source.tokens[i], source.text(i - 1)
+            chain, after = (), i + 1
+            if token.text in held and source.text(i + 1) in MEMBER_OF:
+                if before == "=":
+                    held.add(source.text(i - 2))
+                chain, after = routing.chain_of(source, i + 1)
+            elif token.kind == "name" and before in MEMBER_OF and source.text(i + 1) == "(":
+                given = source.arguments(i + 1)
+                panels = [place for place, e in enumerate(given) if e.end - e.start == 1 and source.text(e.start) in held]
+                if panels:  # parent::panel($panel), or a method of its own
+                    on = source.text(i - 2).lower()
+                    method = own_method(self.app, scope, "static" if on == "$this" else on, token.text)
+                    if method and method.body:
+                        names = {"$" + p.name for place, p in enumerate(method.params) if place in panels}
+                        self.walk(called(self.app, scope.cls, method, scope, given), names, depth + 1)
+                    chain, after = routing.chain_of(source, source.skip(i + 1))
+            for _, name, arguments in chain:
+                self.call(scope, name, arguments, depth)
+            i = after if chain else i + 1
+
+    def call(self, scope, name, given, depth):
+        first = given[0] if given else None
+        if name in CONDITIONS:
+            for closure in filter(None, map(routing.closure_of, given)):
+                self.walk(Body(scope, closure[1], closure[0]), {"$" + p.name for p in closure[0][:1]}, depth + 1)
+        elif name in self.found and first:
+            values = scope.strings(first)
+            for cls in filter(None, map(self.app.find, values.strings)):
+                self.found[name][cls.name] = cls
+            if not values.whole and name != "widgets":
+                self.miss(first, "dynamic page")
+        elif name in DISCOVERS:
+            self.discover(scope, DISCOVERS[name], argument(given, 0, "in"), argument(given, 1, "for"))
+        elif name in ("plugin", "plugins") and first:
+            for _, value in scope.items(first) or [(None, first)]:
+                self.plugin(scope, value, depth)
+        elif name in GROUPS and first:
+            self.groups.append((name, scope, first))
+        else:
+            self.given[name] = scope, given
+
+    def plugin(self, scope, expr, depth):
+        """Read what a plugin of the project registers. One of a package adds pages of its own, which are not looked for."""
+        source, a, _ = bare(expr)
+        cls = self.app.find(scope.class_named(source.text(a + (source.text(a).lower() == "new"))))
+        body = cls and of_method(self.app, cls, "register")
+        if body and body.params:
+            self.walk(body, {"$" + body.params[0].name}, depth + 1)
+
+    def discover(self, scope, wanted, folder, namespace):
+        """Find the classes below a folder, as Filament does: those that can be made and do not hide."""
+        path, namespace = scope.path(folder), scope.one(namespace)
+        if not path or namespace is None:
+            if folder and wanted != ("widgets",):
+                self.miss(folder, "dynamic page")
+            return
+        for place in self.places(path):
+            for file in self.app.files(place, ".php"):
+                source, name = self.app.source(file), file[len(place) + 1:-len(".php")].replace("/", "\\")
+                cls = source and source.classes.get(name.rpartition("\\")[2].lower())
+                if not cls or cls.abstract or "*" not in namespace and cls.name != namespace.strip("\\") + "\\" + name:
+                    continue
+                for each in wanted:
+                    if (each == "widgets" or kind(self.app, cls) == FOUND_AS[each]) and not self.hides(cls):
+                        self.found[each][cls.name] = cls
+
+    def places(self, path):
+        """The folders a path stands for, each `*` in it the name of one."""
+        found = [""]
+        for part in path.split("/"):
+            names = {f: [part] if "*" not in part else fnmatch.filter(sorted(self.app.listing(f or ".")), part)
+                     for f in found}
+            found = [posixpath.join(f, name) for f in found for name in names[f]]
+        return found
+
+    def hides(self, cls):
+        """True for a class whose $isDiscovered is false."""
+        declared = self.app.property(cls, "isDiscovered")
+        if not declared:
+            return self.app.base(cls) in HIDDEN
+        expr = declared[1]
+        return bool(expr) and expr.source.written(expr.start, expr.end).lower() == "false"
+
+    # --- the pages and their addresses
+
+    def routes(self):
+        """[Declared], in the order Filament registers them."""
+        root, domain = self.set("path"), self.host("domain") or self.host("domains")
+        inner, inner_domain = root, domain  # what a panel with a tenant keeps below it
+        if "tenant" in self.given and self.set("tenant") != "":
+            inner_domain = self.host("tenantdomain")
+            if not inner_domain:
+                inner, inner_domain = _join(root, self.set("tenantrouteprefix"), "{tenant}"), domain
+        for name, scope, routes in self.groups:
+            self.out += routing.within(self.app, scope, routes,
+                                       *((inner, inner_domain) if "tenant" in name else (root, domain)))
+        self.sign_in(root, domain)
+        for name, path, on in (("profile", root, domain), ("tenantregistration", root, domain),
+                               ("tenantprofile", inner, inner_domain)):
+            cls, expr = self.set_class(name, 0, "page")
+            if cls:
+                self.page(cls, path, on)
+            elif expr:
+                self.miss(expr, "dynamic page")
+        for cls in self.found[PAGES].values():
+            if kind(self.app, cls) == PAGE:
+                self.page(cls, inner, inner_domain)
+        for cls in self.found[RESOURCES].values():
+            if kind(self.app, cls) == RESOURCE:
+                self.resource(cls, inner, inner_domain)
+        return self.out
+
+    def set(self, name, usual=""):
+        """The string a call of the panel sets, usual without the call, None when it cannot be told."""
+        scope, given = self.given.get(name, (None, ()))
+        return scope.one(given[0]) if given else usual
+
+    def host(self, name):
+        """The first host a call of the panel sets, as written when it cannot be told, or None."""
+        scope, given = self.given.get(name, (None, ()))
+        return next(filter(None, scope.strings(given[0]).strings), routing.as_written(given[0])) if given else None
+
+    def set_class(self, name, place, parameter):
+        """(the Class that a call of the panel sets, None when it is not one of the project, and the Expr that names it
+        when that cannot be told or it is one)."""
+        scope, given = self.given.get(name, (None, ()))
+        expr = argument(given, place, parameter)
+        named = scope.one(expr) if expr else ""
+        cls = self.app.find(named) if named else None
+        return cls, expr if cls or named is None else None
+
+    def add(self, path, domain, at, screen, written=None):
+        """Add what the address path shows. at: the Expr or the Class that says so."""
+        source, place = at.source, at.start if isinstance(at, Expr) else at.at
+        written = written or (routing.as_written(at) if isinstance(at, Expr) else _short(at))
+        self.out.append(routing.Declared(path, written, "panel", screen, domain, source.path, source.line(place)))
+
+    def miss(self, at, reason=None, written=None):
+        """Add what has no address that can be told."""
+        self.add(None, None, at, Screen((), reason=reason), written)
+
+    def sign_in(self, root, domain):
+        """The pages of SIGN_IN, those that a class of the project shows."""
+        for call, place, parameter, folder_set, folder, slug_set, slug in SIGN_IN:
+            cls, expr = self.set_class(call, place, parameter)
+            if not expr or call == "multifactorauthentication" and not self.asks_for_two_factors():
+                continue
+            path = _join(root, self.set(folder_set, folder), self.set(slug_set, slug))
+            self.add(path, domain, expr, Screen((cls.source.path,)) if cls else Screen((), reason="dynamic page"), call)
+
+    def asks_for_two_factors(self):
+        _, given = self.given["multifactorauthentication"]
+        asked = self.given.get("requiresmultifactorauthentication", (None, None))[1]
+        expr = argument(given, 2, "isRequired") if asked is None else asked[0] if asked else None
+        return routing.as_written(expr).lower() != "false" if expr else asked is not None
+
+    def page(self, cls, root, domain):
+        """Add a page that is no part of a resource."""
+        path = self.below(cls)
+        if path.text is None or root is None:
+            return self.miss(path.at or cls, written=path.text)
+        beside = ()
+        if self.app.base(cls) == DASHBOARD and not self.app.method(cls, "getWidgets"):  # it shows those of the panel
+            beside = tuple(widget.source.path for widget in self.found["widgets"].values())
+        return self.add(_join(root, path.text), domain, cls, Screen((cls.source.path,), beside))
+
+    def resource(self, cls, root, domain):
+        """Add the pages of a resource, that at its own address first."""
+        path, (pages, known) = self.below(cls), self.pages(cls)
+        if (path.text is None or root is None) and (pages or not known):
+            return self.miss(path.at or cls, written=path.text)
+        if not known:
+            self.add(_join(root, path.text), domain, cls, Screen((), reason="dynamic page"))
+        own = next((p for p in pages if p[0] is not None and not OPTIONAL.sub("", p[0]).strip("/")), None)
+        for end, page, expr in ([("", *own[1:])] if own else []) + [p for p in pages if p[0] is None or p[0].strip("/")]:
+            screen = Screen((cls.source.path, *([page.source.path] if page else ())))
+            if end is None:
+                self.miss(expr)
+            else:
+                self.add(_join(root, path.text, end), domain, expr, screen)
+        return None
+
+    def pages(self, cls):
+        """([(the path below the resource or None, the Class or None, the Expr of the path)] that a resource lists,
+        False when it can have others)."""
+        body = of_method(self.app, cls, "getPages") or of_method(self.app, cls, "getDefaultPages")
+        own = self.app.base(cls) in KINDS  # it inherits none
+        if not body:
+            return [], own
+        out, known = [], True
+        for call in calls(self.app, body):
+            if call.name == "route" and call.on and call.arguments:
+                out.append((call.scope.one(call.arguments[0]), self.app.find(call.on), call.arguments[0]))
+            elif call.name == "getPages" and call.on and not self.app.find(call.on):
+                known = own
+        return out, known and (bool(out) or all(body.scope.items(e) == [] for e in returned_exprs(body.code)))
+
+    def below(self, cls, depth=0):
+        """The Said of the path of a page or a resource below its panel: its cluster or its parent, then its slug."""
+        slug, parent = self.slug(cls), self.parent(cls)
+        if parent:
+            above = self.below(parent.cls, depth + 1) if parent.cls and depth < DEEPEST else Said(None, parent.at)
+            if above.text is None or parent.parameter is None:
+                return Said(None, above.at or parent.at)
+            return slug if slug.text is None else Said("%s/{%s}/%s" % (above.text, parent.parameter, slug.text), None)
+        cluster = self.said(cls, ("getCluster",), "cluster")
+        if cluster.text == "":
+            return slug
+        found = cluster.text and self.app.find(cluster.text)
+        above = self.slug(found) if found else Said(None, cluster.at)
+        return Said(None, cluster.at) if above.text is None else \
+            slug if slug.text is None else Said(above.text + "/" + slug.text, None)
+
+    def parent(self, cls):
+        """The Parent of a resource that sits below another, or None."""
+        if kind(self.app, cls) != RESOURCE:
+            return None
+        named, parameter = self.said(cls, ("getParentResource",), "parentResource"), None
+        registration = of_method(self.app, cls, "getParentResourceRegistration")
+        for call in calls(self.app, registration) if registration else ():
+            if call.name == "asParent" and call.on:
+                named = Said(call.on, None)
+            elif call.name == "inverseRelationship" and call.arguments:
+                parameter = call.scope.one(call.arguments[0])
+        if named.text == "":
+            return None
+        found = named.text and self.app.find(named.text)
+        if found and not parameter:
+            model = self.said(found, ("getModel",), "model").text
+            parameter = _before(_short(found), "Resource") if model == "" else model and model.rpartition("\\")[2]
+        return Parent(found, parameter and kebab(singular(parameter), "_"), named.at)
+
+    def slug(self, cls):
+        """The Said of the last part of an address, written or made from the name of the class."""
+        what, base, name = kind(self.app, cls), self.app.base(cls), _short(cls)
+        said = self.said(cls, SLUG_METHODS.get(what, SLUG_METHODS[PAGE]), "routePath" if base == DASHBOARD else "slug")
+        if said.text is None or said.text.strip():
+            return said
+        if base not in KINDS and base not in SLUGS:  # of a package, which can give it one
+            return Said(None, None)
+        if what == RESOURCE:
+            return Said(_of_resource(cls.name, self.version), None)
+        return Said(SLUGS.get(base) or _slug(_before(name, "Cluster") if what == CLUSTER else name), None)
+
+    def said(self, cls, methods, name):
+        """The Said of a class that overrides one of methods, else of its property."""
+        for method in methods:
+            body = of_method(self.app, cls, method)
+            if body:
+                exprs = list(returned_exprs(body.code))
+                strings = {body.scope.one(e) for e in exprs}
+                return Said(strings.pop() if len(strings) == 1 else None, exprs[0] if exprs else None)
+        scope, expr = self.app.property(cls, name) or (None, None)
+        return Said(scope.one(expr), expr) if expr else Said("", None)
+
+
+def _of_resource(name, version):
+    """The slug Filament makes from the full name of a resource. Since version 4 a folder named after the resource
+    counts once."""
+    folders, _, short = name.rpartition("\\")
+    inside = name.rpartition("\\Resources\\")[2] if "\\Resources\\" in name else short
+    own = _before(short, "Resource")
+    if version < 4:
+        text = plural(_before(inside, "Resource"))
+    elif folders and plural_studly(own) == folders.rpartition("\\")[2]:
+        text = inside.rpartition("\\")[0] or folders.rpartition("\\")[2]
+    else:
+        text = plural_studly(_before(inside, "Resource"))
+    return "/".join(map(_slug, text.split("\\")))
+
+
+def _short(cls):
+    return cls.name.rpartition("\\")[2]
+
+
+def _before(text, last):
+    """The text before the last place that reads last, all of it without one."""
+    return text.rpartition(last)[0] if last in text else text
+
+
+def _slug(name):
+    return kebab(name).replace("_", "-").strip("-")
+
+
+def _join(*parts):
+    """The path of several parts, or None when one of them cannot be told."""
+    return None if None in parts else routing.full("/".join(parts))

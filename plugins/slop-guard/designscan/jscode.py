@@ -16,7 +16,7 @@ import posixpath
 import re
 from collections import namedtuple
 
-EXTS = {".js", ".jsx", ".ts", ".tsx", ".mjs"}
+EXTS = {".js", ".jsx", ".ts", ".tsx", ".mjs", ".mts"}
 MAX_DEPTH = 80  # nested expressions, or values that lead to one another; each one is up to seven Python frames
 MAX_STEPS = 500000  # values followed in one project
 
@@ -992,7 +992,7 @@ class Sources:
         """The Module of a script, or None for a file of another type."""
         if path not in self.modules:
             ext = posixpath.splitext(path)[1]
-            self.modules[path] = Module(self.read(path), ext == ".ts") if ext in EXTS else None
+            self.modules[path] = Module(self.read(path), ext in (".ts", ".mts")) if ext in EXTS else None
         return self.modules[path]
 
     @bounded

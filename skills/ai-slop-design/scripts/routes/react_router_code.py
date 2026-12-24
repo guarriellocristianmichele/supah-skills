@@ -313,10 +313,10 @@ class _Reader:
         and is no page. Gives the addresses that the tables answer at."""
         self.placed.update(tables)
         self.places += len(tables)
-        addresses = {i: [own for _, own in self.addresses(self.found[i].nodes, bases[i], bases[i])] for i in tables}
+        addresses = {i: {own for _, own in self.addresses(self.found[i].nodes, bases[i], bases[i])} for i in tables}
         given, slots = set(), []
         for i in sorted(tables, key=lambda i: (self.found[i].base is None, -len(addresses[i]))):
-            if self.found[i].base is None and 2 * len(given.intersection(addresses[i])) >= len(addresses[i]) > 0:
+            if self.found[i].base is None and 2 * len(given & addresses[i]) >= len(addresses[i]) > 0:
                 slots.append(i)
             else:
                 given.update(addresses[i])

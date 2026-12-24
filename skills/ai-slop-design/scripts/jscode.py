@@ -1,10 +1,11 @@
 """JavaScript and TypeScript values for the route readers: literals, calls, imports and exports. Stdlib only.
 
 A reader asks two things. A Module is one file: uses() finds the calls it makes to a function of a package, calls()
-those to a function or a method by its name, and imports() the files it names. Sources is the project: it follows a node
-to the value it stands for, through constants, enums, object literals, functions that only return a value, imports and
-re-exports. Nothing is run and nothing is guessed: what cannot be told from the source stays a node that is no string,
-no array and no object. No framework is known here.
+those to a function or a method by its name, decorated() and of_type() what a decorator or a type is given to, and
+imports() the files it names. Sources is the project: it follows a node to the value it stands for, through constants,
+enums, object literals, functions that only return a value, imports and re-exports. Nothing is run and nothing is
+guessed: what cannot be told from the source stays a node that is no string, no array and no object. No framework is
+known here.
 
 A file that is not valid JavaScript is read as far as it goes. Reading is bounded: nested expressions by MAX_DEPTH, the
 whole project by MAX_STEPS, so a hostile file ends in a value that is not known, not in a crash or a long wait.
@@ -79,7 +80,7 @@ class Module:
     def __init__(self, text, typed=False):
         self.text, self.typed = text, typed  # typed: `<T>` opens a type here, not an element
         self.tokens, self.pair, self.block = [], {}, []
-        self.depth, self.parsed, self.called = 0, {}, {}
+        self.depth, self.parsed, self.called, self.placed = 0, {}, {}, {}
         self._lex()
         self.newlines = [m.start() for m in re.finditer("\n", text)]
         self.names = {}  # name -> [(start of its scope, end, what it holds)]: a token index, a node or None
@@ -96,9 +97,17 @@ class Module:
     def calls(self, name):
         """The calls to a function or a method of this name, in order: `name(…)` and `x.name(…)`."""
         if name not in self.called:
-            self.called[name] = [node for i in range(len(self.tokens)) if self.word(i) == name
-                                 and self.word(i - 1) != "function" for node in self._called(i)]
+            self.called[name] = [node for i in self._places(name) if self.word(i - 1) != "function"
+                                 for node in self._called(i)]
         return self.called[name]
+
+    def _places(self, name):
+        """The tokens that are this name."""
+        if not self.placed:
+            for i, token in enumerate(self.tokens):
+                if token.kind == "name":
+                    self.placed.setdefault(token.text, []).append(i)
+        return self.placed.get(name, ())
 
     def _called(self, i):
         """The Call whose function is named by token i, in a list, or an empty one."""
@@ -136,6 +145,32 @@ class Module:
             before = i - 1 - (self.word(i - 1) == "(" and self.word(i - 2) in ("import", "require"))
             if token.kind == "string" and self.word(before) in ("from", "import", "require"):
                 found.append(self._string(token))
+        return found
+
+    def decorated(self, call):
+        """The class that a decorator stands before, `@Component({…}) export class A {}`, or None. call: the decorator's."""
+        i = bisect.bisect_left(self.tokens, call.end, key=lambda token: token.start)
+        while self.word(i) == "@":
+            i = self._chain(i + 1, len(self.tokens))[1]
+        while self.word(i) in ("export", "default", "declare", "abstract"):
+            i += 1
+        return self._node(i) if self.word(i) == "class" else None
+
+    def of_type(self, name):
+        """The values this file declares with the type name or an array of it, or gives it with `as` or `satisfies`."""
+        found = []
+        for i in self._places(name):
+            before, after = i - 1, i + 1
+            while self.word(before) in ("<", "Array", "ReadonlyArray", "readonly"):
+                before -= 1
+            while self.word(after) in ("[", "]", ">"):
+                after += 1
+            if self.word(before) == ":" and self.word(after) == "=":
+                found.append(self._node(after + 1))
+            elif self.word(before) in ("as", "satisfies"):
+                before -= 2 * (self.word(before - 1) == "const")
+                if self.word(before - 1) in ("]", "}") and before - 1 in self.pair:
+                    found.append(self._node(self.pair[before - 1]))
         return found
 
     def value(self, name, pos):
@@ -816,6 +851,7 @@ class Sources:
     def __init__(self, read, resolve):
         self.read, self.resolve = read, resolve
         self.modules, self.steps, self.asked = {}, 0, []
+        self.barrels, self.holders = {}, {}  # file -> what _starred() found, (file, export) -> what _holder() found
         self.pushes = {}  # file -> [(what a push in it adds to, the values it adds)]
         self.crossed = set()  # (file, the file an import of it led to) for each import followed
 
@@ -852,26 +888,43 @@ class Sources:
             at = found
         return at
 
-    def _exported(self, at, seen=()):
+    def _exported(self, at):
         """The At an import leads to: the export's node, or the whole file."""
         node = at.node
-        missing = At(at.path, Missing(node.start, node.end, node.source))
         path = self.resolve(node.source, at.path) if node.source else None
-        if path is None:
-            return missing
-        module = self.module(path)
-        value = module and module.export(node.name)
-        if value or module is None or not module.exports and not module.stars:
+        module = path and self.module(path)
+        if path and (module is None or not module.exports and not module.stars):
             self.crossed.add((at.path, path))
-            return At(path, value)
-        self.steps += 1
-        if node.name != "default" and path not in seen and len(seen) < MAX_DEPTH and self.steps < MAX_STEPS:
-            for star in module.stars:
-                found = self._exported(At(path, star._replace(name=node.name)), (*seen, path))
-                if not isinstance(found.node, Missing):
-                    self.crossed.add((at.path, path))
-                    return found
-        return missing
+            return At(path, None)
+        file = path and self._holder(path, node.name)
+        if not file:
+            return At(at.path, Missing(node.start, node.end, node.source))
+        found = At(file, self.module(file).export(node.name))
+        while file != path:
+            self.crossed.add((self.barrels[path][file], file))
+            file = self.barrels[path][file]
+        self.crossed.add((at.path, path))
+        return found
+
+    def _holder(self, path, name):
+        """The file that holds an export of path: itself, or one it gives on with `export *`. None when none does."""
+        if (path, name) not in self.holders:
+            files = [path] if name == "default" else self._starred(path)
+            self.holders[path, name] = next((f for f in files if (m := self.module(f)) and m.export(name)), None)
+        return self.holders[path, name]
+
+    def _starred(self, path):
+        """{file: the one that gives on its exports with `export *`} of a barrel and all it gives on, itself first."""
+        if path not in self.barrels:
+            found, todo = {}, [(path, None)]
+            while todo:
+                file, by = todo.pop()
+                if file not in found:
+                    found[file], module = by, self.module(file)
+                    targets = [self.resolve(star.source, file) for star in module.stars] if module else []
+                    todo += [(target, file) for target in reversed(targets) if target]
+            self.barrels[path] = found
+        return self.barrels[path]
 
     def _result(self, at):
         """What a call gives back, when the source of the function says so."""

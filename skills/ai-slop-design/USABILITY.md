@@ -9,7 +9,16 @@ Every rule gets one answer on every surface, with evidence someone else can chec
 - `pass`: the surface meets the rule, or a keep reason excuses it. Evidence: file and line, a measure or a screenshot; for a kept trait, the reason and what it rests on.
 - `defect`: the surface breaks the rule. Evidence as for `pass`. It is also a finding.
 - `n/a`: the rule does not reach this surface (its **Applies** line, or the category's line under Usability exceptions in `CATEGORIES.md`). Evidence: which of the two.
-- `not judged`: nobody could tell. Evidence: the reason, such as `render not checked`.
+- `not judged`: nobody could tell. Evidence: one of the reasons below, word for word, then ` · ` and any detail (`page did not open · sign-in`).
+
+| reason | when | what can settle it |
+|---|---|---|
+| `render not checked` | the rule needs the page and nobody opened it: no browser, no address, or outside the sample | a browser |
+| `page did not open` | it was tried and showed a sign-in, an error or another page | a browser, once the page opens |
+| `page did not show it` | the page was open and its part still could not be seen | a person, or a change to the page |
+| `too little data` | the list was empty or nearly so (Too little data, below) | an environment with realistic data |
+| `source did not show it` | the code that decides is outside the repository, such as a packaged component or another team's API | the owner of that code |
+| `worker failed` | the surface was not judged at all | the next audit |
 
 **Render** decides what source alone may answer:
 
@@ -22,6 +31,17 @@ The `shared` unit has no page: there a `yes` or `part` rule is `n/a` unless sour
 **Keep** reasons are `content`, `a11y`, `vendor`, and `brief` for an explicit line in the brief. `brand` is never one.
 
 **Threshold** holds a number only where a source gives it as a limit. Under `none`, report what you measured as evidence and judge it.
+
+## Too little data
+
+A list in a development environment is often empty, and a page without records cannot show how it works with them. No source gives the number of records a judgment needs, so the cut is this project's choice and only withholds answers:
+
+- **Empty** (`records` in `MEASURE.md` is 0 and the screenshot shows none): every rule whose **Render** line is `yes` or `part` is `not judged` with `too little data`.
+- **Nearly empty** (`endsInFirstScreen` is true at 1440x900 and there is no further page): `lost-state`, `missing-state` and `unclear-page` are `not judged` with `too little data`, since the place to return to, the time and what needs attention only show with more. The other rules are answered from the records there are.
+
+A defect that the page or the source already shows stands in both cases. The short list is no ground for `n/a` or for a `content` keep reason: those rest on a limit the source shows.
+
+Once the pages of the run have been opened, ask once with options about every such list together: the address of an environment with realistic data; the user fills this one and says when; or go on without. With one of the first two, open those pages again and measure them. The data is the user's to make: create, edit or delete no record, and run no seeder.
 
 ## Findings
 

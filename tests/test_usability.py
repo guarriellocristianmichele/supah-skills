@@ -14,6 +14,13 @@ ANSWERS = ("pass", "defect", "n/a", "not judged")
 ROW = "| surface | rule | answer | evidence | commit |"
 REPORT_LINE = ("`Usability: 7 defects on 4 surfaces; 12 answers not judged: render not checked (/orders, /users), "
                "worker failed (/reports)`")
+# why a rule is `not judged`, word for word: the report groups by it and a re-run reads it (USABILITY.md, Answers)
+REASONS = ("render not checked", "page did not open", "page did not show it", "too little data",
+           "source did not show it", "worker failed")
+# measure in MEASURE.md: the fields of the snippet's result that carry it
+MEASURES = {"First result": ("firstResult", "firstResultScreens", "fieldsBefore"), "List length": ("records", "lengthScreens"),
+            "Sizes and weights": ("type", "firstRecord"), "Gaps between siblings": ("inside", "between"),
+            "Time": ("page", "slowestCall")}
 # the only numbers a source gives as a limit (spec #108, Rules); every other rule reports its measure
 THRESHOLDS = {"missing-pagination": "3 to 4 screens", "unclear-page": "one primary action", "missing-state": "1 second"}
 
@@ -169,6 +176,98 @@ class Audit(unittest.TestCase):
             for rule in re.findall(r"usability · ([a-z-]+)", design(name)):
                 with self.subTest(file=name):
                     self.assertIn(rule, RULES)
+
+
+class Sample(unittest.TestCase):
+    """Which pages an audit opens, what it measures there and what it leaves unanswered (AUDIT.md step 8, MEASURE.md)."""
+
+    def test_the_sample_adds_up_to_five_routes_with_growing_lists_found_through_their_answers(self):
+        sample = step(8, "Render a sample")
+        self.assertIn("one route per category", sample)
+        self.assertIn("five routes with the most hits", sample)
+        self.assertRegex(sample, r"up to five more routes with a \*\*growing list\*\*")
+        self.assertRegex(sample, r"\*\*growing list\*\*[^.]*`missing-pagination`")
+
+    def measures(self):
+        """{measure: (field cell, rules cell, evidence cell)} from MEASURE.md's table."""
+        rows = [[c.strip() for c in line.strip("|").split("|")] for line in section(design("MEASURE.md"), "Measures").splitlines()
+                if line.startswith("|")]
+        return {row[0]: row[1:] for row in rows[2:]}
+
+    def snippet(self):
+        return section(design("MEASURE.md"), "Snippet").split("```js\n", 1)[1].split("\n```", 1)[0]
+
+    def test_every_measure_names_the_snippet_fields_the_rules_it_serves_and_the_words_of_its_evidence(self):
+        self.assertIn("`MEASURE.md` (in this folder)", step(8, "Render a sample"))
+        self.assertEqual({name: tuple(re.findall(r"`(\w+)`", row[0])) for name, row in self.measures().items()}, MEASURES)
+        for name, (fields, rules, evidence) in self.measures().items():
+            with self.subTest(name):
+                for field in re.findall(r"`(\w+)`", fields):
+                    self.assertRegex(self.snippet(), r"\b%s\b" % field)
+                self.assertLessEqual(set(re.findall(r"`([a-z-]+)`", rules)), set(RULES))
+                self.assertRegex(evidence, r"^`.+`$")
+
+    def test_two_runs_measure_at_the_same_sizes_before_anything_is_touched(self):
+        take = section(design("MEASURE.md"), "Take them")
+        self.assertIn("1440x900", take)
+        self.assertIn("390x844", take)
+        self.assertIn("before any scroll, filter or click", take)
+
+    def test_a_measure_is_evidence_and_no_number_makes_a_defect_of_its_own(self):
+        text = design("MEASURE.md")
+        self.assertIn("A measure is evidence, never a limit", text)
+        self.assertNotRegex(section(text, "Measures"), r"(?i)at least|at most|more than|less than|above|below \d|under \d")
+
+    def test_the_snippet_returns_no_text_of_the_page(self):
+        self.assertIn("no text of the page", design("MEASURE.md"))
+        self.assertNotRegex(self.snippet(), r"textContent|innerText|outerHTML|innerHTML")
+
+    def test_reasons_for_not_judged_have_one_wording_each(self):
+        table = re.findall(r"^\| `([^`]+)` \|", section(design("USABILITY.md"), "Answers"), re.M)
+        self.assertEqual(tuple(table), REASONS)
+        named = re.findall(r"([a-z ]+) \(/", REPORT_LINE.split("not judged:")[1])
+        self.assertLessEqual({n.strip() for n in named}, set(REASONS))
+        for name in ("AUDIT.md", "UNREAD.md", "MEASURE.md", "USABILITY.md"):
+            for reason in re.findall(r"`not judged` with `([^`]+)`", design(name)):
+                with self.subTest(file=name, reason=reason):
+                    self.assertIn(reason, REASONS)
+
+    def test_a_list_with_too_little_data_leaves_its_rules_not_judged_and_no_record_is_written(self):
+        data = section(design("USABILITY.md"), "Too little data")
+        self.assertIn("`not judged` with `too little data`", data)
+        for case in ("**Empty**", "**Nearly empty**"):
+            self.assertIn(case, data)
+        waiting = {name for name, fields in usability_rules().items() if fields["Render"] != "no"}
+        nearly = set(re.findall(r"`([a-z-]+)`", data.split("**Nearly empty**", 1)[1].split("\n", 1)[0])) & set(RULES)
+        self.assertTrue(nearly and nearly < waiting)
+        self.assertIn("environment with realistic data", data)
+        self.assertIn("create, edit or delete no record", data)
+        self.assertIn("no ground for", data)
+        self.assertIn("Too little data", step(8, "Render a sample"))
+
+    def test_without_routes_the_browser_question_also_asks_for_up_to_five_addresses(self):
+        fallback = [line for line in step(8, "Render a sample").splitlines() if "**Addresses**" in line]
+        self.assertEqual(len(fallback), 1)
+        self.assertIn("directory fallback", fallback[0])
+        self.assertIn("the same question also asks for up to five addresses", fallback[0])
+        self.assertIn("answers go to the directory that holds", fallback[0])
+        self.assertIn("only the rules source can settle are answered", fallback[0])
+        self.assertIn("`render not checked`", fallback[0])
+
+    def test_unread_formats_answer_the_same_rules_on_the_pages_they_already_open(self):
+        unread = design("UNREAD.md")
+        brief = unread.split("Brief for an `unread:` row:", 1)[1].split("\n## ", 1)[0]
+        for name in ("`<skill dir>/USABILITY.md`", "`<skill dir>/MEASURE.md`", "each of its eleven rules",
+                     "`not judged` with `render not checked`"):
+            self.assertIn(name, brief)
+        audit = section(unread, "In an audit")
+        self.assertIn("`usability.md`", audit.split("**Merge**", 1)[1].split("\n", 1)[0])
+        self.assertIn("no page is added for them", audit)
+
+    def test_surfaces_nobody_opened_are_named_in_the_usability_line(self):
+        report = step(9, "Report")
+        self.assertRegex(report, r"every surface that was not opened stands there by name[^.]*`render not checked`")
+        self.assertIn("an `unread:` row counts as a surface in this line", report)
 
 
 class ScannerHits(unittest.TestCase):

@@ -49,6 +49,12 @@ class VueRouter(SurfacesProject):
                  "export const make = () => createRouter({ routes: routes() })" % (home, about), {}),
                 ("options in a constant", about_import + "const options = { routes: [%s, %s] }\ncreateRouter(options)" % (
                     home, about), {}),
+                ("filtered", about_import + "const all = [%s, flag && %s]\ncreateRouter({ routes: all.filter(Boolean) })" % (home, about), {}),
+                ("made again out of itself", about_import + "let routes: RouteRecordRaw[] = []\nroutes = routes.concat([%s])\n"
+                 "if (flag) routes = [...routes, %s]\ncreateRouter({ routes })" % (home, about), {}),
+                ("made again, then pushed", about_import + "let routes = []\nroutes = routes.concat([%s])\nroutes.push(%s)\n"
+                 "createRouter({ routes })" % (home, about), {}),
+                ("Ionic", about_import + "import { createRouter as make } from '@ionic/vue-router'\nmake({ routes: [%s, %s] })" % (home, about), {}),
                 ("a branch", about_import + "createRouter({ routes: [%s, ...(import.meta.env.DEV ? [%s] : [])] })" % (
                     home, about), {}),
                 ("pushed", about_import + "const routes = [%s]\nif (flag) routes.push(%s)\ncreateRouter({ routes })" % (
@@ -80,6 +86,9 @@ class VueRouter(SurfacesProject):
                  {"src/pages.ts": "export { default as Home } from './Home.vue'\n"}),
                 ("a wrapper", "import { defineAsyncComponent } from 'vue'\n" + table(
                     lazy % "defineAsyncComponent(() => import('./Home.vue'))"), {}),
+                ("a wrapper with options", "import { defineAsyncComponent } from 'vue'\nimport Wait from './Wait.vue'\n" + table(
+                    lazy % "defineAsyncComponent({ loader: () => import('./Home.vue'), loadingComponent: Wait })"),
+                 {"src/Wait.vue": "<p />"}),
                 ("an object of pages", "import * as pages from './pages'\n" + table(lazy % "pages.Home"),
                  {"src/pages.ts": "import Home from './Home.vue'\nexport { Home }\n"})):
             with self.subTest(name):
@@ -88,6 +97,52 @@ class VueRouter(SurfacesProject):
         data = self.inventory(app("import { Home } from './Home'\n" + table(lazy % "Home"), **{
             "src/Home.ts": "import { defineComponent } from 'vue'\nexport const Home = defineComponent({ template: '<p>Hi</p>' })\n"}))
         self.assertEqual([(u["unit"], u["entries"]) for u in data["units"] if u["kind"] == "route"], [("/", ["src/Home.ts"])])
+
+    def test_the_page_given_to_a_helper_is_the_page_and_the_helper_is_around_it(self):
+        helpers = """import { defineAsyncComponent, h } from 'vue'
+            import Frame from './Frame.vue'
+            export const load = (loader) => defineAsyncComponent({ loader, delay: 200 })
+            export function framed(page, meta = {}) { return { render: () => h(Frame, null, { default: () => h(page) }) } }
+            export const loud = (page) => framed(page)"""
+        for name, component in (("a loader", "load(() => import('./A.vue'))"), ("a component", "framed(A)"), ("options too", "framed(A, options)"),
+                                ("a helper of a helper", "loud(A)"), ("twice", "framed(framed(A))"), ("a constant", "Framed")):
+            with self.subTest(name):
+                units = self.units(app("""import A from './A.vue'
+                    import B from './B.vue'
+                    import { framed, load, loud } from './helpers'
+                    import { options } from './options'
+                    const Framed = framed(A)
+                    """ + table("{ path: '/a', component: %s }, { path: '/b', component: B }" % component), "A", "B", "Frame", **{
+                        "src/helpers.ts": helpers, "src/options.ts": "export const options = { wide: true }"}))
+                self.assertEqual((units["/a"], units["/b"]), (["src/A.vue", "src/Frame.vue", "src/helpers.ts"], ["src/B.vue"]))
+
+    def test_a_helper_whose_page_cannot_be_told_is_unread(self):
+        project = app("""import { both, own } from './helpers'
+import A from './A.vue'
+import B from './B.vue'
+createRouter({ routes: [
+  { path: '/', component: A },
+  { path: '/both', component: both(A, B) },
+  { path: '/own', component: own('title') },
+  { path: '/gone', component: own(() => import('./Gone.vue')) },
+] })""", "A", "B", **{"src/helpers.ts": "export const both = (a, b) => ({ render: () => [a, b] })\nexport const own = (page) => ({ render: () => page })"})
+        self.assertEqual(self.unread(project), [("/both", TABLE, 7, "dynamic page"), ("/own", TABLE, 8, "dynamic page"),
+                                                ("/gone", TABLE, 9, "page not found")])
+        self.assertEqual(self.units(project), {"/": ["src/A.vue"], "shared": ["src/B.vue", "src/helpers.ts", TABLE]})
+
+    def test_a_record_made_by_a_function_takes_the_arguments_of_the_call(self):
+        project = app("""import { page } from './page'
+import A from './A.vue'
+createRouter({ routes: [
+  page('/', A),
+  page('/late', () => import('./Late.vue'), { name: 'late' }),
+  page(base, A),
+  page(other, A),
+  page('/any', pick('any')),
+] })""", "A", "Late", **{"src/page.ts": "export function page(path, component, extra = {}) { return { path, component, ...extra } }"})
+        self.assertEqual(self.unread(project), [("page(base, A)", TABLE, 7, "dynamic path"), ("page(other, A)", TABLE, 8, "dynamic path"),
+                                                ("/any", TABLE, 9, "dynamic page")])
+        self.assertEqual(self.units(project), {"/": ["src/A.vue"], "/late": ["src/Late.vue"], "shared": ["src/page.ts", TABLE]})
 
     def test_children_carry_their_parents_path_unless_theirs_starts_with_a_slash(self):
         self.assertEqual(self.pages(app(table("""
@@ -193,6 +248,15 @@ router.addRoute(record)
         self.assertEqual(self.unread(app("createRouter({ routes: setupLayouts(generated) })")),
                          [("setupLayouts(generated)", TABLE, 2, "dynamic path")])
         self.assertEqual(self.printed(app("", "Home")), "1 surfaces, 0 shared units, 2 frontend files (directories)")
+
+    def test_the_table_of_vue_router_3_is_not_read_and_the_line_says_so(self):
+        for text in ("import VueRouter from 'vue-router'\nconst routes = [{ path: '/', component: Home }]\nexport default new VueRouter({ routes })",
+                     "import Router from 'vue-router'\n\nexport default new Router({ mode: 'history', routes: [{ path: '/', component: Home }] })"):
+            with self.subTest(text):
+                project = {**app("", "Home"), TABLE: text}
+                self.assertEqual([r[1:] for r in self.unread(project)], [(TABLE, 3, "dynamic path")])
+                self.assertEqual(self.printed(project), "1 surfaces, 0 shared units, 2 frontend files (directories); "
+                                                        "vue-router: 1 declared route not read")
 
     def test_a_table_that_holds_itself_or_is_broken_ends(self):
         self.assertEqual(self.unread(app("const routes = [{ path: 'x', component: X, children: routes }]\ncreateRouter({ routes })")),

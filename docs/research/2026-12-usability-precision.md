@@ -22,12 +22,12 @@ Measured 2026-12-24 for ADR 0029 and issue #115. The eleven rules of `skills/ai-
 | lost-state | 6 | 6 | 100% | report-only |
 | flat-hierarchy | 4 | 3 | 75% | report-only |
 | type-scale | 11 | 10 | 91% | planned |
-| nested-cards | 32 | 26 | 81% | planned |
+| nested-cards | 32 | 19 | 59% | report-only |
 | spacing | 1 | 1 | 100% | report-only |
 | unclear-page | 7 | 5 | 71% | report-only |
 | missing-state | 7 | 7 | 100% | report-only |
 
-`nested-cards` is 0 of 2 on pages and 26 of 30 from the scanner, `table-as-cards` 2 of 2 and 14 of 17.
+`nested-cards` is 0 of 2 on pages and 19 of 30 from the scanner, `table-as-cards` 2 of 2 and 14 of 17. The judge had called 26 of the 32 real; seven of them were fields once the rule was made clear, and count as not real (Limits).
 
 ## Scanner hits
 
@@ -38,7 +38,7 @@ A tier answers another question than a status: how often a hit is what its rule 
 | nested-cards | 18 | 12 | W |
 | table-as-cards | 16 | 11 | W |
 
-The hits were judged three times, by a fresh judge each time, and the scanner was fixed in between for each kind of false positive that came back:
+The hits were judged three times, by a fresh judge each time (the table holds their verdicts as given), and the scanner was fixed in between for each kind of false positive that came back:
 
 | sample | repositories | nested-cards: real of judged | table-as-cards: real of judged | fixed after it |
 |---|---|---|---|---|
@@ -46,7 +46,7 @@ The hits were judged three times, by a fresh judge each time, and the scanner wa
 | scan 2 | 20 others | 21 of 33 | 14 of 28 | a box around one field and its label; a notice that opens with its icon; two more forms of a list written in the file |
 | scan 3 | 14 others, and 3 new hits from the first two | 12 of 20 | 11 of 17 | a picture of a page (`aria-hidden`); the word `card` in a string that code compares with |
 
-The tiers rest on scan 3, less the three hits its fixes removed, since the scanner had been fixed on the first two. Counting every judged hit that the scanner still prints would give `nested-cards` 59 of 70 (84%), which is tier M, and `table-as-cards` 41 of 75 (55%). That figure flatters `nested-cards`: scanned for the first time, the later repositories gave 21 of 33 and 12 of 20. No hit judged a defect of `table-as-cards` was lost to a fix; `nested-cards` lost seven, all a switch with its label in a box, where the judges disagreed (Limits). The false positives are named above `PRECISION` in `scripts/calibrate_design.py`.
+The tiers rest on scan 3, less the three hits its fixes removed, since the scanner had been fixed on the first two. Counting every judged hit that the scanner still prints would give `nested-cards` 59 of 70 (84%), which is tier M, and `table-as-cards` 41 of 75 (55%). That figure flatters `nested-cards`: scanned for the first time, the later repositories gave 21 of 33 and 12 of 20. No hit judged a defect of `table-as-cards` was lost to a fix; `nested-cards` lost seven, all a switch with its label in a box, which the rule now calls a field (Limits). The false positives are named above `PRECISION` in `scripts/calibrate_design.py`.
 
 ## Counts
 
@@ -62,7 +62,7 @@ The tiers rest on scan 3, less the three hits its fixes removed, since the scann
 | documenso/documenso | table-as-cards | 2 | 1 |
 | documenso/documenso | nested-cards | 1 | 1 |
 | Dokploy/dokploy | table-as-cards | 2 | 2 |
-| Dokploy/dokploy | nested-cards | 5 | 5 |
+| Dokploy/dokploy | nested-cards | 5 | 1 |
 | filamentphp/demo | missing-sort | 2 | 2 |
 | firefly-iii/firefly-iii | missing-sort | 1 | 1 |
 | firefly-iii/firefly-iii | flat-hierarchy | 1 | 0 |
@@ -79,7 +79,7 @@ The tiers rest on scan 3, less the three hits its fixes removed, since the scann
 | grokability/snipe-it | flat-hierarchy | 2 | 2 |
 | grokability/snipe-it | type-scale | 2 | 2 |
 | grokability/snipe-it | unclear-page | 2 | 2 |
-| immich-app/immich | nested-cards | 1 | 1 |
+| immich-app/immich | nested-cards | 1 | 0 |
 | karakeep-app/karakeep | missing-pagination | 2 | 2 |
 | karakeep-app/karakeep | missing-sort | 1 | 1 |
 | karakeep-app/karakeep | table-as-cards | 1 | 1 |
@@ -91,7 +91,7 @@ The tiers rest on scan 3, less the three hits its fixes removed, since the scann
 | Kovah/LinkAce | missing-sort | 2 | 2 |
 | krayin/laravel-crm | nested-cards | 1 | 1 |
 | langfuse/langfuse | table-as-cards | 1 | 1 |
-| langfuse/langfuse | nested-cards | 8 | 8 |
+| langfuse/langfuse | nested-cards | 8 | 6 |
 | linkwarden/linkwarden | missing-pagination | 1 | 1 |
 | linkwarden/linkwarden | missing-sort | 2 | 2 |
 | linkwarden/linkwarden | table-as-cards | 1 | 1 |
@@ -131,15 +131,15 @@ The audit of `AUDIT.md` was run by hand on the two test pages, `bad-page.tsx` an
 
 - The four defects expected on the bad page were found, the two scanner hits among them. The fifth is there too: the page shows nothing for a failed call or an empty list.
 - The good page was expected to have no finding and got one. Its table sorts from its headers; the list that replaces the table on a phone has no sort control and states no order. The auditor called it the most debatable of its findings. The page was left as it is, so that the result stands as it came out.
-- The auditor also asked how to answer a rule that one width meets and another breaks. The rules do not say.
+- The auditor also asked how to answer a rule that one width meets and another breaks. The rules did not say; they now make it a `defect` whose evidence names the width, as the auditor had answered.
 
 ## What the sample showed
 
-- `missing-pagination`: all eight split the list and state no total. Four of them (LinkAce, Gitea) number their pages and mark the current one. The judge read "total" as the number of records; read as the number of pages, those four would not be real and the rule would be report-only.
+- `missing-pagination`: all eight split the list and state no total. Four of them (LinkAce, Gitea) number their pages and mark the current one. The judge read "total" as the number of records, and the rule now says so; read as the number of pages, those four would not be real and the rule would be report-only.
 - `missing-sort`: twelve of the thirteen real findings are lists that can be ordered and do not say in which order they stand, mostly because it shows only inside a closed menu, or because the default order marks no header. One is a table nobody can order. The miss was a button whose icon does show the direction.
 - `type-scale`: the ten real findings are pages with sizes too close to tell apart, most of them a pixel or less (13, 12.6 and 12). The miss counted a size that only the demo's banner has.
 - `table-as-cards` in a reader's hands was right in 16 of 19, where the scanner alone is right in little more than half. What it cannot see is why the cards are there: a choice among a few, a feed to read, results made once and not kept, a table on a wider screen in another file.
-- `nested-cards`: both misses on pages were cards one opens, a keep reason. The scanner's remaining false positives are mostly notices without an icon the rule knows, and boxes that stand in for one field.
+- `nested-cards` was right in 19 of 32, below the bar. Seven of the misses are a switch with its label in a box, and both misses on pages were cards one opens, a keep reason. The scanner's remaining false positives are mostly notices without an icon the rule knows, and boxes that stand in for one field.
 - `lost-state` (6 of 6) and `missing-state` (7 of 7) had no miss and too few findings; they stay report-only until more are judged.
 
 ## Pages
@@ -246,7 +246,7 @@ The demos follow their projects, so a page may run a slightly different version 
 ## Limits
 
 - Models judged, and the judges come from the same model as the reader who proposed. A person has not read the verdicts.
-- Whether a switch with its label in a box is a field or a card is not settled by the rule. The first judge called seven such boxes cards; the second called three boxes around one checkbox fields. The seven are among the 26 real findings of `nested-cards`; were they fields, it would be 19 of 32 (59%) and report-only. The scanner now passes over such a box.
+- Seven verdicts of `nested-cards` were changed after the judging, without judging anything again. The rule did not say whether a switch with its label in a box is a field or a card: the first judge called seven such boxes cards, the second called three boxes around one checkbox fields. With the seven as real the count was 26 of 32 (81%), enough for `planned`. The rule now says that a box holding one control and its label is a field, as the scanner already reads it, so the seven count as not real.
 - Several findings come from one application, and from one component used on two pages: the 14 of `missing-sort` are from 9 applications, the 11 of `type-scale` from 6. In scan 2, eight hits of `nested-cards` are one pattern in one file of Leantime, and in scan 3 five are from one page of Inbox Zero.
 - The demos hold little data. Karakeep had 7 bookmarks and Linkwarden 8 collections, and a finding there rests on what the source shows.
 - The applications are open-source and maintained. Pages made quickly by a model may give another precision.

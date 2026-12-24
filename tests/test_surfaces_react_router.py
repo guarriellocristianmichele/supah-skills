@@ -1,6 +1,7 @@
 """React Router pages are surfaces: the forms route objects and <Route> elements take, what a page is inside its wrappers,
 where a <Routes> starts, and the routes that cannot be read. The fixture app is in test_designscan.py.
 Run: python -m unittest discover -s tests"""
+import time
 import unittest
 
 from surfaces_project import SurfacesProject
@@ -284,6 +285,23 @@ export const App = () => <BrowserRouter><Routes>
             project["src/%s.tsx" % one] = ELEMENTS + "import { %s } from './%s'\nexport const %s = () => <Routes><Route path='%s/*' " \
                 "element={<%s />} /></Routes>" % (other, other, one, other.lower(), other)
         self.inventory(project)
+
+    def test_a_project_made_to_exhaust_the_reader_gives_an_inventory_in_seconds(self):
+        twice = "".join("const f%d = () => <Route path='a'>{f%d()}{f%d()}</Route>\n" % (i, i + 1, i + 1) for i in range(40))
+        many = "const all = () => <>%s</>\n" % ("<Route path='x' element={<Home />} />" * 1000)
+        guards = "".join("const G%d = () => <><G%d /><G%d /></>\n" % (i, i + 1, i + 1) for i in range(40))
+        nested = {"src/r%d.tsx" % i: ELEMENTS + "import { R%d as N } from './r%d'\nexport const R%d = () => <Routes><Route path='a/*' "
+                  "element={<N />} /><Route path='b/*' element={<N />} /></Routes>" % (i + 1, i + 1, i) for i in range(40)}
+        for name, text, more in (
+                ("functions called twice", twice + "createBrowserRouter(createRoutesFromElements(f0()))", {}),
+                ("a function called 1000 times", many + "createBrowserRouter(createRoutesFromElements(<>%s</>))" % ("{all()}" * 1000), {}),
+                ("components drawn twice", guards + "createBrowserRouter([{ path: '/', element: <G0 /> }])", {}),
+                ("tables that render two", "import { R0 } from './r0'\n" + elements("<Route path='/*' element={<R0 />} />"), nested),
+                ("closing tags", "const a = <a>%s;\nconst b = 1" % ("</ " * 50000), {})):
+            with self.subTest(name):
+                started = time.time()
+                self.inventory(app(OBJECTS + text if not more else text, "Home", **more))
+                self.assertLess(time.time() - started, 15)
 
     def test_text_and_types_in_a_component_do_not_hide_the_table(self):
         before = """

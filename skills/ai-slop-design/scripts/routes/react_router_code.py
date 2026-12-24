@@ -7,7 +7,7 @@ from collections import Counter, namedtuple
 
 from jscode import Array, At, Call, Choice, Element, Function, Member, Missing, Name, Object, Spread, String
 from routes import react_router
-from routes._code import Tables
+from routes._code import MAX_ROUTES, Tables
 
 NAME = "react-router"
 PACKAGES = "react-router", "react-router-dom", "react-router/dom"
@@ -71,7 +71,7 @@ class _Reader:
         self.sources = self.tables.sources
         self.shows = Counter()  # file -> the routes that show it as their page
         self.found, self.placed = [], set()  # the Tables, and the positions of those with a router or a route around
-        self.places = 0
+        self.read_so_far = self.places = 0  # routes, and tables placed
         self.listed, self.bases = set(), []  # the files the routes show, and what comes before each table's routes
 
     def read(self):
@@ -115,8 +115,8 @@ class _Reader:
         """The routes a value stands for. inside: the values around it, so that a loop ends."""
         value = self.sources.follow(at)
         node = value.node
-        if value in inside or len(inside) > MAX_DEPTH:
-            return [self.unknown(at)]
+        if value in inside or len(inside) > MAX_DEPTH or self.read_so_far >= MAX_ROUTES:
+            return [self.unknown(at)] if self.read_so_far <= MAX_ROUTES else []
         inside = (*inside, value)
         if isinstance(node, Choice):
             return [n for option in node.options for n in self.nodes(At(value.path, option), inside)]
@@ -143,11 +143,13 @@ class _Reader:
     def unknown(self, at):
         """A part of a table that cannot be read: a route whose path is not known."""
         self.tables.table(at.path)
+        self.read_so_far += 1
         return Node(at, None, DYNAMIC, False, UNKNOWN, [])
 
     def route(self, at, props, children, inside):
         """The Node of a route. props: its keys or attributes."""
         self.tables.table(at.path)
+        self.read_so_far += 1
         own, index = self.sources.member(props, "path"), self.sources.member(props, "index")
         path = self.sources.string(own) if own else None
         shown = self.tables.listed(self.shown, props)
@@ -365,7 +367,7 @@ class _Reader:
         """The positions of the tables that the page of a splat route renders."""
         if node.path is not DYNAMIC and not (node.path or "").endswith("*"):
             return []
-        if len(inside) > MAX_TABLES[0] or self.places > MAX_TABLES[1]:
+        if len(inside) > MAX_TABLES[0] or self.places > MAX_TABLES[1] or self.tables.full():
             return []
         reach = self.reach([*node.shown.pages, *node.shown.around])
         return [i for i, table in enumerate(self.found) if table.file in reach and i not in inside and self.bases[i] is None]

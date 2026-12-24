@@ -174,11 +174,13 @@ Route::inertia(config('a.c'), 'Home');"""
         routes = "Route::inertia('/', 'Home');\n" + "".join("Route::inertia('p%d', 'P%d');\n" % (i, i) for i in range(many))
         for name, client in (
                 ("folders", "resolve: (name) => [%s]" % ", ".join("`./f%d/${name}`" % i for i in range(many))),
+                ("endings", "resolve: (name) => find(import.meta.glob('./f/*.%s{%s}'))" % ("a" * many, "b," * many * 5)),
+                ("a long folder", "pages: './%s'" % ("a" * many * 100)),
                 ("calls", "resolve: find })\n" + "createInertiaApp({ resolve: find })\n" * many + "({"),
                 ("nested", "resolve: (name) => %s`./Pages/${name}`%s" % ("(`a` + " * many, ")" * many))):
             with self.subTest(name):
                 data = self.inventory(app(routes, client, "Pages/Home.vue"))
-                self.assertEqual(len(data["unread_routes"]), many + (name == "folders"))
+                self.assertEqual(len(data["unread_routes"]), many + (name in ("folders", "a long folder")))
 
 
 if __name__ == "__main__":

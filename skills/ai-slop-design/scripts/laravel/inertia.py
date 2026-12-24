@@ -17,6 +17,7 @@ USUAL = "resources/js/app.js"  # where the client is, for a project that calls i
 MIDDLEWARE = "Http\\Middleware\\HandleInertiaRequests"
 ENDINGS = (".vue", ".tsx", ".jsx", ".svelte", ".ts", ".js", ".mjs")
 MOST_CLIENTS, MOST_FORMS = 20, 10  # scripts that call createInertiaApp, and places where each looks for a page
+LONGEST = 500  # characters of a path, or of a glob
 PLACE = re.compile(r"(?:\.\.?|[@~])?/")  # what the path of a page starts with
 GLOB = re.compile(r"([^*{}]*/)(?:\*\*/)?\*([\w.]*)(?:\{([^*{}]*)\}([\w.]*))?")
 
@@ -39,6 +40,8 @@ class Pages:
 
     def _page(self, name):
         found = {}
+        if len(name) > LONGEST:
+            return None, "page not found"
         for client, forms in self._clients.items():
             file = forms and self._file(name, forms)
             if file:
@@ -81,8 +84,7 @@ class Pages:
         for f in self.code.scripts(CLIENT):
             calls = self.code.sources.module(f).calls(CLIENT)
             if calls and len(found) < MOST_CLIENTS:
-                forms = self._forms(At(f, calls[0].args[0]) if calls[0].args else None, f)
-                found[f] = forms and forms[:MOST_FORMS]
+                found[f] = self._forms(At(f, calls[0].args[0]) if calls[0].args else None, f)
         return found or {USUAL: self._folders(USUAL)}
 
     def _file(self, name, forms):
@@ -94,7 +96,9 @@ class Pages:
         return None
 
     def _folders(self, script, folders=FOLDERS, endings=("",)):
-        return [(script, folder, ending) for folder in folders for ending in endings]
+        """The forms of pages that lie in folders, up to MOST_FORMS."""
+        return [(script, folder, ending) for folder in folders for ending in endings[:MOST_FORMS // len(folders)]
+                if len(folder) + len(ending) <= LONGEST]
 
     def _forms(self, options, client):
         sources = self.code.sources
@@ -129,17 +133,21 @@ class Pages:
         return forms[:MOST_FORMS - len(FOLDERS)] + self._folders(client)
 
     def _written(self, path, start, end):
-        """The forms that the strings between two positions of a file give: paths with one gap, or else globs."""
+        """The forms that the strings between two positions of a file give: paths with one gap, or else globs. No
+        more than MOST_FORMS, and none of a string too long to be a path: a list of endings multiplies what is around it."""
         module, gaps, globs = self.code.sources.module(path), [], []
         for node in module.texts(start, len(module.text) if end is None else end) if module else ():
+            if len(gaps) == MOST_FORMS:
+                break
             if isinstance(node, String):
-                glob = GLOB.fullmatch(node.value)
-                if glob and PLACE.match(node.value):
+                glob = GLOB.fullmatch(node.value) if len(node.value) <= LONGEST and PLACE.match(node.value) else None
+                if glob:
                     folder, before, among, after = glob.groups()
-                    globs += [(path, folder, before + each.strip() + (after or "")) for each in (among or "").split(",")]
+                    globs += [(path, folder, before + each.strip() + (after or ""))
+                              for each in (among or "").split(",")[:MOST_FORMS - len(globs)]]
                 continue
             parts = [self.code.sources.string(At(path, part)) for part in node.parts]
-            if parts.count(None) == 1 and PLACE.match(parts[0] or ""):
+            if parts.count(None) == 1 and PLACE.match(parts[0] or "") and sum(map(len, filter(None, parts))) <= LONGEST:
                 gap = parts.index(None)
                 gaps.append((path, "".join(parts[:gap]), "".join(parts[gap + 1:])))
         return gaps or globs

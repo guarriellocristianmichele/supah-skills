@@ -25,15 +25,19 @@ class App:
     def __init__(self, root):
         self.root = root
         self._folders, self._sources = {}, {}
-        self.psr4 = self._psr4()
+        composer = self._composer()
+        self.packages = _object(composer, "require").keys()  # the names of those the project depends on
+        self.psr4 = self._psr4(_object(_object(composer, "autoload"), "psr-4").items())
 
-    def _psr4(self):
-        """[(namespace, its folders)], the longest namespace first."""
+    def _composer(self):
         try:
             with open(os.path.join(self.root, "composer.json"), encoding="utf-8-sig") as f:
-                declared = json.load(f)["autoload"]["psr-4"].items()
-        except (OSError, ValueError, KeyError, TypeError, AttributeError):
-            return []
+                return json.load(f)
+        except (OSError, ValueError):
+            return {}
+
+    def _psr4(self, declared):
+        """[(namespace, its folders)], the longest namespace first."""
         found = [(name, [folder] if isinstance(folder, str) else [f for f in folder or () if isinstance(f, str)])
                  for name, folder in declared]
         return sorted(found, key=lambda item: -len(item[0]))
@@ -274,6 +278,12 @@ class Scope:
             return UNKNOWN
         below = values[0] if values else Values(("",), True)
         return Values(tuple("%s/%s/%s" % (ROOT, folder, s.lstrip("/")) for s in below.strings), below.whole)
+
+
+def _object(value, key):
+    """The object that JSON holds under key, empty when there is none."""
+    found = value.get(key) if isinstance(value, dict) else None
+    return found if isinstance(found, dict) else {}
 
 
 def union(parts):

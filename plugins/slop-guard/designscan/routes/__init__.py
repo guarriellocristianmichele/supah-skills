@@ -8,7 +8,8 @@ A module defines:
 project is a Project (project.py): root, files, packages, read(file), resolve(spec, importer). Every file a Found
 names, but the place of a route, is one of project.files, and every route a layout names is in routes.
 
-To add a framework, add its module here and its name to READERS. Grouping files into units is inventory.py's work.
+To add a framework, add its module here and its name to READERS, or to BESIDE when its pages stand next to those of a
+JavaScript router. Grouping files into units is inventory.py's work.
 A reader of tables written in JavaScript starts from _code.py, which finds them, follows their values and makes the Found.
 """
 import importlib
@@ -27,9 +28,24 @@ Unread = namedtuple("Unread", "route file line reason")
 Found = namedtuple("Found", "routes layouts edges unread tables", defaults=((), {}, {}, (), {}))
 
 READERS = ("nextjs", "nuxt", "sveltekit", "astro", "react_router", "vue_router")  # the first that knows the project reads it
+BESIDE = ("laravel",)  # a server's: each that knows the project reads it as well, its routes first
 
 
-def reader_for(project):
-    """The module that reads the project's routes, or None when its framework is none of them."""
-    modules = (importlib.import_module("%s.%s" % (__name__, name)) for name in READERS)
-    return next((m for m in modules if m.uses(project)), None)
+def read(project):
+    """(the names of the project's frameworks, one Found of all their routes)."""
+    beside, own = ([m for m in (importlib.import_module("%s.%s" % (__name__, name)) for name in names) if m.uses(project)]
+                   for names in (BESIDE, READERS))
+    readers = beside + own[:1]
+    return [m.NAME for m in readers], _together([m.read(project) for m in readers])
+
+
+def _together(founds):
+    """One Found of several."""
+    if len(founds) == 1:
+        return founds[0]
+    layouts, edges, tables = {}, {}, {}
+    for found in founds:
+        for all_of, its in ((layouts, found.layouts), (edges, found.edges), (tables, found.tables)):
+            for file, reached in its.items():
+                all_of[file] = all_of.get(file, set()) | set(reached)
+    return Found([r for f in founds for r in f.routes], layouts, edges, [u for f in founds for u in f.unread], tables)

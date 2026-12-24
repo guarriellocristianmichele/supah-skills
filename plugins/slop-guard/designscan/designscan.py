@@ -12,10 +12,11 @@
       Print every rule with category and tier.
   designscan.py surfaces [ROOT] [--out FILE]
       Inventory of surfaces as JSON: the framework detected from package.json (Next.js, Nuxt,
-      SvelteKit, Astro, react-router, Vue Router), each route with the files only it reaches, the
+      SvelteKit, Astro, react-router, Vue Router) and composer.json (Laravel, whose routes stand
+      next to those of a JavaScript router), each route with the files only it reaches, the
       shared unit (files reached by several routes or by none), or units by directory when not one
       route could be read. Routes come from the place of files, or from the table the code declares
-      (Vue Router). Nothing of the project is run. Routes that show one page are one unit, with all of
+      (Vue Router, Laravel's route files). Nothing of the project is run. Routes that show one page are one unit, with all of
       them in its routes; unread_routes lists each declared route that could not be read, with file,
       line and reason, and what only it reaches is in the shared unit, under unreached. Imports are followed through the path aliases of tsconfig.json or jsconfig.json too,
       and of a config it extends inside ROOT. Every frontend file is in exactly one unit; a plain PHP

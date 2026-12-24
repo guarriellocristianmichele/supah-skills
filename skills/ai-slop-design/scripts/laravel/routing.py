@@ -44,14 +44,15 @@ def read(app):
     return _Reader(app).read()
 
 
-def named(routes):
-    """[(name, Declared)] of routes with a path. The domain stands in front of the path of one that another domain
+def names(routes):
+    """{(domain, path): name} of the routes with a path. The domain stands in front of a path that another domain
     answers too."""
     domains = {}
     for route in routes:
-        domains.setdefault(route.path, set()).add(route.domain)
-    return [((route.domain or "") + route.path if len(domains[route.path]) > 1 else route.path, route)
-            for route in routes]
+        if route.path is not None:
+            domains.setdefault(route.path, set()).add(route.domain)
+    return {(domain, path): (domain or "") + path if len(answer) > 1 else path
+            for path, answer in domains.items() for domain in answer}
 
 
 class _Reader:

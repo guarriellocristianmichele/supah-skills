@@ -63,6 +63,15 @@ class BladePages(SurfacesProject):
             "resources/js/old.js", VIEWS + "old.blade.php", VIEWS + "old/part.blade.php"])
         self.assertEqual(data["unread_routes"], [])
 
+    def test_the_page_of_a_route_is_the_view_that_holds_its_others(self):
+        # the first view its handler returns is a part of the page, sent alone to a request from a script
+        self.assertEqual(self.units(app(
+            "Route::get('vault', fn () => request('part') ? view('list') : view('vault'));\n"
+            "Route::get('vault/new', fn () => view('vault', ['open' => true]));", **{
+                VIEWS + "vault.blade.php": "@include('panel')\n", VIEWS + "panel.blade.php": "@include('list')\n",
+                VIEWS + "list.blade.php": "<ul></ul>\n"})),
+            {"/vault": [VIEWS + v + ".blade.php" for v in ("list", "panel", "vault")]})
+
     def test_a_directive_that_names_a_view_leads_to_its_template(self):
         x = [VIEWS + "x.blade.php"]
         y = [VIEWS + "y.blade.php"]

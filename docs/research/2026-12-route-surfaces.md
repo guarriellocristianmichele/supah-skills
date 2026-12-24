@@ -42,6 +42,24 @@ Measured from 2026-12-24 for ADR 0030 and issue #118. Each reader of `designscan
 
 **Limits.** React Router 5 (`<Switch>`, `component=`, `render=`) is not read, and such a project keeps its directories. A page written in the file of its table has no file of its own, so it is unread (`dynamic page`). A `<Routes>` below a route whose path has no `*`, or that no route or router is seen to render, is unread. A `<Routes>` is taken for a slot when another table has a page at half or more of its addresses, so two alternative tables that mostly share theirs give the pages of the larger one; a slot at addresses of its own is read as pages. Routes added while the app runs (`patchRoutesOnNavigation`) are not looked for. A `basename` is part of the names when the source tells it, and left out when it comes from the environment.
 
+## React Router: `routes.ts`
+
+| app | commit | folder | declared | read | unread | wrong | surfaces | before | after |
+|---|---|---|---|---|---|---|---|---|---|
+| runtipi/runtipi | 939168f | `packages/frontend` | 18 | 18 | 0 | 0 | 14 | 0.52 s | 0.68 s |
+| zane-ops/zane-ops | a8697db | `frontend` | 83 | 83 | 0 | 0 | 83 | 0.67 s | 1.76 s |
+| edgefirst-dev/starter | 3a835f4 | `.` | 10 | 10 | 0 | 0 | 10 | 0.44 s | 0.51 s |
+
+- Unread by reason: none for any reason. The fixture app and the tests cover the forms that end as unread.
+- Before, runtipi and edgefirst went by directory (65 and 17 units). ZaneOps got 9 surfaces from the names of the files in `app/routes/`, where its table declares 83 pages, and nothing said so.
+- What the tables hold: an `appDirectory` other than `app` and options before the children (runtipi), prefixes and layouts inside one another and `route("", layout, [...])` inside a prefix (ZaneOps), a `flatRoutes()` on a folder of its own next to the helpers (edgefirst).
+- 31 more routes, 30 in ZaneOps and one in edgefirst, lead to a module with no default export. They answer with data or a redirect, so they are not counted as declared and not listed as unread.
+- No public app that uses `relative()` was found, so that helper is checked by the tests alone.
+- `flatRoutes()` was also compared with the framework's own function, taken from the React Router repository on 2026-12-24 and run on file names alone: 60,000 made-up folders of one to seven files, with optional, escaped, pathless and splat segments. The first run gave 625 differences in 20,000 folders, all from layouts without a path that share an address. After the fix there are none.
+- The time added is parsing the page modules the table names, to see whether they show a page.
+
+**Limits.** Route files in Markdown (`.md`, `.mdx`) are no frontend files: `flatRoutes()` passes over them, and a `route()` to one is `page not found`. Tables that another package builds (`remix-flat-routes`, `autoRoutes()`) are unread. So is a `flatRoutes()` whose folder or ignored files the source does not tell, or whose globs hold a group such as `!(…)`. A page whose loader always redirects is a surface.
+
 ## Angular
 
 | app | commit | folder | declared | read | unread | wrong | surfaces | before | after |

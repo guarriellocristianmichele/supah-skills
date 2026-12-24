@@ -1890,7 +1890,8 @@ class Docs(unittest.TestCase):
     def test_the_readme_says_what_reading_the_source_cannot_see(self):
         for part, heading in zip(doc("skills", "ai-slop-design", "README.md").split("## Italiano", 1), ("## Surfaces", "### Superfici")):
             section = part.split("\n%s\n" % heading, 1)[1].split("\n##", 1)[0]
-            for limit in ("Fortify", "Laravel Folio", "TanStack Router", "Symfony", "`basename`", "`<Routes>`", "monorepo", "Unread routes: 2:"):
+            for limit in ("Fortify", "Laravel Folio", "TanStack Router", "Symfony", "`basename`", "`<Routes>`", "monorepo",
+                          "Unread routes: 2:"):
                 self.assertIn(limit, section, heading)
 
     def test_craft_restyles_a_surface_and_keeps_its_content_and_behaviour(self):

@@ -456,9 +456,9 @@ class Craft(unittest.TestCase):
 
     def test_a_restyle_fixes_presentation_and_lists_behaviour(self):
         rule = self.restyle("Usability")
-        self.assertIn("scanner hits included", rule)
-        self.assertIn("`Status: planned`", rule)
-        self.assertIn("report-only", rule)
+        self.assertIn("`nested-cards` scanner hits included", rule)
+        self.assertIn("whatever the rule's `Status:`", rule)
+        self.assertNotIn("report-only", rule)
         self.assertIn("`presentation:`", rule)
         self.assertIn("`behaviour:`", rule)
         self.assertIn("listed", rule)

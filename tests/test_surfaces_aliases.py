@@ -117,7 +117,7 @@ class ConfigAliases(SurfacesProject):
 
     def test_a_config_named_by_a_whole_path_is_not_followed(self):
         # not even one in the root: a path with a drive or a host is refused before the disk or the network is asked
-        project = self.folder({**NEXT, "app.json": '{"compilerOptions": {"paths": {"@app/*": ["./src/*"]}}}'})
+        project = self.folder({**NEXT, "app.json": '{"compilerOptions": {"paths": {"@app/*": ["${configDir}/src/*"]}}}'})
         whole = os.path.join(project, "app.json")
         for path in (whole, whole.replace("\\", "/"), "./" + whole, "//localhost/share/app.json", "\\\\localhost\\share\\app.json"):
             for config in ({"references": [{"path": path}]}, {"extends": path}):

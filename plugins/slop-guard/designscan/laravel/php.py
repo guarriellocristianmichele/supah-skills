@@ -33,10 +33,11 @@ BUILT_IN = ("void", "never", "null", "bool", "false", "true", "int", "float", "s
 class Class:
     """A class, trait, interface or enum. name: in full. parent: the class it extends, in full, or None. traits: in
     full. constants, properties: {name: its Expr, None without a value}, enum cases with the constants. types: {the
-    name of a property: what it holds, as the types of a Method}. methods: {name in lower case: Method}."""
+    name of a property: what it holds, as the types of a Method}. methods: {name in lower case: Method}. at: the index of
+    its name in the tokens of source."""
 
-    def __init__(self, name, source, parent):
-        self.name, self.source, self.parent = name, source, parent
+    def __init__(self, name, source, parent, at, abstract):
+        self.name, self.source, self.parent, self.at, self.abstract = name, source, parent, at, abstract
         self.traits, self.constants, self.properties, self.types, self.methods = [], {}, {}, {}, {}
 
 
@@ -153,7 +154,8 @@ class Source:
         """Read the class whose name is at i: the index of its closing brace."""
         body = self.find(i, len(self.tokens), "{")
         extends = next((k for k in range(i, body) if self.text(k).lower() == "extends"), None)
-        cls = Class(self._inside(self.text(i)), self, self.resolve(self.text(extends + 1)) if extends else None)
+        abstract = "abstract" in (self.text(i - 2).lower(), self.text(i - 3).lower())
+        cls = Class(self._inside(self.text(i)), self, self.resolve(self.text(extends + 1)) if extends else None, i, abstract)
         self.classes[self.text(i).lower()] = cls
         end = self.closer.get(body, len(self.tokens))
         j = body + 1

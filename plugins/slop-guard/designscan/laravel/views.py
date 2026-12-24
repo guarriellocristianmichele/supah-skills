@@ -15,6 +15,7 @@ ERRORS = "errors"  # Laravel's folder for the pages of errors
 # a class whose static methods are those of the helper
 FACADES = {prefix + name: name.lower() for prefix in ("", "Illuminate\\Support\\Facades\\")
            for name in ("View", "Response")}
+FACADES.update(("Filament\\%s\\Components\\View" % part, "view") for part in ("Schemas", "Forms", "Infolists"))
 
 
 def shown(app, body, of_error=False):
@@ -45,7 +46,7 @@ def named(app, body, seen=None):
     for call in calls(app, body, seen):
         name, after = call.name.lower(), call.after
         helper = after.name.lower() if after and after.on is None and not after.arguments else FACADES.get(call.on)
-        if name == "view" and (call.on is None or helper == "response") or \
+        if name == "view" and (call.on is None or helper == "response" or call.on == "" and _of_filament(call)) or \
                 name in ("make", "first") and helper == "view":
             expr = argument(call.arguments, 0, "views" if name == "first" else "view")
             if expr:
@@ -53,6 +54,11 @@ def named(app, body, seen=None):
         elif call.arguments and (name == "inertia" and call.on is None or
                                  name == "render" and (SAME.get(call.on, call.on) == INERTIA or helper == "inertia")):
             yield component(call.arguments, call.scope)
+
+
+def _of_filament(call):
+    """True for a call in a file that uses Filament, whose fields, columns and actions take a view of the project."""
+    return any(name.startswith("Filament\\") for name in call.scope.source.imports.values())
 
 
 def template(name, files):

@@ -387,6 +387,9 @@ class LinearReading(unittest.TestCase):
         for unit in ("@foreach ($a as $b) <div class='card'>{{ $b }}", "@if ($a) <div> @else <div>", "@else </div>"):
             self.assertLinear("a.blade.php", unit, 200000)
         self.assertLinear("a.svelte", "{#each a as b}<div class='card'>{b}", 200000)
+        # links in links and boxes in boxes that close: what each holds is read to a limit
+        for name in ("a", "div"):
+            self.assertLinear("a.html", "<%s class='rounded border p-4'>{{ a.b }}<input>" % name, 100000, "</%s>" % name * 3000)
         self.assertLinear("a.tsx", "const a = b.map((c) => (<Card>{c}</Card>\n", 200000)
 
 
@@ -1666,6 +1669,40 @@ class Reconcile(unittest.TestCase):
                 self.assertEqual({f["state"] for f in data["findings"]}, {"unchecked"})
                 self.assertEqual(self.ledger, ledger)
 
+    NESTED = "export default function P() { return <Card><Card>Plan</Card></Card> }\n"
+
+    def test_a_usability_keep_line_that_names_its_file_leaves_the_same_nesting_open_elsewhere(self):
+        now = {"pages/a.tsx": self.NESTED, "pages/b.tsx": self.NESTED, "pages/c.tsx": self.NESTED}
+        ledger = ("\n### DS-001 · usability · status: open\nSurface: pages\nHit: nested-cards · `<Card> in <Card>`\n"
+                  "Where: pages/b.tsx:1\nScanned: a3f8d70\nFix: presentation: drop the inner card.\n")
+        keep = "nested-cards\t<Card> in <Card>\tcontent"
+        data, code = self.reconcile(now, ledger, keep + "\tpages/a.tsx\n", "--write")
+        self.assertEqual(self.states(data), {"DS-001": ("open", "open")})
+        self.assertEqual(self.ledger, ledger)
+        self.assertEqual([h["file"] for h in data["resolved"]], ["pages/a.tsx"])
+        self.assertEqual([h["file"] for h in data["new"]], ["pages/c.tsx"])
+        self.assertEqual(code, 1)
+        data, _ = self.reconcile(now, ledger, keep + "\n")  # without a file, as a line of any other rule: everywhere
+        self.assertEqual(self.states(data), {"DS-001": ("resolved", "rejected:kept")})
+        self.assertEqual(len(data["resolved"]), 2)
+
+    def test_a_scan_takes_a_usability_keep_line_for_its_file_alone_and_other_rules_ignore_a_fourth_column(self):
+        page = self.NESTED.replace("Plan", '<b className="transition-all">Plan</b>')
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "app"))
+            for name in ("app/a.tsx", "app/b.tsx"):
+                write(d, name, page)
+            write(d, "keep.tsv", "nested-cards\t<Card> in <Card>\tcontent\tapp/a.tsx\n"
+                                 "nested-cards\t<Card> in <Card>\tfp\tapp/c.tsx\n"
+                                 "transition-all\ttransition-all\tbrand\tapp/a.tsx\n")
+            for paths in (("app/a.tsx", "app/b.tsx"), ("./app/a.tsx", os.path.join(d, "app", "b.tsx")),
+                          (os.path.join(d, "app", "a.tsx"), "app/b.tsx")):
+                with self.subTest(paths):
+                    out = json.loads(run("--json", "--keep", "keep.tsv", *paths, cwd=d).stdout)
+                    self.assertEqual([[(h["rule"], h["kept"]) for h in r["hits"]] for r in out],
+                                     [[("nested-cards", "content"), ("transition-all", "brand")],
+                                      [("nested-cards", None), ("transition-all", "brand")]])
+
     def test_a_replan_keeps_planned_findings_planned_and_leaves_lanes_to_the_reader(self):
         ledger = LEDGER.replace("motion · status: open", "motion · status: planned") + (
             "\n### DS-005 · lane · status: planned\nSurface: pages\n"
@@ -2221,6 +2258,18 @@ class Learning(unittest.TestCase):
         self.assertIn("recorded 0 verdicts", second.stdout)
         self.assertIn("purple-gradient/-: 1/30 verdicts", first.stdout)
 
+    def test_usability_keep_lines_for_two_files_are_two_judgments(self):
+        line = "nested-cards\t<Card> in <Card>\tcontent\t%s\n"
+        with tempfile.TemporaryDirectory() as d:
+            findings = write(d, "findings.md", "# Findings\n")
+            keep = write(d, "keep.tsv", line % "app/a.tsx" + line % "app/b.tsx" + line % "app/b.tsx")
+            for _ in range(2):
+                run("verdict", "--judged", findings, "--keep", keep, env={"SUPAH_DESIGN_HOME": d})
+            with open(os.path.join(d, "verdicts.tsv"), encoding="utf-8") as f:
+                rows = [line.rstrip("\n").split("\t") for line in f][1:]
+        self.assertEqual([(r[1], r[4], r[7]) for r in rows],
+                         [("nested-cards", "chosen", "app/a.tsx"), ("nested-cards", "chosen", "app/b.tsx")])
+
     def test_a_status_with_spaces_does_not_swallow_the_next_finding(self):
         text = FINDINGS.replace("status: rejected:kept", "status: rejected:wontfix (#12)") + (
             "\n### DS-004 · motion · status: open\nHit: transition-all · `transition: all 0.3s ease`\nWhere: page.css:1\n")
@@ -2344,12 +2393,15 @@ class UsabilityCandidates(unittest.TestCase):
         for name, expected in (
                 ("nested.tsx", [(9, "<Card> in <Card>"), (10, "<div rounded-md border p-4> in <Card>"),
                                 (16, "<article rounded-lg border py-3> in <section rounded-xl shadow-sm p-6>"),
-                                (20, "<Card.Root> in <section border-radius border padding>")]),
-                ("Nested.vue", [(5, "<div rounded-md border p-4> in <Card>"), (8, "<v-card> in <section .panel>")]),
+                                (20, "<Card.Root> in <section border-radius border padding>")] +
+                               [(line, "<div rounded-lg border p-4> in <Card>") for line in (23, 26, 29)]),
+                ("Nested.vue", [(5, "<div rounded-md border p-4> in <Card>"), (8, "<v-card> in <section .panel>"),
+                                (11, "<div rounded-lg border p-4> in <Card>")]),
                 ("Nested.svelte", [(8, "<div rounded-md border p-4> in <Card>")]),
                 ("nested.blade.php", [(3, "<x-ui.card> in <x-card>"),
                                       (7, "<div rounded-md shadow p-4> in <div rounded-xl border p-6>"),
-                                      (12, "<div .card> in <div .card>")])):
+                                      (12, "<div .card> in <div .card>"),
+                                      (16, "<div rounded-lg border p-4> in <x-card>")])):
             with self.subTest(name):
                 hits, code = self.fixture(name)
                 self.assertEqual(hits, [(line, "nested-cards", match) for line, match in expected])
@@ -2364,13 +2416,21 @@ class UsabilityCandidates(unittest.TestCase):
         for name, expected in (
                 ("rows.tsx", [(6, "<Card> repeats title, owner, due"),
                               (17, "<div rounded-lg border p-4> repeats order.number, order.customer, formatMoney(order.total)"),
-                              (28, "<Card> repeats user.name, user.role, user.lastSeen")]),
+                              (28, "<Card> repeats user.name, user.role, user.lastSeen"),
+                              (38, "<a rounded-lg border p-4> repeats invoice.number, invoice.date, invoice.total"),
+                              (43, "<Link rounded-lg border p-4> repeats invoice.number, invoice.date, invoice.total"),
+                              (48, "<Card> repeats o.number, o.status.label, o.total.value, o.date"),
+                              (51, "<Card> repeats s.customer, s.plan.name, s.renewsOn, s.amount"),
+                              (54, "<Card> repeats o.number, o.state.label, o.state.value, o.date, o.customer")]),
                 ("Rows.vue", [(3, "<v-card> repeats order.number, order.customer, order.total"),
-                              (9, "<div .user> repeats user.name, user.role, user.lastSeen")]),
-                ("Rows.svelte", [(6, "<div rounded-lg shadow p-4> repeats order.number, order.customer, order.total")]),
+                              (9, "<div .user> repeats user.name, user.role, user.lastSeen"),
+                              (13, "<router-link rounded-lg border p-4> repeats order.number, order.customer, order.total")]),
+                ("Rows.svelte", [(6, "<div rounded-lg shadow p-4> repeats order.number, order.customer, order.total"),
+                                 (16, "<a rounded-lg border p-4> repeats order.number, order.customer, order.total")]),
                 ("rows.blade.php", [
                     (3, "<x-card> repeats $order->number, $order->customer->name, number_format($order->total, 2)"),
-                    (14, "<div rounded-lg border p-4> repeats $user->name, $user->role, $user->last_seen")])):
+                    (14, "<div rounded-lg border p-4> repeats $user->name, $user->role, $user->last_seen"),
+                    (22, "<a rounded-lg border p-4> repeats $order->number, $order->customer, $order->total")])):
             with self.subTest(name):
                 hits, code = self.fixture(name)
                 self.assertEqual(hits, [(line, "table-as-cards", match) for line, match in expected])

@@ -436,6 +436,10 @@ def cmd_sample(args):
 #   showBoards.blade.php:20, kanbanCards.blade.php:20, mfts/papermark directory-sync-config-modal.tsx:128,
 #   rybbit-io/rybbit HashtagGenerator.tsx:224, PageNameGenerator.tsx:181, UsernameGenerator.tsx:167, page.tsx:404,
 #   AnalyticsDetectorForm.tsx:141, OGTagForm.tsx:144, SEOTitleForm.tsx:131.
+# - After the review of issue #108 both rules read more forms. On the same 77 repositories the scanner printed the 145
+#   hits it had printed before and one more, which a fresh session of the model judged fp: the entries of a side
+#   navigation (table-as-cards, Dokploy/dokploy server-list.tsx:68). Links in a <nav> are left out since, so the
+#   counts stay; with that hit, table-as-cards would be 11 of 17.
 # - The last scan: anonaddy/anonaddy@5ef3320e, appwrite/console@843f17e6, calcom/cal.com@ae027bb7,
 #   CapSoftware/Cap@647184ad, dubinc/dub@d491d094, elie222/inbox-zero@3a4cfc4a, langgenius/dify@db3578ab,
 #   logto-io/logto@5a6ad481, lukevella/rallly@1ee7bb74, Mintplex-Labs/anything-llm@0e277cd0,

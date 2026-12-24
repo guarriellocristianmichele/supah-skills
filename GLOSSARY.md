@@ -105,6 +105,13 @@ _Avoid_: trend, aesthetic, vibe
 A route or page plus the components only it reaches; components reached by several surfaces, or by none a static read can find, form the `shared` unit, so every frontend file belongs to exactly one unit. The unit an audit judges and counts coverage by.
 _Avoid_: page (one surface may render several), screen, view
 
+**Planned**:
+Three things carry this value in the design ledger, so name the one that has it:
+- a _rule_ (`Status: planned` in `USABILITY.md`): enough of its judged findings were real, so they may enter a plan; its opposite is `report-only`.
+- a _finding_ (`status: planned` in `findings.md`): it is in a batch that nobody has worked yet; it moves to `fixed`.
+- a _batch_ (`Status: planned` in `plan.md`): it is written and waits to be worked; it moves to `done`.
+_Avoid_: "planned" alone in a sentence that speaks of two of them
+
 **Unread format**:
 A view format present in a project that the design scanner has no reader for (Twig, ERB, Razor, Handlebars, EJS, Pug, Liquid, Jinja). Its files belong to no surface unit; the inventory counts them by extension, and one of them is enough to make the audit's report PARTIAL. Reported, not supported.
 _Avoid_: skipped file (that is a type with no pages in it, or a vendored one), unsupported language

@@ -10,6 +10,9 @@
         <b>{{ user.name }}</b> {{ user.role }} <time>{{ user.lastSeen }}</time>
       </div>
     </template>
+    <router-link v-for="order in orders" :key="order.id" :to="order.url" class="flex rounded-lg border p-4">
+      <span>{{ order.number }}</span> <span>{{ order.customer }}</span> <span>{{ order.total }}</span>
+    </router-link>
   </main>
 </template>
 

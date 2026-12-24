@@ -75,7 +75,7 @@ Findings outside <the batch's Findings:, or the group it serves>, and files outs
 
 <each finding block from findings.md, its Where: as permalinks>
 
-Keep lines for this batch's kept hits (`rule<TAB>match<TAB>reason`):
+Keep lines for this batch's kept hits (`rule<TAB>match<TAB>reason`, with `<TAB>file` after it for a usability hit):
 
 <the keep.tsv lines whose hits are in these files>
 

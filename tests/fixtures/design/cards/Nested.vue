@@ -7,6 +7,9 @@
     <section class="panel">
       <v-card>{{ address }}</v-card>
     </section>
+    <Card>
+      <div class="rounded-lg border p-4"><BillingInfo :order="order" /> <p>{{ order.vat }}</p></div>
+    </Card>
   </main>
 </template>
 

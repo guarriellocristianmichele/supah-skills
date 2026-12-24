@@ -1,6 +1,6 @@
 # Measure a page
 
-What to measure on a page the audit opened, so that two runs on the same page write the same evidence. A measure is evidence, never a limit: the only limits are in the **Threshold** lines of `USABILITY.md`, and every other number is reported and judged.
+What to measure on a page an audit, a sweep or craft opened, so that two runs on the same page write the same evidence. A measure is evidence, never a limit: the only limits are in the **Threshold** lines of `USABILITY.md`, and every other number is reported and judged.
 
 ## Take them
 

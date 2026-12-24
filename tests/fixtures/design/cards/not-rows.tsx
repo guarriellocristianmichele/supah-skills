@@ -88,6 +88,30 @@ export function Lists({ order, orders, products, posts, projects }: Props) {
           <Card key={order.id}>{order.number} {order.customer} {order.total}</Card>
         ))}
       </ul>
+      {orders.map((order) => (
+        <a key={order.id} href={order.url} className="rounded-lg border p-4">{order.number} {order.customer} {order.total}</a>
+      ))}
+      {orders.map((order) => (
+        <Link key={order.id} href={order.url} className="flex rounded-lg border p-4"><b>{order.number}</b> <i>{order.total}</i></Link>
+      ))}
+      {tiers.map((tier) => (
+        <Card key={tier.id}><h3>{tier.name}</h3> <b>{price}</b> <p>{tier.seats} seats</p></Card>
+      ))}
+      {tiles.map((tile) => (
+        <Card key={tile.key}><b>{format(tile.value)}</b> <span>{tile.label}</span> <i>{period}</i></Card>
+      ))}
+      {tiles.map((tile) => (
+        <Card key={tile.key}>
+          <span>{tile.label}</span> {tile.kind === "date" ? <b>{day(tile.value)}</b> : <b>{tile.value}</b>} <i>{money(tile.value)}</i>
+        </Card>
+      ))}
+      <nav aria-label="Orders">
+        {orders.map((order) => (
+          <Link key={order.id} href={order.url} className="flex rounded-lg border p-4">
+            <b>{order.number}</b> <span>{order.customer}</span> <i>{order.total}</i>
+          </Link>
+        ))}
+      </nav>
     </main>
   );
 }

@@ -41,7 +41,7 @@ A list in a development environment is often empty, and a page without records c
 
 A defect that the page or the source already shows stands in both cases. The short list is no ground for `n/a` or for a `content` keep reason: those rest on a limit the source shows.
 
-Once the pages of the run have been opened, ask once with options about every such list together: the address of an environment with realistic data; the user fills this one and says when; or go on without. With one of the first two, open those pages again and measure them. The data is the user's to make: create, edit or delete no record, and run no seeder.
+Once the pages of the run have been opened, ask once with options about every such list together: the address of an environment with realistic data (recommended: the rules that wait are answered there, in this run); the user fills this one and says when (the same, on these pages); or go on without (those rules stay `not judged`, and the report says why). With one of the first two, open those pages again and measure them. The data is the user's to make: create, edit or delete no record, and run no seeder.
 
 ## Findings
 
@@ -56,9 +56,10 @@ A `defect` is a finding of category `usability`, one per rule and surface, its `
 `nested-cards` and `table-as-cards` also arrive as scanner hits, category `usability`. Judge each hit once, by its rule below and that rule's **Keep** reasons:
 
 - It breaks the rule: write the finding in the scanner's form, `Hit: <rule> · <match>`, so the reconcile follows it, with a `Fix:` as under Findings. The rule's answer is `defect` and names every such finding; write no `usability ·` finding for the same place.
-- A keep reason holds, or the hit is `fp`: write a keep line. It is the evidence for a `pass` once you have read the rest of the surface.
+- A keep reason holds, or the hit is `fp`: write a keep line that ends with the file, `<rule><TAB><match><TAB><reason><TAB><file>`, as the scan printed it. These matches say what the boxes look like, `<Card> in <Card>`, so a line without the file would keep the same nesting on every surface. It is the evidence for a `pass` once you have read the rest of the surface.
+- Hits with one match in one file get different verdicts: write no keep line, since it would keep them all. Each is a finding, the kept ones with status `rejected:<reason>`.
 
-The scanner reads one file at a time, so no hit is no `pass`. Look yourself for a card whose box, contents or loop is in another file, and for the sections and repeated entries a Filament class builds in PHP; what you find there is a `usability ·` finding.
+The scanner reads one file at a time, so no hit is no `pass`. Look yourself for a card whose box, contents or loop is in another file; for the values it does not count, those a card takes as props (`<Card title={o.number} extra={o.total}/>`, `<Row value={o.number}/>`) and those of a card component written in the same file (`<OrderCard order={o}/>`); and for the sections and repeated entries a Filament class builds in PHP; what you find there is a `usability ·` finding.
 
 ## Status
 

@@ -50,6 +50,23 @@ export function Account({ plan, code, open }: Props) {
       </Card>
       {/* <Card><Card>old</Card></Card> */}
       {open ? <Card>Two</Card> : <Card>Three</Card>}
+      <Card>
+        <div className="rounded-lg border p-4"><TriangleAlert className="h-4 w-4" /> <div><b>No card</b> <p>Add one</p> <p>Or pay later</p></div></div>
+        <div className="rounded-lg border p-4"><InfoIcon /> <p>{plan.note}</p> <p>{plan.date}</p></div>
+        <div className="rounded-lg border p-4"><Loader2 /> <p>{plan.name}</p> <p>{plan.date}</p></div>
+        <div className="rounded-lg border p-4"><LoadingSpinner /> <p>{plan.name}</p> <p>{plan.date}</p></div>
+        <div className="rounded-lg border p-4"><LoadingIndicator size="md" /> <p>{plan.name}</p> <p>{plan.date}</p></div>
+        <div className="rounded-lg border p-4"><Alert>Paused</Alert> <p>{plan.name}</p> <p>{plan.date}</p></div>
+        <div className="rounded-lg border p-4"><p>{plan.name}</p> <p>Billed each <a href="/terms">year</a></p> <Switch name="yearly" /></div>
+        <div className="rounded-lg border p-4">
+          <Label>{plan.name}</Label> <p>As on the card</p> <Input name="holder" /> {errors.holder && <p>{errors.holder.message}</p>}
+        </div>
+        <div className="rounded-lg border p-4"><p>{t("pay")}</p> <p>{t("pay_help")}</p> <Checkbox id="pay" /></div>
+        <div className="rounded-lg border p-4">
+          <label htmlFor="size">Size</label>
+          <select id="size"><option>{sizes.small}</option><option>{sizes.large}</option><option>Other</option></select>
+        </div>
+      </Card>
     </main>
   );
 }

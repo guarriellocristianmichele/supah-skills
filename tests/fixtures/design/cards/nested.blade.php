@@ -12,3 +12,6 @@
         <div class="card"><p>{{ $plan->address }}</p></div>
     </div>
 </div>
+<x-card>
+    <div class="rounded-lg border p-4"><x-customer-info :order="$order" /> <p>{{ $order->vat }}</p></div>
+</x-card>

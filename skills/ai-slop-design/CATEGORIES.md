@@ -76,6 +76,5 @@ Studios, personal portfolios, long-form stories, launches.
 
 Not a category: how the rules of `USABILITY.md` change on some surfaces, whichever category they are in.
 
-- Shop listings: load more is a sound way to split a product list, so `missing-pagination` is `pass` when the list shows how many are loaded and how many there are.
 - Native apps: a screen has no URL, so only half of `lost-state` applies: back keeps the place, the filters and the order.
 - Feeds: a stream read with no particular item in mind (news, activity, social posts) needs neither pages nor a total, so `missing-pagination` is `n/a`.

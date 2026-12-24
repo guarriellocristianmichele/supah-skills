@@ -9,6 +9,6 @@
 </div>
 <div class="card">
     <div class="card-body">
-        <div class="card">{{ $plan->address }}</div>
+        <div class="card"><p>{{ $plan->address }}</p></div>
     </div>
 </div>

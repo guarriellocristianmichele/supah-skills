@@ -19,6 +19,7 @@ export function Account({ plan, code, open }: Props) {
           <Alert className="rounded-md border p-4">Renews soon</Alert>
           <pre className="rounded-md border p-4">{code}</pre>
           <div className="rounded-md border p-4 font-mono">{code}</div>
+          <div className="rounded-lg border p-4">{plan.message}</div>
           <div className="rounded-lg bg-gray-50 p-4">No border and no shadow</div>
           <div className="border-t p-4">A divider</div>
           <div className="flex h-12 w-12 items-center rounded-lg border p-3"><PlanIcon /></div>

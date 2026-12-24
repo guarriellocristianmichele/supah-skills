@@ -39,6 +39,38 @@ export function Lists({ order, orders, products, posts, projects }: Props) {
       {orders.map((order) => (
         <tr key={order.id}><td>{order.number}</td><td>{order.customer}</td><td>{order.total}</td></tr>
       ))}
+      {offers.map((plan) => (
+        <Card key={plan.id}><h3>{plan.name}</h3> <b>{plan.monthlyPrice}</b> <p>{plan.seats} seats</p></Card>
+      ))}
+      {groups.map((group) => (
+        <Card key={group.id}>
+          <h3>{group.name}</h3> <p>{group.owner} {group.total}</p>
+          <table>{group.orders.map((order) => <tr key={order.id}><td>{order.number}</td></tr>)}</table>
+        </Card>
+      ))}
+      {owners.map((owner) => (
+        <Card key={owner.id}>
+          <h3>{owner.name}</h3> <p>{owner.team} {owner.total}</p>
+          <ul>{owner.orders.map((order) => <li key={order.id}>{order.number}</li>)}</ul>
+        </Card>
+      ))}
+      {facts.map((fact) => (
+        <Card key={fact.key}><span>{fact.label}</span> <b>{fact.value}</b> <i>{fact.caption}</i></Card>
+      ))}
+      {signers.map((signer) => (
+        <Card key={signer.id}><RadioGroupItem value={signer.id} /> {signer.name} {signer.email} {signer.role}</Card>
+      ))}
+      {comments.map((comment) => (
+        <Card key={comment.id}>{comment.author} <p className="whitespace-pre-wrap">{comment.text}</p> {comment.score}</Card>
+      ))}
+      {files.map((file) => (
+        <Card key={file.id}>{file.icon} {file.name} {file.pages} page{file.pages === 1 ? "" : "s"}</Card>
+      ))}
+      <div className="hidden max-md:grid">
+        {orders.map((order) => (
+          <Card key={order.id}>{order.number} {order.customer} {order.total}</Card>
+        ))}
+      </div>
       <ul className="md:hidden">
         {orders.map((order) => (
           <Card key={order.id}>{order.number} {order.customer} {order.total}</Card>

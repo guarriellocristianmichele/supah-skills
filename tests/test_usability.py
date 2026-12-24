@@ -206,6 +206,148 @@ class ScannerHits(unittest.TestCase):
             self.assertIn(part, help_text)
 
 
+def bullet(text, name):
+    """One `- **name**` item of a list, up to the next item of the same level."""
+    return text.split("- **%s**" % name, 1)[1].split("\n   - **", 1)[0].split("\n\n   IDs", 1)[0]
+
+
+class Plan(unittest.TestCase):
+    """plan puts a cure that changes what the page does in a behaviour batch, and a report-only rule in none."""
+
+    KINDS = ("token/component", "behaviour", "surface", "handoff")
+
+    def step(self, n, title):
+        return design("PLAN.md").split("\n%d. **%s**" % (n, title), 1)[1].split("\n%d. " % (n + 1), 1)[0]
+
+    def format(self):
+        return design("PLAN.md").split("\n## plan.md\n", 1)[1]
+
+    def example(self):
+        """{heading: {field: text}} of the example plan, and its header lines under the key None."""
+        header, *blocks = self.format().split("```markdown\n", 1)[1].split("```", 1)[0].split("\n## ")
+        fields = lambda text: dict(re.findall(r"^([A-Z][A-Za-z-]+): (.+)$", text, re.M))
+        return {None: fields(header), **{b.splitlines()[0]: fields(b) for b in blocks}}
+
+    def test_one_test_sorts_a_usability_finding(self):
+        sort = self.step(3, "Sort")
+        self.assertIn("new words, props, state or a data call mean behaviour", sort)
+        self.assertIn("`table-as-cards` is always behaviour", sort)
+        self.assertEqual(usability_rules()["table-as-cards"]["Cure"], "behaviour")
+        # a lane takes every finding of its surface, so the behaviour test has to come first
+        self.assertLess(sort.index("- **behaviour**"), sort.index("- **handoff**"))
+
+    def test_a_report_only_finding_is_set_aside_before_any_kind_and_stays_open(self):
+        sort = self.step(3, "Sort")
+        aside = sort.split("- **behaviour**", 1)[0]
+        self.assertIn("`Status: report-only`", aside)
+        self.assertIn("`nested-cards`", aside)  # under a scanner hit the rule has no `usability ·` prefix
+        self.assertIn("stays `open`", aside)
+        self.assertIn("in no batch", aside)
+        completion = design("PLAN.md").split("**Completion.**", 1)[1].split("\n## ", 1)[0]
+        self.assertIn("report-only", completion)
+
+    def test_the_surface_and_handoff_batches_of_a_surface_wait_for_its_behaviour_batch_and_no_other_does(self):
+        batch = self.step(4, "Batch")
+        order = [batch.index("- **%s**" % kind) for kind in self.KINDS]
+        self.assertEqual(order, sorted(order))
+        self.assertIn("one batch per unit", bullet(batch, "behaviour"))
+        self.assertIn("Batches of other surfaces do not wait for it", bullet(batch, "behaviour"))
+        self.assertIn("the behaviour batch of its unit", bullet(batch, "surface"))
+        self.assertIn("the behaviour batch of each of its surfaces", bullet(batch, "handoff"))
+        ids = batch.split("IDs are `B<n>` in plan order", 1)[1]
+        self.assertLess(ids.index("behaviour batches"), ids.index("surface batches"))
+        self.assertLess(ids.index("surface batches"), ids.index("handoff batches"))
+
+    def test_the_format_has_the_kind_with_the_api_change_as_a_field(self):
+        fmt = self.format()
+        self.assertIn("`behaviour`", fmt.split("- **Heading**", 1)[1].split("\n", 1)[0])
+        api = fmt.split("- **API**: ", 1)[1].split("\n", 1)[0]
+        for form in ("behaviour batches only", "`supports it`", "`needs <change>`", "`none needed`"):
+            self.assertIn(form, api)
+        block = fmt.split(" · behaviour · ", 1)[1].split("\n## ", 1)[0]
+        keys = re.findall(r"^([A-Z][A-Za-z-]+):", block, re.M)
+        self.assertEqual(keys, ["Surfaces", "Files", "Findings", "Depends-on", "Change", "API", "Checks", "Work",
+                                "Status", "Issue"])
+        self.assertEqual(re.findall(r"^- (\w+): ", block, re.M), ["usability", "content", "render"])
+
+    def test_a_behaviour_batch_is_worked_outside_the_skill(self):
+        work = [f["Work"] for heading, f in self.example().items() if heading and " · behaviour · " in heading]
+        self.assertEqual(len(work), 1)
+        self.assertIn("development outside this skill", work[0])
+        self.assertNotIn("/ai-slop-design", work[0])
+        rule = self.format().split("- **Work**: ", 1)[1].split("\n", 1)[0]
+        for text in ("`/to-spec`", "`/implement`", "where those skills are installed", "runs nothing"):
+            self.assertIn(text, rule)
+
+    def test_the_example_batches_promoted_rules_and_counts_the_report_only_ones_in_its_header(self):
+        fmt, rules = self.format(), usability_rules()
+        promoted = re.findall(r"`([a-z-]+)`", re.search(r"as if (.+?) were `planned`", fmt).group(1))
+        self.assertTrue(promoted)
+        self.assertEqual({rules[name]["Cure"] for name in promoted}, {"behaviour"})
+        example = self.example()
+        counted = re.findall(r"([a-z-]+) \d+", example[None]["Report-only"])
+        self.assertTrue(counted)
+        self.assertLessEqual(set(counted), set(RULES) - set(promoted))
+
+    def test_a_usability_finding_is_read_again_when_its_files_changed(self):
+        fresh = self.step(2, "Freshness")
+        self.assertIn("Judgment, copy, lane and usability findings", fresh)
+        self.assertIn("`Render:`", fresh)
+
+
+class Publish(unittest.TestCase):
+    """A behaviour batch becomes an issue a developer can work from, and its closing updates the ledger."""
+
+    def step(self, n, title):
+        return design("PUBLISH.md").split("\n%d. **%s**" % (n, title), 1)[1].split("\n%d. " % (n + 1), 1)[0]
+
+    def variant(self):
+        return design("PUBLISH.md").split("\n### Behaviour batches\n", 1)[1]
+
+    def test_the_issue_says_what_the_interface_and_the_api_must_do_with_evidence_and_checks(self):
+        for heading in ("**Interface**", "**API change**", "**Work it**", "**Done when**", "**Not part of this**"):
+            self.assertIn(heading, self.variant())
+        self.assertIn("`API:`", self.variant())
+        self.assertIn("evidence", self.variant())
+        self.assertIn("`usability`, `content` and `render`", self.variant())
+
+    def test_a_person_looks_at_it_first(self):
+        labels = self.step(4, "Draft")
+        triage = labels.split("its `needs-triage` for every other batch", 1)[1]
+        self.assertIn("a behaviour batch", triage)
+        self.assertIn("a judged usability one", triage)
+
+    def test_the_issues_close_updates_the_ledger_on_both_routes(self):
+        self.assertIn("Closed as completed: every ID in its `Findings:` becomes `fixed`", self.step(3, "Sync"))
+        self.assertIn("behaviour batch", self.step(3, "Sync"))
+        local = section(design("PUBLISH.md"), "Local issues")
+        closing = [line for line in local.splitlines() if line.startswith("| `Closes #<n>`")]
+        self.assertIn("behaviour batch", closing[0])
+        self.assertIn("`State: done`", closing[0])
+
+    def test_the_map_carries_the_report_only_count(self):
+        self.assertIn("report-only", design("PUBLISH.md").split("The map issue holds", 1)[1].split("\n", 1)[0])
+
+
+class Sweep(unittest.TestCase):
+    """No sweep works a behaviour batch: each says which command does."""
+
+    def test_a_behaviour_batch_given_to_sweep_stops_and_names_its_work_line(self):
+        load = section(design("SWEEP.md"), "Batch").split("- **Load**", 1)[1].split("\n- **", 1)[0]
+        rule = next(s for s in re.split(r"(?<=\.) ", load) if "behaviour batch by development" in s)
+        self.assertIn("name its `Work:` line and stop", rule)
+        self.assertLess(load.index(rule), load.index("every batch in its `Depends-on:`"))
+
+    def test_a_several_batch_sweep_lists_it_with_the_batches_that_wait_for_it(self):
+        select = section(design("SWEEP.md"), "Several batches").split("1. **Select.**", 1)[1].split("\n2. ", 1)[0]
+        out = next(s for s in re.split(r"(?<=\.) ", select) if "stay out" in s)
+        self.assertIn("Handoff and behaviour batches", out)
+        self.assertIn("a judged usability one", out)
+        self.assertIn("every batch that depends on one of them", out)
+        self.assertIn("with its `Work:` line", out)
+        self.assertIn("`blocked by B<n>`", out)
+
+
 class Pointers(unittest.TestCase):
     def test_reflexes_names_the_usability_rules_in_one_line(self):
         lines = [line for line in design("REFLEXES.md").splitlines() if "USABILITY.md" in line]

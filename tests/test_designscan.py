@@ -2029,7 +2029,7 @@ class PlatformFlow(unittest.TestCase):
 
     def test_craft_surface_closes_its_handoff_batch_without_the_tracker(self):
         craft = doc("skills", "ai-slop-design", "CRAFT.md")
-        record = craft.split("## Restyle", 1)[1].split("- **Record** (step 10)", 1)[1].split("\n\n", 1)[0]
+        record = craft.split("## Restyle", 1)[1].split("- **Record** (step 11)", 1)[1].split("\n\n", 1)[0]
         self.assertIn("handoff batch in `.slop-design/plan.md`", record)
         self.assertIn("every ID in its `Findings:` to `fixed`", record)
         self.assertIn("`Status: done`", record)

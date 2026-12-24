@@ -56,7 +56,8 @@ A `defect` is a finding of category `usability`, one per rule and surface, its `
 `nested-cards` and `table-as-cards` also arrive as scanner hits, category `usability`. Judge each hit once, by its rule below and that rule's **Keep** reasons:
 
 - It breaks the rule: write the finding in the scanner's form, `Hit: <rule> · <match>`, so the reconcile follows it, with a `Fix:` as under Findings. The rule's answer is `defect` and names every such finding; write no `usability ·` finding for the same place.
-- A keep reason holds, or the hit is `fp`: write a keep line. It is the evidence for a `pass` once you have read the rest of the surface.
+- A keep reason holds, or the hit is `fp`: write a keep line that ends with the file, `<rule><TAB><match><TAB><reason><TAB><file>`, as the scan printed it. These matches say what the boxes look like, `<Card> in <Card>`, so a line without the file would keep the same nesting on every surface. It is the evidence for a `pass` once you have read the rest of the surface.
+- Hits with one match in one file get different verdicts: write no keep line, since it would keep them all. Each is a finding, the kept ones with status `rejected:<reason>`.
 
 The scanner reads one file at a time, so no hit is no `pass`. Look yourself for a card whose box, contents or loop is in another file, and for the sections and repeated entries a Filament class builds in PHP; what you find there is a `usability ·` finding.
 

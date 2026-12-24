@@ -53,7 +53,7 @@ Every hit gets one:
 - **chosen**: something did; keep it with a reason: `brief` (the brief asks for it), `brand` (the existing identity uses it), `sequence` (01/02/03 marks a real order), `content` (the content needs it), `a11y` (it serves accessibility), `vendor` (third-party or embedded markup the project does not own), or `handoff` (the whole page sits in a lane and needs a new direction from `craft <surface>`, not a patch).
 - **fp**: the pattern matched but the code is not doing what the rule names (a status dot that is not decoration, a spinner's border that is not a stripe).
 
-A keep file is a TSV in the scratchpad (for an audit or a batch, the ledger's `keep.tsv`), one line per kept hit: `rule<TAB>match<TAB>reason`, with the `match` exactly as the scanner printed it. Hits it lists count as resolved.
+A keep file is a TSV in the scratchpad (for an audit or a batch, the ledger's `keep.tsv`), one line per kept hit: `rule<TAB>match<TAB>reason`, with the `match` exactly as the scanner printed it. Hits it lists count as resolved. A line for a hit of category `usability` has a fourth field, `<TAB>file`, and keeps that file's hits alone (USABILITY.md, Scanner hits).
 
 ## The scanner
 

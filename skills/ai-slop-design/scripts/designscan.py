@@ -91,6 +91,8 @@ card; what a dialog or another layer holds is not in the card around it. table-a
 v-for, {#each}, @foreach) that repeats a card with at least three short values, a number this project
 chose, and no image; a list written in the file, a card with prose and a list hidden from a breakpoint on
 (a table's phone layout) give no hit.
+A keep line is rule, match and reason, separated by tabs. For these two rules the match is only the look of
+the boxes, so a fourth field can name a file, and the line then keeps that file's hits alone.
 missing-viewport gives no hit on a Blade or PHP template whose head has an @include, an <x-...>
 component, an include or a *head() call: the tag can be in there.
 A hit over several lines carries end_line, the last one.
@@ -1695,7 +1697,7 @@ def scan_many(files, keep=None, model=None):
                 continue
             seen.add((rule, line, match))
             hit = {"line": line, "rule": rule, "category": RULES[rule][0], "tier": tier_of(rule),
-                   "match": match, "context": src.context(line), "kept": keep.get((rule, match))}
+                   "match": match, "context": src.context(line), "kept": kept_by(keep, rule, match, result["file"])}
             if detail:
                 hit["detail"] = detail
             if end > line:
@@ -1712,14 +1714,28 @@ def scan_text(text, path, keep=None):
 
 
 def load_keep(path):
+    """{(rule, match): reason}, and for a usability line that ends with the file it is about {(rule, match, file): reason}:
+    those matches say what the boxes look like, so the same one is kept in one file and a defect in another."""
     keep = {}
     if path:
         with open(path, encoding="utf-8") as f:
             for line in f:
                 parts = line.rstrip("\n").split("\t")
                 if len(parts) >= 3 and not line.startswith("#"):
-                    keep[(parts[0], parts[1])] = parts[2]
+                    rule, match, reason = parts[:3]
+                    file = parts[3].strip() if len(parts) > 3 and RULES.get(rule, ("",))[0] == "usability" else ""
+                    keep[(rule, match, ledger_path(file)) if file else (rule, match)] = reason
     return keep
+
+
+def kept_by(keep, rule, match, path):
+    """The reason of the keep line that names the file at path, else of the one for every file, or None."""
+    if os.path.isabs(path) and any(len(key) == 3 for key in keep):
+        try:
+            path = os.path.relpath(path)
+        except ValueError:  # on another drive
+            pass
+    return keep.get((rule, match, ledger_path(path))) or keep.get((rule, match))
 
 
 def open_hits(result):
@@ -2339,9 +2355,9 @@ def same_hit(hit, finding):
     return (hit["rule"], hit["match"]) == (finding["rule"], finding["match"])
 
 
-def keep_reason(hit, keep):
+def keep_reason(hit, keep, path):
     """Why a hit is kept: a keep line for it, or the keep file the scan itself read."""
-    return keep.get((hit["rule"], hit["match"])) or hit.get("kept")
+    return kept_by(keep, hit["rule"], hit["match"], path) or hit.get("kept")
 
 
 def next_status(was, state):
@@ -2386,7 +2402,7 @@ def reconcile(findings, data, keep):
                 line = f["where"][0][1] if f["where"] else 0
                 i = min(candidates, key=lambda i: (abs(fresh[i][2]["line"] - line), i))
                 _, path, h = claim(i)
-                reason = keep_reason(h, keep)
+                reason = keep_reason(h, keep, path)
                 entry.update(state="resolved" if reason else "open", line=h["line"])
                 if reason:
                     entry["reason"] = reason
@@ -2405,7 +2421,7 @@ def reconcile(findings, data, keep):
             continue
         item = {"unit": unit, "file": path, "line": h["line"], "rule": h["rule"], "category": h["category"],
                 "tier": h["tier"], "match": h["match"], "dirty": ledger_path(path) in dirty}
-        reason = keep_reason(h, keep)
+        reason = keep_reason(h, keep, path)
         if reason:
             resolved.append(dict(item, reason=reason))
         else:
@@ -2494,7 +2510,7 @@ def judge(before, after, keep):
     """(hit, label, reason) for every hit in before that was resolved; unresolved hits get label None."""
     remaining = {(h["rule"], h["match"]) for h in after["hits"]}
     for h in before["hits"]:
-        reason = keep.get((h["rule"], h["match"]))
+        reason = kept_by(keep, h["rule"], h["match"], before["file"])
         if reason == "fp":
             yield h, "fp", "fp"
         elif reason == "handoff":
@@ -2521,11 +2537,12 @@ def judged(findings_path, keep):
             continue
         rows.append({"rule": hit.group(1), "label": "reflex", "reason": "judged:%s:%s" % (repo, m.group(1)),
                      "file": where.group(1) if where else "", "match": hit.group(2).strip("`")})
-    for (rule, match), reason in keep.items():
+    for (rule, match, *file), reason in keep.items():
         if rule in RULES:
             # a handoff is a reflex handed to craft, as judge() records it after a sweep
             rows.append({"rule": rule, "label": "fp" if reason == "fp" else "reflex" if reason == "handoff" else "chosen",
-                         "reason": "judged:%s:keep %s" % (repo, reason), "file": "", "match": match})
+                         "reason": "judged:%s:keep %s" % (repo, " ".join([reason, *file])), "file": "".join(file),
+                         "match": match})
     for r in rows:
         r.update(category=RULES[r["rule"]][0], tier=tier_of(r["rule"]), source="model", context="")
     return rows

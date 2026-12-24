@@ -439,6 +439,13 @@ class ScannerHits(unittest.TestCase):
         self.assertIn("`defect`", hits)
         self.assertIn("keep line", hits)
 
+    def test_a_keep_line_of_these_rules_names_its_file_wherever_an_agent_writes_one(self):
+        form = "`<rule><TAB><match><TAB><reason><TAB><file>`"
+        self.assertIn(form, section(design("USABILITY.md"), "Scanner hits"))
+        self.assertIn(form, step("AUDIT.md", 5, "Judge by surface"))
+        self.assertIn("`<TAB>file`", section(design("SKILL.md"), "Verdicts"))
+        self.assertIn("`<TAB>file`", design("PUBLISH.md"))
+
     def test_what_the_scanner_does_not_follow_stays_with_judgment(self):
         hits = section(design("USABILITY.md"), "Scanner hits")
         self.assertIn("in another file", hits)

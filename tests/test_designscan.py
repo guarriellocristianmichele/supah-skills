@@ -1666,6 +1666,40 @@ class Reconcile(unittest.TestCase):
                 self.assertEqual({f["state"] for f in data["findings"]}, {"unchecked"})
                 self.assertEqual(self.ledger, ledger)
 
+    NESTED = "export default function P() { return <Card><Card>Plan</Card></Card> }\n"
+
+    def test_a_usability_keep_line_that_names_its_file_leaves_the_same_nesting_open_elsewhere(self):
+        now = {"pages/a.tsx": self.NESTED, "pages/b.tsx": self.NESTED, "pages/c.tsx": self.NESTED}
+        ledger = ("\n### DS-001 · usability · status: open\nSurface: pages\nHit: nested-cards · `<Card> in <Card>`\n"
+                  "Where: pages/b.tsx:1\nScanned: a3f8d70\nFix: presentation: drop the inner card.\n")
+        keep = "nested-cards\t<Card> in <Card>\tcontent"
+        data, code = self.reconcile(now, ledger, keep + "\tpages/a.tsx\n", "--write")
+        self.assertEqual(self.states(data), {"DS-001": ("open", "open")})
+        self.assertEqual(self.ledger, ledger)
+        self.assertEqual([h["file"] for h in data["resolved"]], ["pages/a.tsx"])
+        self.assertEqual([h["file"] for h in data["new"]], ["pages/c.tsx"])
+        self.assertEqual(code, 1)
+        data, _ = self.reconcile(now, ledger, keep + "\n")  # without a file, as a line of any other rule: everywhere
+        self.assertEqual(self.states(data), {"DS-001": ("resolved", "rejected:kept")})
+        self.assertEqual(len(data["resolved"]), 2)
+
+    def test_a_scan_takes_a_usability_keep_line_for_its_file_alone_and_other_rules_ignore_a_fourth_column(self):
+        page = self.NESTED.replace("Plan", '<b className="transition-all">Plan</b>')
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "app"))
+            for name in ("app/a.tsx", "app/b.tsx"):
+                write(d, name, page)
+            write(d, "keep.tsv", "nested-cards\t<Card> in <Card>\tcontent\tapp/a.tsx\n"
+                                 "nested-cards\t<Card> in <Card>\tfp\tapp/c.tsx\n"
+                                 "transition-all\ttransition-all\tbrand\tapp/a.tsx\n")
+            for paths in (("app/a.tsx", "app/b.tsx"), ("./app/a.tsx", os.path.join(d, "app", "b.tsx")),
+                          (os.path.join(d, "app", "a.tsx"), "app/b.tsx")):
+                with self.subTest(paths):
+                    out = json.loads(run("--json", "--keep", "keep.tsv", *paths, cwd=d).stdout)
+                    self.assertEqual([[(h["rule"], h["kept"]) for h in r["hits"]] for r in out],
+                                     [[("nested-cards", "content"), ("transition-all", "brand")],
+                                      [("nested-cards", None), ("transition-all", "brand")]])
+
     def test_a_replan_keeps_planned_findings_planned_and_leaves_lanes_to_the_reader(self):
         ledger = LEDGER.replace("motion · status: open", "motion · status: planned") + (
             "\n### DS-005 · lane · status: planned\nSurface: pages\n"
@@ -2220,6 +2254,18 @@ class Learning(unittest.TestCase):
                          [("emoji-icon", "fp"), ("pure-black-white", "chosen"), ("purple-gradient", "reflex")])
         self.assertIn("recorded 0 verdicts", second.stdout)
         self.assertIn("purple-gradient/-: 1/30 verdicts", first.stdout)
+
+    def test_usability_keep_lines_for_two_files_are_two_judgments(self):
+        line = "nested-cards\t<Card> in <Card>\tcontent\t%s\n"
+        with tempfile.TemporaryDirectory() as d:
+            findings = write(d, "findings.md", "# Findings\n")
+            keep = write(d, "keep.tsv", line % "app/a.tsx" + line % "app/b.tsx" + line % "app/b.tsx")
+            for _ in range(2):
+                run("verdict", "--judged", findings, "--keep", keep, env={"SUPAH_DESIGN_HOME": d})
+            with open(os.path.join(d, "verdicts.tsv"), encoding="utf-8") as f:
+                rows = [line.rstrip("\n").split("\t") for line in f][1:]
+        self.assertEqual([(r[1], r[4], r[7]) for r in rows],
+                         [("nested-cards", "chosen", "app/a.tsx"), ("nested-cards", "chosen", "app/b.tsx")])
 
     def test_a_status_with_spaces_does_not_swallow_the_next_finding(self):
         text = FINDINGS.replace("status: rejected:kept", "status: rejected:wontfix (#12)") + (

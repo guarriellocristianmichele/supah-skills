@@ -6,7 +6,7 @@ call, the declared type of a property, a parameter or a method, `app(X::class)`.
 """
 from collections import namedtuple
 
-from laravel.app import DEEPEST, Values, bare, branches
+from laravel.app import DEEPEST, Values, bare, branches, union
 from laravel.handlers import MOST_FOLLOWED, argument, called, own_method
 from laravel.php import MEMBER_OF, Expr
 
@@ -47,9 +47,9 @@ RUN = ("transaction", "remember", "rememberforever", "rescue", "retry", "block")
 OPERATORS = ("==", "===", "!=", "!==", "<", ">", "<=", ">=", "<=>", "+", "-", "*", "/", "%", "&&", "||", "instanceof")
 
 
-def returned(app, body):
-    """The Returned of the Body of a handler."""
-    reader = _Returns(app)
+def returned(app, body, find):
+    """The Returned of the Body of a handler. find(name): the template of a view, or None."""
+    reader = _Returns(app, find)
     results = [] if reader.of_types(body.types).plain else reader.body(_Frame(body, None, ()))
     return Returned([r.view for r in results if r.view], all(r.view or r.plain for r in results), reader.bodies)
 
@@ -62,8 +62,8 @@ class _Returns:
     """The reading of one handler. Each method that takes code gives the [Result] it can be, none for code that is
     being read already."""
 
-    def __init__(self, app):
-        self.app, self.bodies = app, []
+    def __init__(self, app, find):
+        self.app, self.find, self.bodies = app, find, []
         self.open, self.done = [], {}  # what is being read, and [Result] by a method or a variable that was
         self.depth = 0
 
@@ -241,11 +241,11 @@ class _Returns:
                 out.append(result._replace(text=result.text or word in ("render", "tohtml")))
             elif VIEW in result.types:
                 expr = argument(given, 0, "views" if word == "first" else "view") if word in ("make", "first") else None
-                out.append(Result(view=frame.body.scope.strings(expr)) if expr else
+                out.append(Result(view=views_of(frame.body.scope, expr, self.find)) if expr else
                            result if word == "share" else UNSETTLED)
             elif RESPONSE in result.types:
                 expr = argument(given, 0, "view") if word == "view" else None
-                out += [Result(view=frame.body.scope.strings(expr))] if expr else \
+                out += [Result(view=views_of(frame.body.scope, expr, self.find))] if expr else \
                     self.sent(given, frame) if word == "make" else [PLAIN]
             elif INERTIA in result.types and word in ("render", "location", "back", "flash"):
                 out.append(Result(view=component(given, frame.body.scope)) if word == "render" else
@@ -303,6 +303,21 @@ class _Returns:
             name = each.parent or name
         return name in PLAIN_TYPES or name.startswith(PLAIN_PARENTS) or \
             name.rpartition("\\")[2] in PLAIN_CLASSES and not self.app.find(name)
+
+
+def views_of(scope, expr, find):
+    """The Values of the views an expression names. Of a list Laravel shows the first that exists, so those without a
+    template count only when none has one. find: as of returned()."""
+    items, found = scope.items(expr), []
+    if items is None:
+        return scope.values(expr)
+    names = [scope.values(value) for _, value in items]
+    for values in names:
+        there = tuple(filter(find, values.strings))
+        found.append(values._replace(strings=there))
+        if values.whole and there == values.strings:
+            break
+    return union(found if any(values.strings for values in found) else names)
 
 
 def component(given, scope):

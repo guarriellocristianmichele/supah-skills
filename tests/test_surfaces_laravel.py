@@ -191,6 +191,23 @@ class LaravelRoutes(SurfacesProject):
             ("/a", [VIEWS + "x.blade.php", VIEWS + "y.blade.php"], [VIEWS + "x.blade.php", VIEWS + "y.blade.php"]),
             ("/b", [VIEWS + "z.blade.php"], [VIEWS + "part.blade.php", VIEWS + "z.blade.php"])])
 
+    def test_a_list_of_views_shows_the_first_there_is(self):
+        dynamic, missing = "dynamic page", "page not found"
+        for returned, views, reasons in (
+                ("view()->first(['gone', 'x', 'y'])", ["x"], []),
+                ("View::first(['x', 'gone', $a])", ["x"], []),
+                ("response()->view(['gone', 'y'])", ["y"], []),
+                ("view()->first([$a ? 'gone' : 'x', 'y'])", ["x", "y"], []),
+                ("view()->first(['shop.'.$a, 'y'])", ["y"], [dynamic]),
+                ("view()->first(['gone', 'lost'])", [], [missing]),
+                ("view($a ? 'gone' : 'x')", ["x"], [missing])):
+            with self.subTest(returned):
+                data = self.inventory(app("Route::view('/', 'home');\nRoute::get('a', fn () => %s);" % returned,
+                                          "home", "x", "y"))
+                files = [f for u in data["units"] if u["unit"] == "/a" for f in u["files"]]
+                self.assertEqual(files, [VIEWS + view + ".blade.php" for view in views])
+                self.assertEqual([r["reason"] for r in data["unread_routes"]], reasons)
+
     def test_each_route_that_cannot_be_read_is_listed_with_its_reason(self):
         routes = """Route::view('/', 'x');
 Route::view(config('a.b'), 'x');

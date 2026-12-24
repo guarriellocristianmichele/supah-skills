@@ -91,7 +91,7 @@ def _templates(app, livewire, inertia, route):
             if cls and handler.name == "__invoke" and livewire.is_component(cls):
                 return livewire.pages(Values((cls.name,), True))
             return [], [], ["handler not found"]
-        shown = views.shown(app, body, of_error=route.verb == "fallback")
+        shown = views.shown(app, body, livewire.view, of_error=route.verb == "fallback")
     if shown is None:
         return None
     pages, reasons = {}, {} if shown.pages.whole else {"dynamic page": None}  # dicts for their order

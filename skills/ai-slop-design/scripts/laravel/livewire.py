@@ -269,7 +269,7 @@ class Livewire:
             found = self.by_convention(cls) or view and self.view(scope.one(view) or "")  # a package's parent shows it
             return ([found], []) if found else ([], ["page not found"])
         exprs = list(returned_exprs(body.code))
-        shown = views.shown(self.app, body, of_error=True)
+        shown = views.shown(self.app, body, self.view, of_error=True)
         values = shown.pages if shown else union(map(body.scope.values, exprs))
         found = [self.view(name) for name in values.strings]
         if not any(found) and any(e.source.tokens[e.start].kind == "string" and "<" in e.source.text(e.start)

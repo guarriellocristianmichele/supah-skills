@@ -31,7 +31,7 @@ class Project:
 
     def __init__(self, root, files):
         self.root, self.files = root, files
-        self._known, self._texts, self._imports = set(files), {}, {}
+        self._known, self._texts, self._imports, self._resolved = set(files), {}, {}, {}
         package = self._package()
         try:  # the names of the packages the project depends on
             self.packages = {**package.get("dependencies", {}), **package.get("devDependencies", {})}.keys()
@@ -69,8 +69,13 @@ class Project:
 
     def resolve(self, spec, importer):
         """The frontend file that spec names in an import of the file importer, or None."""
-        spec = spec.split("?")[0]
-        endings = STYLE_ENDINGS if split_ext(importer)[1] in STYLE_EXTS else ENDINGS
+        spec, style = spec.split("?")[0], split_ext(importer)[1] in STYLE_EXTS
+        asked = spec, style, posixpath.dirname(importer) if spec.startswith(("./", "../")) else None
+        if asked not in self._resolved:
+            self._resolved[asked] = self._resolve(spec, importer, STYLE_ENDINGS if style else ENDINGS)
+        return self._resolved[asked]
+
+    def _resolve(self, spec, importer, endings):
         for base in self._bases(spec, importer):
             base = posixpath.normpath(base)
             for ending in endings:

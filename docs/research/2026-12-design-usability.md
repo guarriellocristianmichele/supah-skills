@@ -1,6 +1,8 @@
-# Usability guidance: what the sources say about twelve UI rules
+# Usability guidance: what the sources say about eleven UI rules
 
 Read on 2026-12-23. Every page cited here was fetched and read as page text, not through search summaries. Quotes are verbatim. Dates are the ones the page or its metadata shows; "no date shown" means none was found. Page kinds marked "stated" are named by the source; "inferred" is a judgement made for this note.
+
+The sections follow the rules of `USABILITY.md` in ai-slop-design (ADR 0029). The sources were read against the twelve rules issue #104 proposed; its `weak-emphasis` is now the weight part of `flat-hierarchy`.
 
 Verdicts: **supported** (a source says it), **partly** (a source covers part of it, or only a neighbouring claim), **no source found**.
 
@@ -11,13 +13,12 @@ Verdicts: **supported** (a source says it), **partly** (a source covers part of 
 | 3 table-as-cards | supported | none | mild: small screens, browsing |
 | 4 heavy-filters | supported on listing and removal; partly on pushing down and count | 20+ too many, 5-10 to prioritise | yes, on the count, inside one Baymard article |
 | 5 lost-state | supported | none | yes: MOJ default |
-| 6 flat-hierarchy | supported | up to 2 big elements, up to 3 contrast variations | none found |
-| 7 weak-emphasis | partly | 2-4 weights available (USWDS) | none found |
-| 8 type-scale | supported | up to 3 sizes (NN/g) | yes: design-system scales are larger |
-| 9 nested-cards | partly: product design systems only | none | yes: Genesys |
-| 10 spacing | supported as a principle | none (no ratio) | none found |
-| 11 unclear-page | supported | 1 primary action (Apple: 1-2); 10 seconds; 1-4 tasks | mild, on scope |
-| 12 missing-state | supported | 1 s, 3 s, 10 s | mild, on the bands |
+| 6 flat-hierarchy | supported on size and contrast; partly on weight | up to 2 big elements, up to 3 contrast variations; 2-4 weights available (USWDS) | none found |
+| 7 type-scale | supported | up to 3 sizes (NN/g) | yes: design-system scales are larger |
+| 8 nested-cards | partly: product design systems only | none | yes: Genesys |
+| 9 spacing | supported as a principle | none (no ratio) | none found |
+| 10 unclear-page | supported | 1 primary action (Apple: 1-2); 10 seconds; 1-4 tasks | mild, on scope |
+| 11 missing-state | supported | 1 s, 3 s, 10 s | mild, on the bands |
 
 ## 1. missing-pagination
 
@@ -127,6 +128,10 @@ Threshold: none. Applies to: web shop listings and web data tools. For native mo
 
 ## 6. flat-hierarchy
 
+Two parts of one rule: a screenshot of a page where every fact looks alike shows both.
+
+### Equal size and colour
+
 Verdict: **supported**.
 
 - NN/g, Visual Hierarchy (2021-01-17, modified 2024-01-30), https://www.nngroup.com/articles/visual-hierarchy-ux-definition/ : on a failing example, "the elements on this page are all relatively equal in size and color and lack breathing room."
@@ -142,7 +147,7 @@ Check offered by NN/g: the squint test, blurring the page by 5, 10 or 20 px.
 
 Contradiction: none for the principle. Equal weight is correct for siblings: Atlassian says similar spacing "reinforces the similarity in importance of each of these elements." Rows of a table should therefore not be flagged. The rule applies to every page kind.
 
-## 7. weak-emphasis
+### Weight hardly used, or used everywhere
 
 Verdict: **partly**. Underuse and overuse are each covered, by different sources. No source gives a share of text that may be bold.
 
@@ -158,7 +163,7 @@ Weight used everywhere:
 
 Threshold: only the size of the palette. USWDS, Font weight (no date shown), https://designsystem.digital.gov/design-tokens/typesetting/font-weight/ : "Most projects will use only 2-4 of these tokens". Carbon suggests three weights. Contradiction: none found. The rule applies to all page kinds (inferred).
 
-## 8. type-scale
+## 7. type-scale
 
 Verdict: **supported** on both halves, with a real conflict on the number.
 
@@ -180,7 +185,7 @@ A scale is what is available, not what one page uses, so the conflict is partial
 
 Applies to: all. Carbon states that product pages use fixed, condensed sizes and editorial pages larger, more dramatic ones, so expect a wider range on marketing/editorial.
 
-## 9. nested-cards
+## 8. nested-cards
 
 Verdict: **partly**. Explicit bans exist, but only in the design systems of individual companies. NN/g, Material 3, Carbon, Primer, Atlassian and USWDS pages read here do not address a card inside a card.
 
@@ -197,7 +202,7 @@ Contradiction: Genesys Spark, Card (no date shown), https://spark.genesys.com/la
 
 Threshold: none. Applies to: the sources are all product or admin UIs. No source covers marketing pages.
 
-## 10. spacing
+## 9. spacing
 
 Verdict: **supported** as a principle. No source gives a ratio.
 
@@ -212,7 +217,7 @@ Threshold: none found. Scales exist (Atlassian 8 px base, Shopify 4 px grid), bu
 
 Limit: NN/g Common Region says a boundary "can overpower other grouping principles such as proximity or similarity", so equal gaps are not a fault where a border or background already groups. Applies to: every page kind; forms are the best documented.
 
-## 11. unclear-page
+## 10. unclear-page
 
 Verdict: **supported**, strongest on competing primary actions.
 
@@ -234,7 +239,7 @@ Contradiction, on scope: page (GOV.UK, Primer), screen without header, dialog an
 
 Applies to: one primary action, for apps, services and mobile; purpose in 10 seconds and 1-4 tasks, for marketing pages and homepages only.
 
-## 12. missing-state
+## 11. missing-state
 
 Verdict: **supported** for all four views.
 
@@ -259,7 +264,7 @@ Applies to: data tools, shop listings, mobile apps. Static marketing/editorial p
 
 ## WCAG 2.2 additions
 
-https://www.w3.org/WAI/standards-guidelines/wcag/new-in-22/ (updated 2023-10-05) lists nine new criteria. None supports any of the twelve rules. The only useful neighbour is 2.5.8 Target Size (AA), "at least 24 by 24 CSS pixels", for small controls such as filter chips, page links and sort icons, with its spacing and other exceptions.
+https://www.w3.org/WAI/standards-guidelines/wcag/new-in-22/ (updated 2023-10-05) lists nine new criteria. None supports any of the eleven rules. The only useful neighbour is 2.5.8 Target Size (AA), "at least 24 by 24 CSS pixels", for small controls such as filter chips, page links and sort icons, with its spacing and other exceptions.
 
 ## What could not be read
 

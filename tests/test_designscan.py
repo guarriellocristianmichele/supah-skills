@@ -1644,6 +1644,19 @@ class Reconcile(unittest.TestCase):
         self.assertEqual(self.states(data), {"DS-001": ("fixed", "fixed"), "DS-002": ("fixed", "fixed"),
                                              "DS-004": ("unchecked", "open")})
 
+    def test_a_usability_finding_is_left_as_it_was_whatever_rule_it_names(self):
+        # `gradient-text` stands for any rule the scanner knows: under the bare name its missing hit would close it
+        named = ("missing-sort", "missing-pagination", "nested-cards", "table-as-cards", "gradient-text")
+        for status in ("open", "planned", "fixed", "rejected:brief"):
+            ledger = "# Findings\n" + "".join(
+                "\n### DS-%03d · usability · status: %s\nSurface: pages\n"
+                "Hit: usability · %s · what was seen\nWhere: pages/Home.tsx:1\nScanned: a3f8d70\n"
+                "Fix: behaviour: a cure.\n" % (n, status, rule) for n, rule in enumerate(named, 1))
+            with self.subTest(status=status):
+                data, _ = self.reconcile({"pages/Home.tsx": "<h1>Hi</h1>\n"}, ledger, "", "--write", commit=True)
+                self.assertEqual({f["state"] for f in data["findings"]}, {"unchecked"})
+                self.assertEqual(self.ledger, ledger)
+
     def test_a_replan_keeps_planned_findings_planned_and_leaves_lanes_to_the_reader(self):
         ledger = LEDGER.replace("motion · status: open", "motion · status: planned") + (
             "\n### DS-005 · lane · status: planned\nSurface: pages\n"

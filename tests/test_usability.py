@@ -1,0 +1,191 @@
+"""ai-slop-design's usability rules (spec #108, ADR 0029): the files an agent follows agree on the rules, the
+answers, the ledger and the report line. Run: python -m unittest discover -s tests"""
+import os
+import re
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+RULES = ("missing-pagination", "missing-sort", "table-as-cards", "heavy-filters", "lost-state", "flat-hierarchy",
+         "type-scale", "nested-cards", "spacing", "unclear-page", "missing-state")
+# the fields of a rule's block in USABILITY.md, in order, one `- Name: text` line each
+FIELDS = ("Status", "Cure", "Render", "Matches", "Hurts", "Applies", "Keep", "Threshold", "Evidence", "Fix", "Source")
+ANSWERS = ("pass", "defect", "n/a", "not judged")
+ROW = "| surface | rule | answer | evidence | commit |"
+REPORT_LINE = ("`Usability: 7 defects on 4 surfaces; 12 answers not judged: render not checked (/orders, /users), "
+               "worker failed (/reports)`")
+# the only numbers a source gives as a limit (spec #108, Rules); every other rule reports its measure
+THRESHOLDS = {"missing-pagination": "3 to 4 screens", "unclear-page": "one primary action", "missing-state": "1 second"}
+
+
+def doc(*parts):
+    with open(os.path.join(ROOT, *parts), encoding="utf-8") as f:
+        return f.read()
+
+
+def design(name):
+    return doc("skills", "ai-slop-design", name)
+
+
+def section(text, heading):
+    return text.split("\n## %s\n" % heading, 1)[1].split("\n## ", 1)[0]
+
+
+def usability_rules():
+    """{rule: {field: text}} from USABILITY.md: one `## <rule>` block per rule, one `- Field: text` line per field."""
+    blocks = design("USABILITY.md").split("\n# Rules\n", 1)[1]
+    return {name: dict(re.findall(r"^- ([A-Z][a-z]+): (.+)$", section(blocks, name), re.M))
+            for name in re.findall(r"^## (.+)$", blocks, re.M)}
+
+
+def note():
+    return doc("docs", "research", "2026-12-design-usability.md")
+
+
+class Rules(unittest.TestCase):
+    def test_the_eleven_rules_each_fill_every_field_in_order(self):
+        rules = usability_rules()
+        self.assertEqual(tuple(rules), RULES)
+        for name, fields in rules.items():
+            with self.subTest(name):
+                self.assertEqual(tuple(fields), FIELDS)
+
+    def test_each_rule_has_a_status_a_cure_and_a_render_need_a_mode_can_read(self):
+        for name, fields in usability_rules().items():
+            with self.subTest(name):
+                self.assertIn(fields["Status"], ("report-only", "planned"))
+                self.assertRegex(fields["Cure"], r"^(presentation|behaviour|either; .*presentation.*behaviour.*)$")
+                self.assertRegex(fields["Render"], r"^(no|yes|part; .+)$")
+
+    def test_no_rule_is_planned_before_a_judged_sample(self):
+        self.assertEqual({f["Status"] for f in usability_rules().values()}, {"report-only"})
+
+    def test_brand_never_excuses_a_defect(self):
+        self.assertIn("`brand` is never one", design("USABILITY.md"))
+        for name, fields in usability_rules().items():
+            with self.subTest(name):
+                reasons = re.findall(r"`([a-z0-9]+)`", fields["Keep"])
+                self.assertTrue(reasons)
+                self.assertLessEqual(set(reasons), {"content", "a11y", "vendor", "brief"})
+
+    def test_a_number_is_a_threshold_only_where_a_source_gives_it(self):
+        for name, fields in usability_rules().items():
+            with self.subTest(name):
+                if name in THRESHOLDS:
+                    self.assertIn(THRESHOLDS[name], fields["Threshold"])
+                else:
+                    self.assertTrue(fields["Threshold"].startswith("none; "), fields["Threshold"])
+                    self.assertNotRegex(" ".join(fields.values()), r"\b\d+\s?(px|pixels|%|rem|to|or)\b")
+
+    def test_each_rule_cites_its_section_of_the_note_or_says_it_rests_on_judgment(self):
+        for number, name in enumerate(RULES, 1):
+            source = usability_rules()[name]["Source"]
+            cited, _, rest = source.partition(" · ")
+            evidence = section(note(), "%d. %s" % (number, name))
+            with self.subTest(name):
+                self.assertTrue("rests on judgment" in source or cited)
+                for title in cited.split("; "):
+                    self.assertRegex(evidence, r"(?m)^- .*%s" % re.escape(title))
+                if rest:
+                    self.assertRegex(rest, "rests? on judgment|evidence is thin")
+        self.assertIn("evidence is thin", usability_rules()["nested-cards"]["Source"])
+
+    def test_the_note_follows_the_rules_with_the_merged_pair_under_flat_hierarchy(self):
+        self.assertEqual(re.findall(r"^## \d+\. (.+)$", note(), re.M), list(RULES))
+        self.assertEqual(re.findall(r"^\| \d+ ([a-z-]+) \|", note(), re.M), list(RULES))
+        merged = section(note(), "6. flat-hierarchy")
+        self.assertRegex(merged, r"(?m)^### .*size.*\n(?:.*\n)+### .*[Ww]eight")
+        self.assertIn("NN/g, Pairing Typefaces", merged)
+
+
+def step(n, title):
+    return design("AUDIT.md").split("\n%d. **%s" % (n, title), 1)[1].split("\n%d. " % (n + 1), 1)[0].split("\n**Completion", 1)[0]
+
+
+class Audit(unittest.TestCase):
+    def test_the_answers_are_the_same_four_wherever_an_agent_reads_them(self):
+        self.assertEqual(tuple(re.findall(r"^- `([^`]+)`: ", section(design("USABILITY.md"), "Answers").split("**Render**")[0],
+                                          re.M)), ANSWERS)
+        for where, text in (("brief", self.brief()), ("ledger", self.ledger())):
+            for answer in ANSWERS:
+                with self.subTest(where=where, answer=answer):
+                    self.assertIn("`%s`" % answer, text)
+
+    def brief(self):
+        """What a worker is told about usability, inside step 5's quoted brief."""
+        lines = [line for line in step(5, "Judge by surface").splitlines() if line.strip().startswith("> Usability:")]
+        self.assertEqual(len(lines), 1)
+        return lines[0]
+
+    def ledger(self):
+        entries = section(design("SKILL.md"), "Ledger").split("\n- `usability.md`: ", 1)[1]
+        return entries.split("\n- `", 1)[0]
+
+    def test_the_worker_answers_every_rule_with_evidence_and_never_passes_what_only_a_page_shows(self):
+        brief = self.brief()
+        self.assertIn("`<skill dir>/USABILITY.md`", brief)
+        self.assertIn("each of its eleven rules", brief)
+        self.assertIn("evidence", brief)
+        self.assertIn("`not judged` with `render not checked`, never `pass`", brief)
+        self.assertIn("Usability exceptions", brief)
+
+    def test_sort_and_page_findings_say_whether_the_data_call_supports_the_fix(self):
+        for text in (self.brief(), section(design("USABILITY.md"), "Findings")):
+            self.assertIn("`missing-sort` and `missing-pagination`", text)
+            self.assertIn("`API: supports it`", text)
+            self.assertIn("`API: needs <change>`", text)
+
+    def test_the_ledger_holds_one_row_per_surface_and_rule_and_a_defect_is_also_a_finding(self):
+        self.assertIn("`%s`" % ROW, self.ledger())
+        self.assertIn("one row per surface and rule", self.ledger())
+        merge = step(7, "Merge")
+        self.assertIn("`usability.md`", merge)
+        form = "`Hit: usability · <rule> · <what was seen>`"
+        for text in (merge, section(design("USABILITY.md"), "Findings"), section(design("SKILL.md"), "Ledger")):
+            self.assertIn(form, text)
+
+    def test_the_render_sample_answers_what_waited_for_a_page(self):
+        sample = step(8, "Render a sample")
+        self.assertIn("`not judged`", sample)
+        self.assertIn("USABILITY.md", sample)
+        self.assertIn("`usability.md`", sample)
+
+    def test_the_usability_line_stands_under_the_first_line_and_leaves_complete_as_it_is(self):
+        report = step(9, "Report")
+        self.assertIn(REPORT_LINE, report)
+        self.assertLess(report.index("The first line is"), report.index(REPORT_LINE))
+        self.assertLess(report.index(REPORT_LINE), report.index("what the reconcile changed"))
+        self.assertLess(report.index(REPORT_LINE), report.index("one line per REFLEXES.md category"))
+        self.assertIn("directly under it", report)
+        self.assertIn("`not judged` never makes the report `PARTIAL`", report)
+        self.assertIn("report-only", report)
+        completion = design("AUDIT.md").split("**Completion.**", 1)[1]
+        self.assertIn("eleven rows in `usability.md`", completion)
+        self.assertIn("the usability line", completion)
+
+    def test_every_rule_name_the_skill_writes_is_one_of_the_eleven(self):
+        folder = os.path.join(ROOT, "skills", "ai-slop-design")
+        for name in sorted(f for f in os.listdir(folder) if f.endswith(".md")):
+            for rule in re.findall(r"usability · ([a-z-]+)", design(name)):
+                with self.subTest(file=name):
+                    self.assertIn(rule, RULES)
+
+
+class Pointers(unittest.TestCase):
+    def test_reflexes_names_the_usability_rules_in_one_line(self):
+        lines = [line for line in design("REFLEXES.md").splitlines() if "USABILITY.md" in line]
+        self.assertEqual(len(lines), 1)
+        self.assertIn("`brand`", lines[0])
+
+    def test_categories_carry_the_exceptions(self):
+        exceptions = dict(re.findall(r"^- (.+?): (.+)$", section(design("CATEGORIES.md"), "Usability exceptions"), re.M))
+        self.assertEqual(set(exceptions), {"Shop listings", "Native apps", "Feeds"})
+        self.assertIn("load more", exceptions["Shop listings"])
+        self.assertIn("how many are loaded and how many there are", exceptions["Shop listings"])
+        self.assertIn("`lost-state`", exceptions["Native apps"])
+        self.assertIn("back keeps the place", exceptions["Native apps"])
+        self.assertIn("`missing-pagination`", exceptions["Feeds"])
+
+
+if __name__ == "__main__":
+    unittest.main()

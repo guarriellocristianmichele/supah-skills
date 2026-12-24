@@ -2,6 +2,8 @@
 
 Ten categories, swept in this order, then the judgment-only list. `rule` names are scanner rule ids; `designscan.py rules` prints the tier each one ships with. Tiers: **S** fix on one sighting; **M** fix unless a keep reason applies; **W** read each hit and fix the ones nothing chose.
 
+Whether a page can be understood and used is in `USABILITY.md`, a file of its own because `brand` excuses a reflex and never a usability defect.
+
 Each rule says what it matches, why it reads as a reflex, the keep reasons that usually apply, and the fix direction. A fix moves the page toward its subject: swapping one reflex for the next one on the list (purple gradient to teal gradient, Inter to Geist) is not a fix.
 
 ## 1. colour

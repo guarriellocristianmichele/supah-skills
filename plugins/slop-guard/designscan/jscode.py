@@ -11,6 +11,7 @@ A file that is not valid JavaScript is read as far as it goes. Reading is bounde
 whole project by MAX_STEPS, so a hostile file ends in a value that is not known, not in a crash or a long wait.
 """
 import bisect
+import heapq
 import html
 import posixpath
 import re
@@ -71,6 +72,8 @@ TAG = re.compile(r"<\s*(?:(?=>)|(?P<name>[^\W\d][\w$.:-]*|\$[\w$.]*)"  # and not
                  r"(?:<[^<>]{0,500}(?:<[^<>]{0,500}>[^<>]{0,500}){0,9}>)?(?!\s*[,=]|\s+extends\s)(?=[\s/>{]))")
 ATTRIBUTE = re.compile(r"""(?P<attribute>[\w$][\w$:.-]*)|(?P<text>"[^"]*"|'[^']*')|(?P<punct>[={])|(?P<ends>/>|>)""")
 TEXT = re.compile(r"[^<{]+")
+ALONE = set("()[]{},;:~@#")  # characters that are a token whatever follows
+WORDS = {"name", "punct"}
 CLOSING = re.compile(r"</\s*([\w$][\w$.:-]*)?")  # its `>` is looked for apart: no two parts here can match one character
 ESCAPE = re.compile(r"\\(?:u\{([0-9a-fA-F]{1,6})\}|u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2})|(\r\n|.))", re.S)
 ESCAPED = {"n": "\n", "t": "\t", "r": "\r", "b": "\b", "f": "\f", "v": "\v", "0": "\0", "\n": "", "\r\n": ""}
@@ -81,6 +84,7 @@ BEFORE_REGEX = {"return", "typeof", "case", "in", "of", "delete", "void", "throw
 PREFIXES = {"!", "-", "+", "~", "++", "--", "typeof", "void", "delete"}
 STATEMENTS = {"if", "for", "while", "switch", "catch", "with"}
 OPERATORS = {"*", "/", "%", "-", "<", ">", "<=", "==", "===", "!=", "!==", "&", "|", "^", "=", "in", "instanceof"}
+DECLARES = {"=>", ")", "import", "export", "const", "let", "var", "function", "class", "enum"}  # what may bind a name
 MODIFIERS = {"public", "private", "protected", "readonly"}  # of a constructor's parameter
 BEFORE_TYPE = {"|", "&", "-", "keyof", "typeof", "readonly", "unique", "infer", "asserts", "new", "abstract"}
 FALSY = {"undefined", "null", "false"}
@@ -98,6 +102,21 @@ def unescape(text):
     return ESCAPE.sub(character, text).encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace")
 
 
+def _innermost(scopes):
+    """(positions, scopes): from each position up to the next one, the scope that starts last of those around it, the first
+    in the list when several do, or None."""
+    starts, found, around = [], [], []  # around: a heap, the innermost on top
+    order = sorted(range(len(scopes)), key=lambda i: scopes[i][0], reverse=True)
+    for pos in sorted({edge for scope in scopes for edge in scope[:2]}):
+        while order and scopes[order[-1]][0] == pos:
+            heapq.heappush(around, (-pos, order.pop()))
+        while around and scopes[around[0][1]][1] <= pos:
+            heapq.heappop(around)
+        starts.append(pos)
+        found.append(scopes[around[0][1]] if around else None)
+    return starts, found
+
+
 class Module:
     """One file. text and line() place a node; the values a node leads to come from Sources."""
 
@@ -106,8 +125,10 @@ class Module:
         self.tokens, self.pair, self.block = [], {}, []
         self.depth, self.parsed, self.called, self.placed, self.elements = 0, {}, {}, {}, {}
         self._lex()
-        self.newlines = [m.start() for m in re.finditer("\n", text)]
+        self.words = [t.text if t.kind in WORDS else "" for t in self.tokens]  # what word() gives, asked for all the time
         self.names = {}  # name -> [(start of its scope, end, what it holds)]: a token index, a node or None
+        self.newlines = None  # where they are, once line() is asked
+        self.scopes = {}  # name -> its _innermost(), once all is declared
         self.exports, self.stars = {}, []  # name -> a token index or a node; the modules of `export * from`
         self.functions = {}  # the first token of each function's block -> its last
         self.assigned = {}  # name -> the places where it is given a value
@@ -116,6 +137,8 @@ class Module:
         self._declare()
 
     def line(self, pos):
+        if self.newlines is None:
+            self.newlines = [m.start() for m in re.finditer("\n", self.text)]
         return bisect.bisect_left(self.newlines, pos) + 1
 
     def source(self, node):
@@ -151,8 +174,10 @@ class Module:
     def uses(self, name, *packages):
         """The calls to what one of these packages exports as name, under any name this file gives it. A name the file
         does not bind counts too: a build tool may import it."""
-        given = [local for local, scopes in self.names.items()
-                 if any(self._gives(s[2], name, packages) or self._wraps(s[2], name, packages) for s in scopes)]
+        given = [local for local, scopes in self.names.items() if any(self._gives(s[2], name, packages) for s in scopes)]
+        if given:  # else no call can have it among its arguments
+            given = [local for local, scopes in self.names.items()
+                     if local in given or any(self._wraps(s[2], name, packages) for s in scopes)]
         found = [c for local in {name, *given} for c in self.calls(local) if self.means(c.callee, name, *packages)]
         return sorted(found, key=lambda c: c.start)
 
@@ -239,7 +264,11 @@ class Module:
 
     def _bound(self, name, pos):
         """The innermost scope that binds a name used at pos, or None."""
-        return max((s for s in self.names.get(name, ()) if s[0] <= pos < s[1]), key=lambda s: s[0], default=None)
+        if name not in self.scopes:
+            self.scopes[name] = _innermost(self.names.get(name, ()))
+        starts, scopes = self.scopes[name]
+        i = bisect.bisect_right(starts, pos)
+        return scopes[i - 1] if i else None
 
     def export(self, name):
         return self._node(self.exports.get(name))
@@ -267,7 +296,7 @@ class Module:
 
     def word(self, i):
         """The text of a token that is a name or punctuation, or "" for any other one."""
-        return self.tokens[i].text if 0 <= i < len(self.tokens) and self.tokens[i].kind in ("name", "punct") else ""
+        return self.words[i] if 0 <= i < len(self.words) else ""
 
     def kind(self, i):
         return self.tokens[i].kind if 0 <= i < len(self.tokens) else ""
@@ -281,8 +310,11 @@ class Module:
         filled = set()  # the elements whose opening tag has ended: what follows is their children
         ends = {m.group(1) or "": m.start() for m in CLOSING.finditer(text)} if not self.typed else {}
 
+        # code: the text at i is in no template string and no element, as almost all is; first: the bracket it is in then
+        new, code, first = tuple.__new__, False, None
+
         def add(kind, start, end):
-            tokens.append(Token(kind, text[start:end], start, end))
+            tokens.append(new(Token, (kind, text[start:end], start, end)))
             inside.append(opened[-1] if opened else None)
 
         def close(sign):
@@ -297,6 +329,36 @@ class Module:
                     return
 
         while i < len(text):
+            if not code:
+                first = opened[-1] if opened else None
+                code = first is None or tokens[first].text != "`" and tokens[first].kind != "tag"
+            if code:
+                sign = text[i]
+                if sign in ALONE:
+                    if sign in CLOSES:
+                        opened.append(len(tokens))
+                        waiting[CLOSES[sign]] += 1
+                    elif sign in waiting:
+                        close(sign)
+                        first, code = opened[-1] if opened else None, False
+                    tokens.append(new(Token, ("punct", sign, i, i + 1)))
+                    inside.append(first)
+                    if sign in CLOSES:
+                        first = opened[-1]
+                    i += 1
+                    continue
+                m = SPACE.match(text, i) if sign <= " " or sign == "/" or sign > "~" else None
+                if m:
+                    i = m.end()
+                    continue
+                if sign not in "/<`":  # no regex, no tag, no template string
+                    m = TOKEN.match(text, i)
+                    end = m.end()
+                    tokens.append(new(Token, (m.lastgroup, m.group(), i, end)))
+                    inside.append(first)
+                    i = end
+                    continue
+                code = False
             if opened and tokens[opened[-1]].text == "`":  # the text of a template string
                 m = CHUNK.match(text, i)
                 if m:
@@ -373,9 +435,12 @@ class Module:
                 opened.append(len(tokens) - 1)
                 waiting[CLOSES.get(sign, "`")] += 1
             i = m.end()
+        braces = {None: None}  # bracket -> the brace it is in, or itself
         for bracket in inside:
-            whole = bracket is None or bracket in self.pair and tokens[bracket].text == "{"
-            self.block.append(bracket if whole else self.block[bracket])
+            if bracket not in braces:
+                whole = bracket in self.pair and tokens[bracket].text == "{"
+                braces[bracket] = bracket if whole else self.block[bracket]
+            self.block.append(braces[bracket])
 
     def _regex_here(self):
         if not self.tokens:
@@ -388,13 +453,17 @@ class Module:
     # --- declarations ---
 
     def _declare(self):
-        changed = {t.text for i, t in enumerate(self.tokens) if t.kind == "name" and self._assigns(i)}
-        for i, token in enumerate(self.tokens):
-            if token.kind == "punct" and token.text in ("=>", ")"):
-                self._function_scope(i)
-            if token.kind != "name" or self.word(i - 1) in (".", "?.", "as"):  # `x as const` declares nothing
+        changed = {self.words[i - 1] for i, word in enumerate(self.words)
+                   if word[-1:] == "=" and self.kind(i - 1) == "name" and self._assigns(i - 1)}
+        for i, word in enumerate(self.words):
+            if word not in DECLARES:
                 continue
-            word, top = token.text, self.block[i] is None
+            if word in ("=>", ")"):
+                self._function_scope(i)
+                continue
+            if self.word(i - 1) in (".", "?.", "as"):  # `x as const` declares nothing
+                continue
+            top = self.block[i] is None
             if word == "import" and top:
                 self._import(i)
             elif word == "export" and top:
@@ -408,7 +477,9 @@ class Module:
 
     def _assigns(self, i):
         """True when the name at i is given a value there, and not where a variable is declared."""
-        return ASSIGNS.fullmatch(self.word(i + 1)) is not None and self.word(i - 1) not in ("const", "let", "var", "type", ".")
+        after = self.word(i + 1)
+        return after[-1:] == "=" and ASSIGNS.fullmatch(after) is not None \
+            and self.word(i - 1) not in ("const", "let", "var", "type", ".")
 
     def _assignments(self, name):
         """The tokens that are this name where it is given a value."""

@@ -1,6 +1,7 @@
-"""Laravel: the routes its route files declare, each with the Blade templates its handler shows, and what
-those lead to. What the source says is read by the laravel package; here it becomes a Found. Stdlib only."""
-from laravel import routing, views
+"""Laravel: the routes its route files declare and the pages of its Filament panels, each with the Blade templates or
+classes it shows, and what those lead to. What the source says is read by the laravel package; here it becomes a Found.
+Stdlib only."""
+from laravel import filament, routing, views
 from laravel.app import App
 from laravel.reach import Reach
 from routes import Found, Route, Unread
@@ -16,9 +17,14 @@ def read(project):
     app, files = App(project.root), set(project.files)
     shown, unread = [], []
     named = []  # (Declared, its pages, those beside them, the reasons why some are not read)
-    for route in routing.read(app):
+    declared = routing.read(app)
+    own = {(route.domain, route.path) for route in declared if route.path is not None}
+    declared += [route for route in filament.read(app) if (route.domain, route.path) not in own]  # registered first
+    for route in declared:
+        if route.handler == routing.LEADS_AWAY:
+            continue
         if route.path is None:
-            named.append((route, [], [], ["dynamic path"]))
+            named.append((route, [], [], [getattr(route.handler, "reason", None) or "dynamic path"]))
         else:
             named += [(route, *shows) for shows in [_templates(app, files, route)] if shows]
     names = routing.names(route for route, *_ in named)
@@ -56,6 +62,9 @@ def _templates(app, files, route):
     """(the templates a route shows, those that its handler puts into them, the reasons why some are not read), or None
     for a route that shows no page."""
     handler = route.handler
+    if isinstance(handler, filament.Screen):
+        pages = [f for f in dict.fromkeys(handler.files) if f in files]
+        return pages, [f for f in handler.beside if f in files], [] if pages else [handler.reason or "page not found"]
     if isinstance(handler, routing.Shows):
         shown = views.Shown(handler.scope.values(handler.view), views.NOTHING)
     else:

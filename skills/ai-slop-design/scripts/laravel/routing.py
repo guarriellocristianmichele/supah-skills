@@ -21,6 +21,7 @@ Declared = namedtuple("Declared", "path written verb handler domain file line")
 Method = namedtuple("Method", "classes name")
 Closure = namedtuple("Closure", "body")  # a handlers.Body
 Shows = namedtuple("Shows", "view scope")  # the Expr that names the view of Route::view
+LEADS_AWAY = "redirect"  # the handler of Route::redirect, which takes its path from a page declared before it
 
 # What the groups around a route give it. prefix: None when it cannot be told. controller: the names of a class.
 Group = namedtuple("Group", "prefix namespace controller domain", defaults=("", None, None, None))
@@ -28,11 +29,13 @@ Group = namedtuple("Group", "prefix namespace controller domain", defaults=("", 
 FACADE = ("Route", "Illuminate\\Support\\Facades\\Route")
 NOT_READ = ("api", "console", "channels")  # route files that hold no page
 GROUP_ATTRIBUTES = ("prefix", "namespace", "controller", "domain")
-READING = ("get", "any", "match", "view", "fallback")
+REDIRECTS = ("redirect", "permanentredirect")
+READING = ("get", "any", "match", "view", "fallback", *REDIRECTS)
 RESOURCES = {"resource": False, "apiresource": True, "singleton": False, "apisingleton": True}
 SEVERAL = {"resources": "resource", "apiresources": "apiresource", "singletons": "singleton",
            "apisingletons": "apisingleton", "softdeletableresources": "resource"}
 FIELD = re.compile(r"\{(\w+):\w+(\??)\}")
+PANEL = "Filament\\PanelProvider"  # its panel() is read by filament.py
 MOST_ENTERED = 5000  # groups and files, one inside a file that is loaded twice counted twice
 LOADS = ("require", "require_once", "include", "include_once")
 # the parameters of withRouting that hold route files, by place; `web` holds pages
@@ -42,6 +45,13 @@ BOOTSTRAP = {"web": 1, "api": 2, "commands": 3, "channels": 4}
 def read(app):
     """[Declared] of an App, in the order of registration."""
     return _Reader(app).read()
+
+
+def within(app, scope, routes, prefix, domain):
+    """[Declared] of the routes that a closure or a file registers, read in scope, in a group with this prefix."""
+    reader = _Reader(app)
+    reader.group(_Place(scope, Group(prefix, domain=domain), ()), {}, [routes])
+    return [route for _, route in reader.found]
 
 
 def names(routes):
@@ -64,10 +74,14 @@ class _Reader:
         self.entered = self.depth = 0
 
     def read(self):
-        starts = [s for s in [self.app.source("bootstrap/app.php")] if s] + _providers(self.app)
+        starts = [s for s in [self.app.source("bootstrap/app.php")] if s] + providers(self.app)
         for source in starts:
             cls = next(iter(source.classes.values()), None)
-            self.walk(_Place(Scope(self.app, source, cls=cls), Group(), ()), 0, len(source.tokens))
+            panel = cls and self.app.base(cls) == PANEL and cls.methods.get("panel")
+            start, end = (panel.body.start, panel.body.end) if panel and panel.body else (0, 0)
+            place = _Place(Scope(self.app, source, cls=cls), Group(), ())
+            self.walk(place, 0, start)
+            self.walk(place, end, len(source.tokens))
         files = [f for f in self.app.files("routes", ".php") if not _holds_no_page(f)]
         for file in sorted(files, key=lambda f: (f != "routes/web.php", f)):
             if file not in self.loaded:
@@ -109,7 +123,7 @@ class _Reader:
             word = token.text.lower()
             if token.kind == "name" and after == "::" and source.resolve(token.text) in FACADE or \
                     token.kind == "var" and after == "->" and token.text in place.routers:
-                chain, i = _chain(source, i + 1)
+                chain, i = chain_of(source, i + 1)
                 self.statement(place, chain)
                 continue
             if after == "=" and source.is_closure(i + 2):  # read where a group takes the variable
@@ -175,7 +189,7 @@ class _Reader:
             return
         around = place.inside(given)
         for _, each in place.scope.items(routes) or [(None, routes)]:
-            closure = _closure(place.scope.held(each))
+            closure = closure_of(place.scope.held(each))
             if closure:
                 params, body = closure
                 routers = place.routers + tuple("$" + param.name for param in params[:1])
@@ -200,6 +214,8 @@ class _Reader:
         if name == "view":
             view = argument(arguments, 1, "view")
             handler = Shows(view, place.scope) if view else None
+        elif name in REDIRECTS:
+            handler = LEADS_AWAY
         else:
             action = argument(arguments, first + 1, "action")
             items = action and place.scope.items(action)
@@ -215,7 +231,7 @@ class _Reader:
                 handler = around.handler(more[0])
         for prefix in [place.group.prefix] + [place.scope.one(e) for e in reversed(front) if e]:
             path = None if path is None or prefix is None else prefix.strip("/") + "/" + path.strip("/")
-        written = "fallback" if uri is None else _written(uri)
+        written = "fallback" if uri is None else as_written(uri)
         self.add(place, index, name, path, written, handler, domain)
 
     def resources(self, place, index, name, arguments, after):
@@ -240,7 +256,7 @@ class _Reader:
         pages = [p for p in pages if (only is None or p in only) and p not in without]
         if full is None or place.group.prefix is None:
             for page in pages[:1]:
-                self.add(place, index, name, None, _written(resource), None, None)
+                self.add(place, index, name, None, as_written(resource), None, None)
             return
         before, _, nested = full.rpartition("/")
         names = {**self.parameters, **options.parameters()}
@@ -254,14 +270,14 @@ class _Reader:
                 parts += [parent, "{%s}" % names.get(parent, singular(parent)).replace("-", "_")]
             parts += [parents[-1]] + ([last] if page in ("show", "edit") and not single else [])
             parts += [self.verbs[page]] if page in self.verbs else []
-            self.add(place, index, name, "/".join(p.strip("/") for p in parts), _written(resource),
+            self.add(place, index, name, "/".join(p.strip("/") for p in parts), as_written(resource),
                      place.handler(controller, page), None)
 
     def add(self, place, index, verb, path, written, handler, domain):
         source = place.scope.source
         if path is not None:
-            path = "/" + "/".join(part for part in FIELD.sub(r"{\1\2}", path).split("/") if part)
-        host = place.scope.one(domain) or _written(domain) if domain else place.group.domain
+            path = full(path)
+        host = place.scope.one(domain) or as_written(domain) if domain else place.group.domain
         self.found.append((self.alone, Declared(path, written, verb, handler, host, source.path, source.line(index))))
 
 
@@ -286,7 +302,7 @@ class _Place(namedtuple("_Place", "scope group routers")):
                 namespace = more.strip("\\") if not namespace or more[0] == "\\" else \
                     namespace.strip("\\") + "\\" + more.strip("\\")
         if given.get("domain"):
-            domain = one(given["domain"]) or _written(given["domain"])
+            domain = one(given["domain"]) or as_written(given["domain"])
         controller = group.controller
         if given.get("controller"):
             name = one(given["controller"])
@@ -305,7 +321,7 @@ class _Place(namedtuple("_Place", "scope group routers")):
         """The handler an action names, or None. page: the method, for the controller of a resource."""
         if not action or depth > DEEPEST:
             return None
-        closure = _closure(self.scope.held(action))
+        closure = closure_of(self.scope.held(action))
         if closure:
             return Closure(handlers.Body(self.scope, closure[1], closure[0]))
         items = self.scope.items(action)
@@ -316,10 +332,10 @@ class _Place(namedtuple("_Place", "scope group routers")):
         if uses:
             return self.handler(uses, depth=depth + 1)
         plain = [value for key, value in items if key is None]
-        if len(plain) == 2 and not any(_closure(e) for e in plain):
+        if len(plain) == 2 and not any(closure_of(e) for e in plain):
             name, method = (self.scope.one(e) for e in plain)
             return Method((name.strip("\\"),), method) if name and method else None
-        found = next((e for e in plain if _closure(e) or self.scope.items(e)), None)
+        found = next((e for e in plain if closure_of(e) or self.scope.items(e)), None)
         return self.handler(found, depth=depth + 1) if found else None
 
     def named(self, name):
@@ -345,7 +361,7 @@ class _Options:
     def has(self, name):
         """True when an option is set, and not to false."""
         given = self.given.get(name)
-        return given is not None and not (given and _written(given[0]).lower() == "false")
+        return given is not None and not (given and as_written(given[0]).lower() == "false")
 
     def values(self, name):
         """The strings of an option written as one array or as several arguments, or None without it."""
@@ -357,6 +373,11 @@ class _Options:
         named = [item for e in self.given.get("parameters", ()) for item in self.scope.items(e) or () if item[0]]
         pairs = [(self.scope.one(a), self.scope.one(b)) for a, b in named + self.renamed]
         return {a: b for a, b in pairs if a and b}
+
+
+def full(path):
+    """A path as Laravel has it: one slash in front and between its parts, a parameter without the column it is found by."""
+    return "/" + "/".join(part for part in FIELD.sub(r"{\1\2}", path).split("/") if part)
 
 
 def _first(app, names):
@@ -375,7 +396,7 @@ def _holds_no_page(file):
     return parts[0] == "routes" and len(parts) > 1 and parts[1].partition(".")[0] in NOT_READ
 
 
-def _chain(source, i):
+def chain_of(source, i):
     """The calls from the `::` or `->` at i on: [(index of the name, name in lower case, arguments)], and where the
     code goes on."""
     out = []
@@ -385,7 +406,7 @@ def _chain(source, i):
     return out, max(i, 1) if out else i + 1
 
 
-def _closure(expr):
+def closure_of(expr):
     """(parameters, the Expr of its body) of a function or an arrow function, or None."""
     source, a, b = expr
     if not source.is_closure(a):
@@ -397,7 +418,7 @@ def _closure(expr):
     return source.parameters(a), Expr(source, start + 1, b if word == "fn" else source.closer.get(start, b))
 
 
-def _written(expr):
+def as_written(expr):
     """An expression as the route's own text: a string without its quotes, else the code."""
     source, a, b = expr
     if b - a == 1 and source.tokens[a].kind == "string" and source.tokens[a].pieces is not None:
@@ -405,7 +426,7 @@ def _written(expr):
     return source.written(a, b)
 
 
-def _providers(app):
+def providers(app):
     """The Sources of the service providers the application registers. When its configuration names none of those there
     are, it keeps that elsewhere, and all of them count."""
     files = sorted({f for _, folders in app.psr4 for folder in folders

@@ -14,11 +14,11 @@ from laravel.php import Expr
 from laravel.words import singular
 
 # path: in full, with a leading slash and Laravel's own parameters; None when the source does not tell. written: the
-# route as the file has it. verb: the method of the router that declares it, in lower case. handler: Method, Closure
+# route as the file has it. verb: the method of the router that declares it, in lower case. handler: MethodRef, Closure
 # or Shows; None when it cannot be told. domain: the host it answers on, or None.
 Declared = namedtuple("Declared", "path written verb handler domain file line")
-# The method of a class. classes: the full names it can have, the first that exists is it.
-Method = namedtuple("Method", "classes name")
+# The method a route names. classes: the full names it can have, the first that exists is it.
+MethodRef = namedtuple("MethodRef", "classes name")
 Closure = namedtuple("Closure", "body")  # a handlers.Body
 Shows = namedtuple("Shows", "view scope")  # the Expr that names what a verb of SHOWS shows
 LEADS_AWAY = "redirect"  # the handler of Route::redirect, which takes its path from a page declared before it
@@ -315,8 +315,7 @@ class _Place(namedtuple("_Place", "scope group routers")):
         """The full names a class can have that a route names by a string, the one Laravel tries first."""
         plain = name.strip("\\")
         inside = [namespace + "\\" + plain] if namespace and name[0] != "\\" and not name.startswith(namespace) else []
-        usual = [prefix + "Http\\Controllers\\" + plain for prefix, folders in self.scope.app.psr4
-                 if any(f == "app" for f in folders)]
+        usual = [prefix + "Http\\Controllers\\" + plain for prefix in self.scope.app.namespaces]
         return tuple(inside + [plain] + usual)
 
     def handler(self, action, page=None, depth=0):
@@ -336,7 +335,7 @@ class _Place(namedtuple("_Place", "scope group routers")):
         plain = [value for key, value in items if key is None]
         if len(plain) == 2 and not any(closure_of(e) for e in plain):
             name, method = (self.scope.one(e) for e in plain)
-            return Method((name.strip("\\"),), method) if name and method else None
+            return MethodRef((name.strip("\\"),), method) if name and method else None
         found = next((e for e in plain if closure_of(e) or self.scope.items(e)), None)
         return self.handler(found, depth=depth + 1) if found else None
 
@@ -347,8 +346,8 @@ class _Place(namedtuple("_Place", "scope group routers")):
         if group and not method:
             found = first(self.scope.app, group)
             if found and self.scope.app.method(found, name) or not first(self.scope.app, self.classes(name, None)):
-                return Method(group, name)
-        return Method(self.classes(cls, self.group.namespace), method or "__invoke")
+                return MethodRef(group, name)
+        return MethodRef(self.classes(cls, self.group.namespace), method or "__invoke")
 
 
 class _Options:
@@ -388,7 +387,7 @@ def first(app, names):
 
 
 def find(app, method):
-    """The Body of a Method, or None when the project has no such class or method."""
+    """The Body of a MethodRef, or None when the project has no such class or method."""
     cls = first(app, method.classes)
     return cls and handlers.of_method(app, cls, method.name)
 

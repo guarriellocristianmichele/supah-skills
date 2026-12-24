@@ -38,7 +38,7 @@ class Reach:
         self.app, self.files, self.livewire = app, set(files), livewire
         folders = [posixpath.dirname(f) for f in files if VITE_CONFIG.fullmatch(posixpath.basename(f))]
         self._vite_roots = ["", *folders]
-        self._components = next((n for n, folders in app.psr4 if "app" in folders), "App\\") + "View\\Components\\"
+        self._components = app.namespaces[0] + "View\\Components\\"
 
     def edges(self, read):
         """{file: the files it leads to} for each template and PHP file. read(file): its text."""

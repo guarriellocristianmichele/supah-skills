@@ -87,7 +87,7 @@ def _templates(app, livewire, inertia, route):
     else:
         body = handler.body if isinstance(handler, routing.Closure) else handler and routing.find(app, handler)
         if not body:
-            cls = isinstance(handler, routing.Method) and routing.first(app, handler.classes)
+            cls = isinstance(handler, routing.MethodRef) and routing.first(app, handler.classes)
             if cls and handler.name == "__invoke" and livewire.is_component(cls):
                 return livewire.pages(Values((cls.name,), True))
             return [], [], ["handler not found"]

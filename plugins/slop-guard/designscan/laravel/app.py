@@ -31,6 +31,7 @@ class App:
         composer = self._json("composer.json")
         self.packages = _object(composer, "require")  # {name: version} of those the project depends on
         self.psr4 = self._psr4(_object(_object(composer, "autoload"), "psr-4").items())
+        self.namespaces = [name for name, folders in self.psr4 if "app" in folders] or ["App\\"]  # those of app/
 
     def _json(self, path):
         try:

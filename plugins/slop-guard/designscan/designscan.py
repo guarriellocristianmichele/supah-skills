@@ -139,8 +139,7 @@ import outline  # noqa: E402  (the elements of a page as a tree)
 import pieces  # noqa: E402  (the parts of a text)
 import textnodes  # noqa: E402  (text nodes and the values in them)
 from blade import ClassString  # noqa: E402
-from frontend import ALIASES, EXTS, PHP_EXTS, READ_AS, pascal, read, split_ext  # noqa: E402
-STYLE_EXTS = {".css", ".scss", ".less"}
+from frontend import ALIASES, EXTS, PHP_EXTS, READ_AS, STYLE_EXTS, pascal, read, split_ext  # noqa: E402
 MARKUP_EXTS = {".html", ".htm", ".vue", ".svelte", ".astro"} | PHP_EXTS
 
 

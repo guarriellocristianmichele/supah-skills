@@ -71,8 +71,7 @@ class Pages:
 
     def _root_view(self):
         """The name of the template that every page is drawn in, "" when the project does not say it."""
-        cls = next(filter(None, (self.app.find(namespace + MIDDLEWARE) for namespace, folders in self.app.psr4
-                                 if "app" in folders)), None)
+        cls = next(filter(None, (self.app.find(namespace + MIDDLEWARE) for namespace in self.app.namespaces)), None)
         value = cls and cls.properties.get("rootView")
         return Scope(self.app, cls.source, value, cls).one(value) or "" if value else "app"
 

@@ -30,12 +30,12 @@ Read `REFLEXES.md` (in this folder) in full before step 3 and, unless a batch is
 
 ## Usability
 
-Step 6's checklist, for a sweep over files. Answer the eleven rules of `USABILITY.md`, one at a time, for every page the files in scope render, from the source and step 6's screenshots; files that render no page of their own answer as the `shared` unit. A scanner hit of category `usability` is a candidate for its rule, and the rule's answer settles it: with a `pass`, its keep line gives the keep reason, or `fp` when the code is not what the rule matches.
+Step 6's checklist, for a sweep over files. Answer the eleven rules of `USABILITY.md`, one at a time, for every page the files in scope render, from the source and step 6's screenshots; files that render no page of their own answer as the `shared` unit. A scanner hit of category `usability` (`nested-cards`, `table-as-cards`) is a candidate for its rule and is judged once, with the rule's answer (USABILITY.md, Scanner hits): kept or `fp`, it gets its keep line; a defect, it goes one of the two ways below, whatever its tier.
 
 Each `defect` then goes one way:
 
 - **fixed**: the rule has `Status: planned`, the cure is `presentation:` (USABILITY.md, Findings) and the fix stays within the files in scope. Every string, link, field, handler, prop and data call comes out as it was; a fix that would touch one is a behaviour cure, so revert it and list the defect. Answer the rule again on the result: the defect counts as fixed when the answer is `pass`.
-- **listed**: every other defect, left unfixed. One with a `behaviour:` cure, or whose fix needs files out of scope, names `/ai-slop-design audit`, which records it in the ledger, where `plan` finds it once its rule is `planned`; one of a `Status: report-only` rule says `report-only`; one that is both says both.
+- **listed**: every other defect, scanner hits included, left unfixed; such a hit stays open at tier W, which the rescan allows. One with a `behaviour:` cure, or whose fix needs files out of scope, names `/ai-slop-design audit`, which records it in the ledger, where `plan` finds it once its rule is `planned`; one of a `Status: report-only` rule says `report-only`; one that is both says both.
 
 The report's usability line counts them, zeros included, with the unanswered rules grouped by reason, each with its pages: `Usability: 1 defect fixed, 4 listed; 6 answers not judged: render not checked (/orders, /users)`. Under it stands one line per listed defect: page, rule, what was seen with its evidence, the fix, and the way on.
 

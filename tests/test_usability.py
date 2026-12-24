@@ -379,6 +379,10 @@ class Sweep(unittest.TestCase):
 
     def test_a_usability_hit_is_settled_by_its_rule_not_fixed_as_a_reflex(self):
         self.assertIn("category `usability`", self.checklist())
+        self.assertIn("USABILITY.md, Scanner hits", self.checklist())
+        for rule in ScannerHits.HITS:
+            self.assertIn("`%s`" % rule, self.checklist())
+        self.assertIn("scanner hits included", self.item("listed"))
         self.assertIn("category `usability`", self.step(4, "Judge"))
         self.assertIn("usability hits", self.step(3, "Scan"))
 
@@ -452,6 +456,9 @@ class Craft(unittest.TestCase):
 
     def test_a_restyle_fixes_presentation_and_lists_behaviour(self):
         rule = self.restyle("Usability")
+        self.assertIn("scanner hits included", rule)
+        self.assertIn("`Status: planned`", rule)
+        self.assertIn("report-only", rule)
         self.assertIn("`presentation:`", rule)
         self.assertIn("`behaviour:`", rule)
         self.assertIn("listed", rule)

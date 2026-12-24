@@ -102,7 +102,7 @@ A saturated aesthetic family a page can fall into even when it avoids every cata
 _Avoid_: trend, aesthetic, vibe
 
 **Surface**:
-A route or page plus the components only it reaches. Routes that render the same page are one surface, named by the first one declared, and so is a Filament resource with all its pages. Components reached by several surfaces, or by none a static read can find, form the `shared` unit, so every frontend file belongs to exactly one unit. The unit an audit judges and counts coverage by.
+A route or page plus the components only it reaches. Routes that render the same page are one surface, named by the first one declared, and so is a Filament resource with all its pages, named by the path of its panel and its slug. Components reached by several surfaces, or by none a static read can find, form the `shared` unit, so every frontend file belongs to exactly one unit. The unit an audit judges and counts coverage by.
 _Avoid_: page (one surface may render several), screen, view
 
 **Planned**:

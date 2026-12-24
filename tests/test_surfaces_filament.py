@@ -161,6 +161,8 @@ class FilamentPanels(SurfacesProject):
                 ("in a condition", {}, "return $panel->path('admin')->when(true, fn (Panel $p) => $p%s);" % FOUND),
                 ("in a method", {}, "$this->pages($panel);\nreturn $panel->path('admin');\n}\n"
                                     "private function pages(Panel $it): void {\n$it%s;" % FOUND),
+                ("after a method that finds them", {}, "$this->pages($panel);\n$panel->path('admin');\nreturn $panel;\n}\n"
+                                                       "private function pages(Panel $it): void {\n$it%s;" % FOUND),
                 ("by class", {}, "return $panel->path('/admin/')->resources([\\App\\Filament\\Resources\\OrderResource::class])"
                                  "->pages([\\App\\Filament\\Pages\\Sales::class, \\Filament\\Pages\\Dashboard::class]);"),
                 ("by position", {}, "return $panel->path('admin')->discoverResources(app_path('Filament/Resources'), "

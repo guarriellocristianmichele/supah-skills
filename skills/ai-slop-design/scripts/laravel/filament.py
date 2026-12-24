@@ -66,10 +66,11 @@ OPTIONAL = re.compile(r"/?\{\w+\?\}")
 
 
 def read(app):
-    """[Declared] of the panels that an App registers."""
+    """[Declared] of the panels that an App registers, the last one for an address, as Laravel keeps it."""
     panels = [cls for source in routing.providers(app) for cls in source.classes.values()
               if not cls.abstract and app.base(cls) == routing.PANEL]
-    return [route for cls in panels for route in _Panel(app, cls).routes()]
+    routes = [route for cls in panels for route in _Panel(app, cls).routes()]
+    return list({(r.file, r.line, r.written) if r.path is None else (r.domain, r.path): r for r in routes}.values())
 
 
 def kind(app, cls):
@@ -113,11 +114,11 @@ class _Panel:
         source, scope, i = body.code.source, body.scope, body.code.start
         while i < min(body.code.end, len(source.tokens)):
             token, before = source.tokens[i], source.text(i - 1)
-            chain = ()
+            chain, after = (), i + 1
             if token.text in held and source.text(i + 1) in MEMBER_OF:
                 if before == "=":
                     held.add(source.text(i - 2))
-                chain, i = routing.chain_of(source, i + 1)
+                chain, after = routing.chain_of(source, i + 1)
             elif token.kind == "name" and before in MEMBER_OF and source.text(i + 1) == "(":
                 given = source.arguments(i + 1)
                 panels = [place for place, e in enumerate(given) if e.end - e.start == 1 and source.text(e.start) in held]
@@ -127,11 +128,10 @@ class _Panel:
                     if method and method.body:
                         names = {"$" + p.name for place, p in enumerate(method.params) if place in panels}
                         self.walk(called(self.app, scope.cls, method, scope, given), names, depth + 1)
-                    chain, i = routing.chain_of(source, source.skip(i + 1))
-            if not chain:
-                i += 1
+                    chain, after = routing.chain_of(source, source.skip(i + 1))
             for _, name, arguments in chain:
                 self.call(scope, name, arguments, depth)
+            i = after if chain else i + 1
 
     def call(self, scope, name, given, depth):
         first = given[0] if given else None
@@ -199,7 +199,7 @@ class _Panel:
     # --- the pages and their addresses
 
     def routes(self):
-        """[Declared], the last one for an address, as Laravel keeps it."""
+        """[Declared], in the order Filament registers them."""
         root, domain = self.set("path"), self.host("domain") or self.host("domains")
         inner, inner_domain = root, domain  # what a panel with a tenant keeps below it
         if "tenant" in self.given and self.set("tenant") != "":
@@ -223,8 +223,7 @@ class _Panel:
         for cls in self.found[RESOURCES].values():
             if kind(self.app, cls) == RESOURCE:
                 self.resource(cls, inner, inner_domain)
-        return list({(r.file, r.line, r.written) if r.path is None else (r.domain, r.path): r
-                     for r in self.out}.values())
+        return self.out
 
     def set(self, name, usual=""):
         """The string a call of the panel sets, usual without the call, None when it cannot be told."""

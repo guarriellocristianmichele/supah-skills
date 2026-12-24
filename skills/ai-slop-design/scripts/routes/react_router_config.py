@@ -13,6 +13,7 @@ from routes.react_router_code import NOTHING, passes_on
 
 NAME = "react-router"
 PACKAGES = ("@react-router/dev/routes", "@react-router/fs-routes", "@remix-run/route-config", "@remix-run/fs-routes")
+ADAPTERS = "@react-router/remix-routes-option-adapter", "@remix-run/routes-option-adapter"  # their tables are not read
 HELPERS = "route", "index", "layout", "prefix", "flatRoutes"
 EXTS = ".js", ".jsx", ".ts", ".tsx", ".mjs", ".mts"  # of a config and of a table, the first there is wins
 HERE = "import.meta.dirname", "__dirname"
@@ -46,7 +47,7 @@ def _table(project):
     folder = below(folder)
     table = folder and _script(project, posixpath.normpath(posixpath.join(folder, "routes")))
     # a data router's table may have the same name: this one takes its helpers, or its type, from the framework's packages
-    known = "@react-router/dev" in project.packages or table and any(p in project.read(table) for p in PACKAGES)
+    known = "@react-router/dev" in project.packages or table and any(p in project.read(table) for p in (*PACKAGES, *ADAPTERS))
     return ("" if folder == "." else folder, table, basename) if table and known else None
 
 
@@ -88,11 +89,14 @@ class _Reader:
         node = value.node
         if value in inside or len(inside) > MAX_DEPTH or self.count >= MAX_ROUTES:
             return [self.unknown(at)] if self.count <= MAX_ROUTES else []
-        inside = (*inside, value)
+        inside, made = (*inside, value), self.sources.called(at)
+        if made:  # a route that a function makes is written where that is called
+            return [n._replace(own=made[0]) for n in self.nodes(value._replace(call=None), inside[:-1])]
         if isinstance(node, Choice):
             return [n for option in node.options for n in self.nodes(At(value.path, option), inside)]
-        if isinstance(node, Array) or isinstance(node, Call) and getattr(node.callee, "key", None) == "concat":
-            return [n for item in self.sources.items(value) for n in self.nodes(item, inside)]
+        items = self.sources.items(value)
+        if items != [value]:
+            return [n for item in items for n in self.nodes(item, inside)]
         if isinstance(node, Object):  # an entry written out
             path, file, index, children = (self.sources.member(value, k) for k in ("path", "file", "index", "children"))
             return [self.route(value, path, file, index, children, self.app, inside)]

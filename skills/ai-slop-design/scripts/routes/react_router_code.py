@@ -5,7 +5,9 @@ The tables are read into Nodes first and placed after: what a <Routes> answers a
 import re
 from collections import Counter, namedtuple
 
-from jscode import Array, At, Call, Choice, Element, Function, Member, Missing, Name, Object, Spread, String
+from jscode import (EXTS, Array, At, Call, Choice, Concat, Element, Function, Given, Member, Missing, Name, Object, Other, Spread,
+                    String)
+from frontend import split_ext
 from routes import react_router
 from routes._code import MAX_ROUTES, Tables
 
@@ -16,7 +18,12 @@ FROM_ELEMENTS = "createRoutesFromElements", "createRoutesFromChildren"
 HOSTS = "BrowserRouter", "HashRouter", "MemoryRouter", "StaticRouter", "Router"  # what a <Routes> needs around it
 HOST_WORDS = *HOSTS[:-1], "<Router ", "<Router>", "<Router\n"  # and not every RouterProvider
 LOADED = "Component", "element", "default"  # what a lazy route's module gives; `default` once a function converts it
-PAGE_PROPS = "element", "component", "children"  # where a guard is given its page: <Guard element={<Page />} />
+# where a guard is given its page, in any case: <Guard element={<Page />} />, <Guard Component={Page} />
+PAGE_PROPS = "element", "component", "children", "render", "page"
+# a prop, or an option of a helper, that holds something beside the page. What any other holds may be the page
+ASIDE = re.compile(r"fallback|loading|skeleton|spinner|placeholder|error|empty|icon|logo|image|avatar|header|footer|title|side|nav"
+                   r"|menu|bar|crumb|layout|wrapper|action|button|tab|banner|dialog|modal|left|right|top|bottom|extra|^on[A-Z]|^as$", re.I)
+TEXT_TAGS = "p", "h1", "h2", "h3", "h4", "h5", "h6", "span", "a", "b", "strong", "em", "small", "label", "button", "title"
 BESIDE = "errorElement", "ErrorBoundary", "hydrateFallbackElement", "HydrateFallback"
 NOTHING = "null", "undefined", "false", "true"
 MAX_DEPTH = 80  # routes inside one another, and elements around a page
@@ -88,7 +95,7 @@ class _Reader:
         self.listed, self.bases = set(), []  # the files the routes show, and what comes before each table's routes
 
     def read(self):
-        for f in self.tables.scripts(*ROUTERS, "useRoutes", "Routes"):
+        for f in self.tables.scripts(*ROUTERS, "useRoutes", "Routes", "Switch"):
             module = self.sources.module(f)
             for call in (c for name in ROUTERS for c in module.uses(name, *PACKAGES)):
                 self.table(f, call.args[:1], self.basename(f, call.args[1:]))
@@ -96,6 +103,8 @@ class _Reader:
                 self.table(f, call.args[:1])
             for element in module.drawn("Routes", *PACKAGES):
                 self.table(f, element.children)
+            for element in module.drawn("Switch", *PACKAGES):  # React Router 5, whose tables are not read
+                self.tables.miss(At(f, element), "dynamic path")
         self.listed = {f for table in self.found for f in self.files(table.nodes)}
         rendered = any(table.base is None for table in self.found)
         hosts = [(self.basename(f, [element.props]), self.reach([f]))
@@ -133,15 +142,16 @@ class _Reader:
         inside = (*inside, value)
         if isinstance(node, Choice):
             return [n for option in node.options for n in self.nodes(At(value.path, option), inside)]
-        if isinstance(node, Array) or isinstance(node, Call) and getattr(node.callee, "key", None) == "concat":
-            return [n for item in self.sources.items(value) for n in self.nodes(item, inside)]
+        items = self.sources.items(value)
+        if items != [value]:
+            return [n for item in items for n in self.nodes(item, inside)]
         if isinstance(node, Object):
             children = self.sources.member(value, "children")
-            return [self.route(value, value, [children] if children else [], inside)]
+            return [self.route(at, value, value, [children] if children else [], inside)]
         if isinstance(node, Element):
             children = [At(value.path, child) for child in node.children]
             if self.is_from(value.path, node.name, "Route"):
-                return [self.route(value, At(value.path, node.props), children, inside)]
+                return [self.route(at, value, At(value.path, node.props), children, inside)]
             if node.name is None or getattr(node.name, "name", getattr(node.name, "key", None)) == "Fragment":
                 return [n for child in children for n in self.nodes(child, inside)]
         if isinstance(node, Call) and any(self.is_from(value.path, node.callee, name) for name in FROM_ELEMENTS):
@@ -159,15 +169,17 @@ class _Reader:
         self.read_so_far += 1
         return Node(at, None, DYNAMIC, False, UNKNOWN, [])
 
-    def route(self, at, props, children, inside):
-        """The Node of a route. props: its keys or attributes."""
+    def route(self, written, at, props, children, inside):
+        """The Node of a route. written: what the table holds, `at` itself or the call that makes it. props: its keys or
+        attributes."""
         self.tables.table(at.path)
         self.read_so_far += 1
         own, index = self.sources.member(props, "path"), self.sources.member(props, "index")
         path = self.sources.string(own) if own else None
         shown = self.tables.listed(self.shown, props)
         self.shows.update(shown.pages)
-        return Node(at, own, DYNAMIC if own and path is None else path,
+        made = self.sources.called(written)
+        return Node(at, made[0] if made else own, DYNAMIC if own and path is None else path,
                     bool(index) and getattr(index.node, "name", None) != "false", shown,
                     [n for child in children for n in self.nodes(child, inside)])
 
@@ -181,7 +193,9 @@ class _Reader:
             if value and isinstance(value.node, Spread):  # something spread into the route may hold its page
                 return UNKNOWN
             if value:
-                found.append(read(value, props.path, ()))
+                shown = read(value, props.path, ())
+                # a page of tags alone has no file to be named by
+                found.append(UNKNOWN if key == "element" and not any(shown) and self.has_markup(value) else shown)
         beside = [self.sources.member(props, key) for key in BESIDE]
         return _together(found + [Shown(around=self.reached(value, props.path, ())) for value in beside if value])
 
@@ -205,22 +219,46 @@ class _Reader:
         return _together(self.component(value, table, inside) for value in found) if found else None
 
     def drawn(self, at, table, inside):
-        """The Shown of an element: its innermost components are the pages."""
-        value = self.sources.follow(at)
+        """The Shown of an element: its innermost components are the pages. A function that makes the element is around
+        them, as the components are that hold them."""
+        made, value = self.sources.called(at), self.sources.follow(at)
+        shown = self.element(value, table, inside)
+        return self.around(shown, made[1].path, table) if made else shown
+
+    def around(self, shown, file, table):
+        """shown with the file of a function that is given the page around it."""
+        return shown if file == table or file in shown.pages else shown._replace(around=[*shown.around, file])
+
+    def element(self, value, table, inside):
         node = value.node
         if value in inside or len(inside) > MAX_DEPTH:
             return UNKNOWN
         inside = (*inside, value)
         if isinstance(node, Choice):
             return _together(self.drawn(At(value.path, option), table, inside) for option in node.options)
+        if isinstance(node, Call):  # wrap(<Page />)
+            return Shown(empty=True) if self.is_from(value.path, node.callee, "useOutlet") else self.made(value, ("default",), table, inside)
+        if isinstance(node, Function):  # a child of <Guard>{(user) => <Page user={user} />}</Guard>
+            returned = self.sources.module(value.path).returned(node)
+            return self.drawn(At(value.path, returned), table, inside) if returned else UNKNOWN
         if not isinstance(node, Element):
-            return Shown() if isinstance(node, String) or isinstance(node, Name) and node.name in NOTHING else UNKNOWN
-        props = {m.key: At(value.path, m.value) for m in node.props.members if not isinstance(m, Spread)}
-        held = [key for key in props if self.is_element(props[key])]
-        children = [child for child in (At(value.path, c) for c in node.children) if self.is_element(child)]
-        given = [key for key in PAGE_PROPS if key in held and not children][:1]
-        inner = _together(self.drawn(child, table, inside) for child in children or [props[key] for key in given])
-        around = [*inner.around, *(f for key in held if key not in given for f in self.reached(props[key], table, inside))]
+            return Shown() if self.is_data(value) else UNKNOWN
+        children = [self.drawn(At(value.path, child), table, inside) for child in node.children]
+        inner = _together(children)
+        if any(child is UNKNOWN for child in children):  # what is not known may be the page, and the others beside it
+            inner = Shown(around=[*inner.pages, *inner.around], reasons=UNKNOWN.reasons)
+            if isinstance(node.name, String) and node.name.value in TEXT_TAGS:
+                inner = inner._replace(reasons=())
+        props = {key: held for key, held in self.sources.entries(At(value.path, node.props)) if key}
+        given = [key for key in props if key.lower() in PAGE_PROPS and not self.is_data(props[key])]
+        held = [key for key in props if key not in given and self.is_drawn(props[key])]
+        if not (inner.pages or inner.reasons or inner.empty):
+            if len(given) == 1:
+                inner = _together([inner, self.given(props[given[0]], table, inside)])
+            elif given or any(not ASIDE.search(key) for key in held) and node.name and not isinstance(node.name, String):
+                inner = inner._replace(reasons=UNKNOWN.reasons)
+            given = given[1:]
+        around = [*inner.around, *(f for key in held + given for f in self.reached(props[key], table, inside))]
         if node.name is None or isinstance(node.name, String):
             return inner._replace(around=around)
         name = At(value.path, node.name)
@@ -231,6 +269,44 @@ class _Reader:
 
     def is_element(self, at):
         return any(isinstance(value.node, Element) for value in self.sources.options(at))
+
+    def is_data(self, at):
+        """True for a value that shows no component, such as a string."""
+        return all(isinstance(node, (String, Concat, Array, Object)) or isinstance(node, Name) and node.name in NOTHING
+                   or isinstance(node, Other) and not self.is_class(value)
+                   for value in self.sources.options(at) for node in [value.node])
+
+    def is_class(self, at):
+        return isinstance(at.node, Other) and self.sources.module(at.path).source(at.node).startswith("class")
+
+    def is_drawn(self, at, depth=0):
+        """True for a value that is surely an element or a component: a file, a class, a function that returns an element,
+        lazy(), and what another function makes of one."""
+        if depth > MAX_DEPTH or self.is_element(at):
+            return depth <= MAX_DEPTH
+        value = self.sources.follow(at, False)
+        node = value.node
+        if isinstance(node, Choice):
+            return any(self.is_drawn(At(value.path, option), depth + 1) for option in node.options)
+        if isinstance(node, Function):
+            returned = self.sources.module(value.path).returned(node)
+            return bool(returned) and self.is_element(At(value.path, returned))
+        call = node.object if isinstance(node, Member) else node
+        if isinstance(call, Call):
+            return any(self.sources.loaded(arg) or self.is_drawn(arg, depth + 1) for arg in self.arguments(At(value.path, call)))
+        return split_ext(value.path)[1] in EXTS if node is None else self.is_class(value)
+
+    def arguments(self, call):
+        """The values that a call gives, those in an object apart, without the ones that go beside a page."""
+        found = []
+        for arg in (At(call.path, arg) for arg in call.node.args):
+            entries = self.sources.entries(arg)
+            found += [value for key, value in entries if key and not ASIDE.search(key)] if entries else [arg]
+        return found
+
+    def given(self, at, table, inside):
+        """The Shown of a page that a component or a function is given."""
+        return (self.drawn if self.is_element(at) else self.component)(at, table, inside)
 
     def component(self, at, table, inside):
         """The Shown of a component. One declared in table, the file of its route, has no file of its own to be a page."""
@@ -251,18 +327,34 @@ class _Reader:
         if isinstance(node, Member) and isinstance(node.key, str):  # const { Page } = load(() => import("./pages"))
             call, names = node.object, (node.key,)
         if isinstance(call, Call):
-            args = [At(value.path, arg) for arg in call.args]
-            for arg in args:  # lazy(() => import("./Page"))
-                read = self.loaded(arg, names, table, inside)
-                if read:
-                    return read
-            if value.path == table and args:  # memo(Page)
-                return self.component(args[0], table, inside)
+            return self.made(At(value.path, call), names, table, inside)
         if isinstance(node, Name) and node.name in NOTHING:
             return Shown()
+        if self.sources.module(value.path).is_parameter(node):
+            return UNKNOWN
         if value.path != table:
             return Shown(around=[value.path], empty=True) if passes_on(self.sources, value) else Shown([value.path])
         return self.local(value, table, inside) if isinstance(node, Function) else UNKNOWN
+
+    def made(self, call, names, table, inside):
+        """The Shown of what a call gives back, a component or an element: the page is what the call is given, and the
+        function is around it. names: the exports of a module it loads."""
+        args, helper = self.arguments(call), self.sources.called(call)
+        given = [read for arg in args if (read := self.loaded(arg, names, table, inside))]  # lazy(() => import("./Page"))
+        if not given and call.path != table and not any(isinstance(arg, Given) for arg in call.node.args):
+            # export default memo(Page), in the file of the page
+            unknown = any(self.sources.module(call.path).is_parameter(arg) for arg in call.node.args)
+            return UNKNOWN if unknown else Shown([call.path])
+        given += [self.given(arg, table, inside) for arg in args if not self.sources.loaded(arg, names) and self.is_drawn(arg)]
+        if len(given) == 1:
+            return self.around(given[0], helper[1].path, table) if helper else given[0]
+        value = self.sources.follow(call) if helper else call
+        if value == call:
+            return UNKNOWN
+        shown = (self.component if isinstance(value.node, Call) else self.drawn)(value, table, inside)
+        known = {f for read in given for f in read.pages}  # a page and its layout: the page is the one inside the other
+        fits = len(shown.pages) == 1 and not shown.reasons and (not given or shown.pages[0] in known)
+        return self.around(shown, helper[1].path, table) if fits else UNKNOWN
 
     def missing(self, at):
         """The Shown of a component that is in no file of the project."""
@@ -294,7 +386,7 @@ class _Reader:
 
     def reached(self, at, table, inside):
         """The files that an element or a component beside the page shows."""
-        shown = (self.drawn if self.is_element(at) else self.component)(at, table, inside)
+        shown = self.given(at, table, inside)
         return [*shown.pages, *shown.around]
 
     # --- the address of each route ---
@@ -319,7 +411,7 @@ class _Reader:
         self.placed.update(tables)
         self.places += len(tables)
         addresses = {i: self.addresses(self.found[i].nodes, bases[i], bases[i]) for i in tables}
-        shows = {i: {name for shown, name in addresses[i] if shown.pages or shown.reasons} for i in tables}
+        shows = {i: {name for node, name in addresses[i] if node.shown.pages or node.shown.reasons} for i in tables}
         pages, given, slots = set(), set(), []  # given: the addresses of the tables that are no slot, redirects included
         for i in sorted(tables, key=lambda i: (self.found[i].base is None, -len(shows[i]))):
             taken = [name for name in shows[i] if name in pages or name.endswith("/*") and _own(name) in given]
@@ -331,20 +423,22 @@ class _Reader:
         below = {name for i in tables if i not in slots
                  for name in self.place(self.found[i].nodes, bases[i], bases[i], layouts, (*inside, i))}
         for i in slots:
-            for shown, name in addresses[i]:
-                own = _own(name)
+            for node, name in addresses[i]:
+                own, shown = _own(name), node.shown
+                if name in shows[i] and below.isdisjoint((name, own)):  # no other table has it: it may be a page after all
+                    self.tables.miss(node.own or node.at, "dynamic page", name)
                 names = {r.name for r in self.tables.routes if own in (r.name, "/") or r.name.startswith(own + "/")}
                 for f in [*shown.pages, *shown.around] if names else ():
                     self.tables.layouts.setdefault(f, set()).update(names)
         return below
 
     def addresses(self, nodes, root, base):
-        """(what a route shows, its address) for each route of a table that has one."""
+        """(a route, its address) for each route of a table that has one."""
         found = []
         for node in nodes:
             name = _name(node, root, base)
             if name and (node.path is not None or node.index):
-                found.append((node.shown, name))
+                found.append((node, name))
             found += self.addresses(node.children, root, name)
         return found
 

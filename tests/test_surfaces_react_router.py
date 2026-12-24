@@ -51,6 +51,10 @@ class ReactRouter(SurfacesProject):
                 ("elements for a router", OBJECTS + "createBrowserRouter(createRoutesFromElements(<>%s</>))" % drawn, {}),
                 ("the function's other name", "import { createBrowserRouter, createRoutesFromChildren as make, Route } from 'react-router'\n"
                  "const routes = make(<Route>%s</Route>)\ncreateBrowserRouter(routes)" % drawn, {}),
+                ("filtered", OBJECTS + "createBrowserRouter([%s, flag && %s].filter(Boolean))" % (home, about), {}),
+                ("made again out of itself", OBJECTS + "let routes = [%s]\nroutes = routes.concat(%s)\ncreateBrowserRouter(routes)" % (home, about), {}),
+                ("made by functions", OBJECTS + "const page = (path, element, more = {}) => ({ path, element, ...more })\n"
+                 "createBrowserRouter([page('/', <Home />), page('about', <About />)])", {}),
                 ("elements under a condition", elements(
                     "<Route path='/' element={<Home />} />{flag && <Route path='about' element={<About />} />}{null}"), {}),
                 ("elements from a function", elements("<Route path='/' element={<Home />} />{more()}", """
@@ -102,7 +106,7 @@ const more = () => { return (<Route path="about" element={<About />} />) }
         for element in ("<Guard><Suspense fallback={<Spinner />}><Home /></Suspense></Guard>", "<Guard element={<Home />} />",
                         "<Guard fallback={<Spinner />} permission={X} element={<Home />} />", "<div className='page'><Home /></div>",
                         "<Local><Home /></Local>", "withData(Home)", "<Inline />", "user ? <Home /> : <Navigate to='/login' />",
-                        "<Ctx.Provider value={1}><Home>{text}</Home></Ctx.Provider>", "render()", "home"):
+                        "<Ctx.Provider value={1}><Home>{'text'}</Home></Ctx.Provider>", "render()", "home"):
             text = "import { Suspense } from 'react'\n" + ELEMENTS + """
                 const Ctx = createContext(0), home = <Home />
                 const Local = ({ children }) => <main><Spinner />{children}</main>
@@ -114,6 +118,46 @@ const more = () => { return (<Route path="about" element={<About />} />) }
                 text = text.replace("element={with", "Component={with")
             with self.subTest(element):
                 self.assertEqual(self.pages(app(text, "Home", "Guard", "Spinner")), {"/": ["Home"]})
+
+    def test_the_page_given_to_a_wrapper_or_a_helper_is_the_page_and_they_are_around_it(self):
+        helpers = """import { Guard } from './Guard'
+            export const guarded = (el) => <Guard>{el}</Guard>
+            export const framed = (Page, props = {}) => <Guard wide><Page {...props} /></Guard>
+            export function late(factory) { const Page = lazy(factory); return (props) => <Suspense><Page {...props} /></Suspense> }
+            export function withGuard(Page) { return function Guarded(props) { if (!user) return <Navigate to="/" />; return <Guard><Page {...props} /></Guard> } }
+            export const withFrame = (Frame, Page) => () => <Frame><Page /></Frame>"""
+        guard, helper = ["src/A.tsx", "src/Guard.tsx"], ["src/A.tsx", "src/Guard.tsx", "src/helpers.tsx"]
+        for route, files in (
+                ("element={<Guard component={A} />}", guard), ("element={<Guard Component={A} role='x' />}", guard),
+                ("element={<Guard component={LazyA} icon={Icon} />}", guard), ("element={<Guard render={() => <A />} />}", guard),
+                ("element={<Guard page={<A />} fallback={<Icon />} />}", guard), ("element={<Guard {...{ component: A }} />}", guard),
+                ("element={<Guard>{(user) => <A user={user} />}</Guard>}", guard), ("element={<Guard>{draw()}</Guard>}", guard),
+                ("element={<Guard component={memo(A)} />}", guard),
+                ("element={guarded(<A />)}", helper), ("element={framed(A)}", helper), ("element={framed(LazyA, { wide: true })}", helper),
+                ("element={guarded(guarded(<A />))}", helper),
+                ("Component={late(() => import('./A').then((m) => ({ default: m.A })))}", helper), ("Component={withGuard(A)}", helper),
+                ("element={<Guarded />}", helper), ("Component={withFrame(Guard, A)}", helper), ("element={wrap(<A />)}", ["src/A.tsx"]),
+                ("element={here(<A />)}", guard), ("element={hereToo(A)}", guard)):
+            with self.subTest(route):
+                units = self.units(app(ELEMENTS + """import { lazy, memo } from 'react'
+                    import { framed, guarded, late, withFrame, withGuard } from './helpers'
+                    const LazyA = lazy(() => import('./A').then((m) => ({ default: m.A })))
+                    const Guarded = withGuard(A), draw = () => <A />
+                    const here = (page) => <Guard>{page}</Guard>, hereToo = (Page) => <Guard><Page /></Guard>
+                    export const App = () => <BrowserRouter><Routes><Route path="/a" %s /><Route path="/b" element={<B />} />
+                      <Route path="/icon" element={<Icon />} /></Routes></BrowserRouter>""" % route, "A", "B", "Guard", "Icon",
+                    **{"src/helpers.tsx": helpers}))
+                self.assertEqual((units["/a"], units["/b"]), (files, ["src/B.tsx"]))
+
+    def test_a_wrapper_whose_page_cannot_be_told_is_unread(self):
+        for route in ("element={<Guard component={pick('a')} />}", "element={<Guard>{children}</Guard>}", "element={<Guard screen={A} />}",
+                      "element={<Guard component={A} page={B} />}", "Component={both(A, B)}",
+                      "element={<Guard render={() => <p>Here</p>} />}", "element={<Guard><Icon />{props.children}</Guard>}"):
+            with self.subTest(route):
+                project = app(elements("<Route path='/' element={<Home />} />\n<Route path='/a' %s />" % route,
+                                       "import { both } from './helpers'\n"), "Home", "A", "B", "Guard", "Icon", **{
+                    "src/helpers.tsx": "export const both = (a, b) => () => <>{[a, b]}</>"})
+                self.assertEqual([(r[0], r[3]) for r in self.unread(project)], [("/a", "dynamic page")])
 
     def test_what_is_around_a_page_belongs_to_it_or_to_all_the_routes_it_is_drawn_around(self):
         units = self.units(app(elements("""
@@ -231,7 +275,8 @@ export const Lost = () => (<Routes>
                 import { Route, Routes } from 'react-router-dom'
                 import { Sync } from './Sync'
                 export const Title = () => <Routes><Route path="/b" element={<Sync />} /><Route path="*" element={load()} /></Routes>"""})
-        self.assertEqual(self.inventory(project)["unread_routes"], [])
+        # an address that only the slot has could be a page's
+        self.assertEqual([(r[0], r[1], r[3]) for r in self.unread(project)], [("/only-tabs", TABLE, "dynamic page")])
         self.assertEqual(self.units(project), {
             "/": ["src/Start.tsx"], "/a": ["src/A.tsx", "src/Welcome.tsx"], "/b": ["src/B.tsx", "src/Sync.tsx"],
             "/c": ["src/C.tsx"], "/error": ["src/Failed.tsx"],
@@ -257,6 +302,7 @@ export const App = () => <BrowserRouter><Routes>
   <Route path="/sign-in" element={<SignIn />} />
   <Route path="/here" element={<Here />} />
   <Route path="/any" element={pick(name)} />
+  <Route path="/text" element={<main><h1>Text</h1></main>} />
   <Route path="/props" {...props} />
   {pages.map((p) => <Route path={p.path} element={<p.Page />} />)}
   <AdminRoutes />
@@ -266,12 +312,12 @@ export const App = () => <BrowserRouter><Routes>
         data = self.inventory(project)
         self.assertEqual([(r["line"] - 8, r["route"], r["reason"]) for r in sorted(data["unread_routes"], key=lambda r: r["line"])], [
             (3, "prefix", "dynamic path"), (4, "b", "dynamic path"), (6, "/gone", "page not found"), (7, "/sign-in", "page not found"),
-            (8, "/here", "dynamic page"), (9, "/any", "dynamic page"), (10, "...props", "dynamic path"),
-            (11, "pages.map((p) => <Route path={p.path} element={<p.Page />} />)", "dynamic path"),
-            (12, "<AdminRoutes />", "dynamic path")])
+            (8, "/here", "dynamic page"), (9, "/any", "dynamic page"), (10, "/text", "dynamic page"), (11, "...props", "dynamic path"),
+            (12, "pages.map((p) => <Route path={p.path} element={<p.Page />} />)", "dynamic path"),
+            (13, "<AdminRoutes />", "dynamic path")])
         self.assertEqual({u["unit"]: u["files"] for u in data["units"]}, {
             "/": ["src/Home.tsx"], "/ok": ["src/Ok.tsx"], "shared": ["src/A.tsx", "src/B.tsx", TABLE]})
-        self.assertEqual(self.printed(project), "2 surfaces, 1 shared unit, 5 frontend files (react-router); 9 unread routes")
+        self.assertEqual(self.printed(project), "2 surfaces, 1 shared unit, 5 frontend files (react-router); 10 unread routes")
 
     def test_a_project_where_no_route_can_be_read_falls_back_to_directories_and_says_so(self):
         project = app(objects("{ path: BASE, element: <Home /> }, { path: '/x', element: load('X') }, ...plugins"), "Home")
@@ -281,6 +327,22 @@ export const App = () => <BrowserRouter><Routes>
         self.assertEqual(self.printed(project), "1 surfaces, 0 shared units, 2 frontend files (directories); "
                                                 "react-router: 3 declared routes not read")
         self.assertEqual(self.printed(app("", "Home")), "1 surfaces, 0 shared units, 2 frontend files (directories)")
+
+    def test_a_route_made_by_a_function_is_listed_where_it_is_called(self):
+        before = "const objects = (path, element) => ({ path, element })\nconst drawn = (path, page) => <Route path={path} element={page} />\n"
+        for name, text in (
+                ("objects", before + OBJECTS + "createBrowserRouter([\nobjects('/', <Home />),\nobjects(a, <Home />),\nobjects(b, <Home />)])"),
+                ("elements", before + elements("\n\n{drawn('/', <Home />)}\n{drawn(a, <Home />)}\n{drawn(b, <Home />)}"))):
+            with self.subTest(name):
+                call, line = ("objects", 7) if name == "objects" else ("drawn", 8)
+                self.assertEqual(self.unread(app(text, "Home")), [("%s(a, <Home />)" % call, TABLE, line, "dynamic path"),
+                                                                  ("%s(b, <Home />)" % call, TABLE, line + 1, "dynamic path")])
+
+    def test_the_switch_of_react_router_5_is_not_read_and_the_line_says_so(self):
+        project = app("import { BrowserRouter, Route, Switch } from 'react-router-dom'\nexport const App = () => <BrowserRouter><Switch>"
+                      "<Route exact path='/' component={Home} /></Switch></BrowserRouter>", "Home")
+        self.assertEqual([r[1:] for r in self.unread(project)], [(TABLE, 3, "dynamic path")])
+        self.assertEqual(self.printed(project), "1 surfaces, 0 shared units, 2 frontend files (directories); react-router: 1 declared route not read")
 
     def test_a_table_that_holds_itself_or_is_broken_ends(self):
         for text in ("const routes = [{ path: 'x', element: <Home />, children: routes }]\ncreateBrowserRouter(routes)",

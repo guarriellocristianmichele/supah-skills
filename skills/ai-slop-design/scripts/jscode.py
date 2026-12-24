@@ -398,6 +398,11 @@ class Module:
         """True for a parameter that nothing in the file gives another value."""
         return not any(self._assigns(i) for i in self._places(param.name) if i + 1 != param.after)
 
+    def is_parameter(self, node):
+        """True for a name that a function gets when it is called: what it stands for is not in the function."""
+        bound = self._bound(node.name, node.start) if isinstance(node, Name) else None
+        return bound is not None and bound[0] > 0 and bound[2] is None
+
     def _scope(self, i):
         """The (start, end) positions a name declared at token i is known in."""
         block = self.block[i]
@@ -1200,6 +1205,8 @@ class Sources:
 
     def called(self, at):
         """(the At of a call, the At of the function of the project that it calls) of a value that is one, or None."""
+        if at.call:
+            at = at.call
         at = self.follow(at, False)
         function = self.follow(At(at.path, at.node.callee)) if isinstance(at.node, Call) else None
         return (at, function) if function and isinstance(function.node, Function) else None

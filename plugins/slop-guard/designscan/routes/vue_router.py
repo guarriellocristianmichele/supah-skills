@@ -11,6 +11,7 @@ NAME = "vue-router"
 Above = namedtuple("Above", "bases layouts")
 TOP = Above([""], [])
 MAX_NESTED = 40  # records in one another
+MAX_NAMES = 50  # addresses of one record: every alias above it multiplies them
 OUTLET = "RouterView"  # as a record's component it shows the children and nothing else
 
 
@@ -74,15 +75,17 @@ class _Reader:
     def record(self, at, above, inside):
         """Read a record and its children: the addresses they answer at, those that redirect too. "" stands for the
         parent's own address when that cannot be told. inside: the records around it, so that a loop ends."""
-        if not isinstance(at.node, Object) or at in inside or len(inside) > MAX_NESTED:
+        if not isinstance(at.node, Object) or at in inside or len(inside) > MAX_NESTED or self.tables.full():
             self.tables.miss(at, "dynamic path")
             return set()
         self.tables.table(at.path)
         own, children, redirect = (self.known(at, key) for key in ("path", "children", "redirect"))
         path = self.sources.string(own) if own else None
-        names = [] if path is None else [_join(base, p) for p in [path, *self.aliases(at)]
-                                         for base in (above.bases or ()) or [""] if above.bases or p.startswith("/")]
-        names = list(dict.fromkeys(names))
+        paths, bases = [] if path is None else [path, *self.aliases(at)], above.bases or [""]
+        if len(paths) * len(bases) > MAX_NAMES:
+            self.tables.miss(own, "dynamic path")
+            paths, bases = [path], bases[:MAX_NAMES]
+        names = list(dict.fromkeys(_join(base, p) for p in paths for base in bases if above.bases or p.startswith("/")))
         pages, reasons = self.tables.listed(self.pages, at)
         around = [p for p in pages if p != at.path]  # a component written in the table only shows the children
         inner = Above(names or None, above.layouts + around)

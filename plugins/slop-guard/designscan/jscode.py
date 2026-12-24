@@ -659,7 +659,7 @@ class Module:
         if word in ("(", "[", "{", "`") and i not in self.pair:
             return self._other(i, end)
         if word == "async" and (self.word(i + 1) in ("function", "(", "<") or self.kind(i + 1) == "name"):
-            node, after = self._primary(i + 1, end)
+            node, after = self._nested(i + 1, end)
             if isinstance(node, Function):
                 return node._replace(start=token.start), after
         if word == "(":
@@ -678,7 +678,7 @@ class Module:
         if word == "<":
             after = self._type_arguments(i, end)
             if after and (self.typed or self.word(after) == "("):
-                return self._primary(after, end)
+                return self._nested(after, end)
             return self._other(i, end)
         if word == "function":
             first = self._skip(i + 1, end, ("(",))
@@ -704,6 +704,16 @@ class Module:
                 return self._function(token.start, [(word, None)], i + 2, end)
             return Name(token.start, token.end, word), i + 1
         return self._other(i, end)
+
+    def _nested(self, i, end):
+        """The value after an `async` or a `<T>`, which a hostile file repeats without end."""
+        if self.depth >= MAX_DEPTH - 5 or i >= end:  # short of the depth at which no type is read, or each would be skipped
+            return Other(self._at(i), self._at(i)), i
+        self.depth += 1
+        try:
+            return self._primary(i, end)
+        finally:
+            self.depth -= 1
 
     def _function(self, start, params, body, end):
         if self.word(body) == "{" and body in self.pair:

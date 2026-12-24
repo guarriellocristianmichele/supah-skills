@@ -6,7 +6,7 @@ call, the declared type of a property, a parameter or a method, `app(X::class)`.
 """
 from collections import namedtuple
 
-from laravel.app import DEEPEST, bare, branches
+from laravel.app import DEEPEST, Values, bare, branches
 from laravel.handlers import MOST_FOLLOWED, argument, called, own_method
 from laravel.php import MEMBER_OF, Expr
 
@@ -19,13 +19,16 @@ PLAIN, UNSETTLED = Result(plain=True), Result()
 # be plain. bodies: [Body] of the methods of other classes that were followed.
 Returned = namedtuple("Returned", "views settled bodies")
 
+COMPONENT = "\0inertia/"  # in front of the name of a page of Inertia, a component of the frontend, among the views
 SUPPORT = "Illuminate\\Support\\Facades\\"
 VIEW, RESPONSE, APP = SUPPORT + "View", SUPPORT + "Response", SUPPORT + "App"
+INERTIA = "Inertia\\Inertia"
 SAME = {"View": VIEW, "Illuminate\\Contracts\\View\\Factory": VIEW, "Illuminate\\View\\Factory": VIEW,
         "Response": RESPONSE, "Illuminate\\Contracts\\Routing\\ResponseFactory": RESPONSE,
         "Illuminate\\Routing\\ResponseFactory": RESPONSE, "App": APP,
-        "Illuminate\\Contracts\\Foundation\\Application": APP, "Illuminate\\Foundation\\Application": APP}
-HELPERS = {"view": VIEW, "response": RESPONSE, "app": APP, "resolve": APP}
+        "Illuminate\\Contracts\\Foundation\\Application": APP, "Illuminate\\Foundation\\Application": APP,
+        "Inertia": INERTIA, "Inertia\\ResponseFactory": INERTIA}
+HELPERS = {"view": VIEW, "response": RESPONSE, "app": APP, "resolve": APP, "inertia": INERTIA}
 MAKE = ("make", "makewith", "get")  # the methods of the application that build an object
 
 PLAIN_TYPES = ("void", "never", "null", "bool", "false", "true", "int", "float", "array", "iterable")
@@ -34,8 +37,8 @@ PLAIN_CLASSES = ("Redirect", "Redirector", "RedirectResponse", "JsonResponse", "
                  "StreamedJsonResponse", "BinaryFileResponse", "DB", "Collection", "LengthAwarePaginator", "Paginator")
 # namespaces of the packages whose classes Laravel sends as JSON
 PLAIN_PARENTS = ("Illuminate\\Database\\", "Illuminate\\Http\\Resources\\", "Illuminate\\Foundation\\Auth\\User")
-PLAIN_FUNCTIONS = ("redirect", "back", "to_route", "abort", "abort_if", "abort_unless", "dd", "exit", "die",
-                   "json_encode", "sprintf", "implode", "count", "str_replace", "__", "trans", "trans_choice",
+PLAIN_FUNCTIONS = ("redirect", "back", "to_route", "inertia_location", "abort", "abort_if", "abort_unless",
+                   "dd", "exit", "die", "json_encode", "sprintf", "implode", "count", "str_replace", "__", "trans", "trans_choice",
                    "config", "route", "url", "asset", "now", "collect", "array_map", "array_merge", "array_values")
 # methods of an object whose class is not known that name the answer they give
 PLAIN_METHODS = ("json", "download", "streamdownload", "stream", "response", "redirect", "tojson", "toarray", "user",
@@ -192,6 +195,8 @@ class _Returns:
     def function(self, name, given, frame):
         if name in ("view", "response") and given:
             return self.member([Result(types=(HELPERS[name],))], "make", given, frame)
+        if name == "inertia" and given:
+            return [Result(view=component(given, frame.body.scope))]
         if name in ("app", "resolve") and given:
             return [self.object(given, frame)]
         if name in HELPERS:
@@ -242,6 +247,9 @@ class _Returns:
                 expr = argument(given, 0, "view") if word == "view" else None
                 out += [Result(view=frame.body.scope.strings(expr))] if expr else \
                     self.sent(given, frame) if word == "make" else [PLAIN]
+            elif INERTIA in result.types and word in ("render", "location", "back", "flash"):
+                out.append(Result(view=component(given, frame.body.scope)) if word == "render" else
+                           result if word == "flash" else PLAIN)
             elif APP in result.types and word in MAKE:
                 out.append(self.object(given, frame))
             elif word in PLAIN_METHODS:
@@ -295,6 +303,13 @@ class _Returns:
             name = each.parent or name
         return name in PLAIN_TYPES or name.startswith(PLAIN_PARENTS) or \
             name.rpartition("\\")[2] in PLAIN_CLASSES and not self.app.find(name)
+
+
+def component(given, scope):
+    """The Values of the page that `Inertia::render('Orders/Index', …)` names, each behind COMPONENT."""
+    expr = argument(given, 0, "component")
+    values = scope.values(expr) if expr else Values((), False)
+    return Values(tuple(COMPONENT + name for name in values.strings), values.whole)
 
 
 def returned_exprs(code):

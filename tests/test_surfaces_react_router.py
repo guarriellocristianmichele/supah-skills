@@ -149,6 +149,14 @@ const more = () => { return (<Route path="about" element={<About />} />) }
                     parent, child)), "Frame", "B"))
                 self.assertEqual(pages, {"/a": ["Frame"], "/a/b": ["B"]} if own else {"/a/b": ["B"]})
 
+    def test_a_parent_with_an_address_keeps_it_beside_a_splat_child(self):
+        # React Router ranks the splat below the parent's own path; a layout without a path has no address to keep
+        routes = """<Route path="/" element={<Home />}><Route path="*" element={<Lost />} /></Route>
+            <Route path="/x" element={<X />}><Route element={<Frame />}><Route path="*" element={<Gone />} /></Route></Route>
+            <Route element={<Frame />}><Route path="/y/*" element={<Y />} /></Route>"""
+        self.assertEqual(self.pages(app(elements(routes), "Home", "Lost", "X", "Gone", "Frame", "Y")), {
+            "/": ["Home"], "/*": ["Lost"], "/x": ["X"], "/x/*": ["Gone"], "/y/*": ["Y"]})
+
     def test_a_redirect_an_outlet_and_an_empty_route_are_no_page(self):
         routes = """{ path: '/', element: <Home /> }, { path: '/a', element: <Navigate to="/" /> }, { path: '/b', element: null },
             { path: '/c', loader: () => redirect('/') }, { path: '/d', element: <Start /> }, { path: '/e', element: <Pass />,

@@ -363,14 +363,14 @@ class _Reader:
             below |= self.place_all(rendered, dict.fromkeys(rendered, own), within, inside)
         if node.path is None and not node.index:  # without an address of its own it is a layout
             return below
-        if own is None or own not in below:
+        if name is None or below.isdisjoint((name, own)):  # a `*` below a route with a path leaves it its own address
             if name and shown.pages:
                 pages = sorted(shown.pages, key=self.shows.get)  # a file that other routes show too is beside the page
                 self.tables.route([name], pages, node.own or node.at, [*layouts, *shown.around], index)
             reasons = shown.reasons if name else ("dynamic path",) if shown.pages or shown.reasons else ()
             for reason in reasons:
                 self.tables.miss(node.own or node.at, reason, name)
-        return below | {name, own} - {None}
+        return below | {name} - {None}
 
     def rendered(self, node, inside):
         """The positions of the tables that the page of a splat route renders."""

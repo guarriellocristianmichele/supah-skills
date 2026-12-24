@@ -79,6 +79,11 @@ class ReactRouterConfig(SurfacesProject):
             "/": ["top"], "/shop": ["list"], "/shop/:id?": ["item"], "/shop/cart": ["cart"], "/mail": ["inbox"], "/mail/sent": ["sent"],
             "/team": ["people"], "/team/new": ["new"], "/team/x/y": ["y"], "/admin": ["admin"], "/admin/users": ["users"], "/deep": ["deep"], "/*": ["lost"]})
 
+    def test_a_parent_with_an_address_keeps_it_beside_a_splat_child(self):
+        project = app(config("route('/', 'home.tsx', [route('*', 'lost.tsx')]), route('x', 'x.tsx', [layout('frame.tsx', [route('*', 'gone.tsx')])])"),
+                      "home", "lost", "x", "gone", "frame")
+        self.assertEqual(self.pages(project), {"/": ["home"], "/*": ["lost"], "/x": ["x"], "/x/*": ["gone"]})
+
     def test_what_a_layout_shows_belongs_to_the_routes_it_is_drawn_around(self):
         project = app(config("layout('a.tsx', [route('one', 'one.tsx')]), layout('b.tsx', [route('two', 'two.tsx'), route('three', 'three.tsx')])"),
                       "one", "two", "three", **{"app/%s.tsx" % n: "import { Bar } from './bar-%s'\nexport default () => <Bar />" % n for n in "ab"},

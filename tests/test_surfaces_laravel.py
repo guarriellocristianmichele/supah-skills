@@ -241,7 +241,7 @@ Route::get('half', fn () => $a ? view('y') : view($b));"""
                     require base_path('%(at)s/routes.php');
                     Route::prefix('a')->group(__DIR__.'/../%(at)s/routes.php');
                     Route::view('view', '%(at)s/page');
-                    Route::get('class', [\\Out\\Page::class, 'show']);""" % {"at": form}
+                    Route::get('class', [\\Out\\Page::class, 'show']);""" % {"at": form.replace("\\", "\\\\")}
                 files = app(routes, "x")
                 files["composer.json"] = json.dumps({"require": {"laravel/framework": "^12.0"}, "autoload": {"psr-4": {
                     "App\\": "app/", "Out\\": [form, form + "/"]}}})
@@ -269,6 +269,30 @@ Route::get('half', fn () => $a ? view('y') : view($b));"""
         self.assertEqual([u["unit"] for u in data["units"]], ["/"])
         self.assertEqual([(r["route"], r["reason"]) for r in data["unread_routes"]], [("/class", "handler not found")])
         self.assertEqual(self.asked_outside(project), [])
+
+    def test_code_made_to_never_end_costs_its_own_route_only(self):
+        # each doubles the work with every step, or nests deeper than any code does; the helper stops after a minute
+        def twice(line):
+            return "".join(line % (i, i + 1, i + 1) for i in range(60))
+
+        deep = 3000
+        for name, routes, more in (
+                ("variables", twice("$a%d = $a%d.$a%d;\n") + "$a60 = 'x'; Route::view($a0, 'x');", {}),
+                ("constants", "Route::view(PageController::A0, 'x');", {
+                    CONTROLLER: controller(twice("const A%d = self::A%d.self::A%d;\n") + "const A60 = 'x';")}),
+                ("methods", "Route::get('a', [PageController::class, 'm0']);", {CONTROLLER: controller(
+                    twice("function m%d($v) { return $c ? $this->m%d($v.'a') : $this->m%d($v.'b'); }\n"))}),
+                ("a group in itself", "$g = function () { Route::prefix('a')->group($g); Route::prefix('b')->group($g); };\n"
+                                      "Route::prefix('c')->group($g); Route::view(config('a'), 'x');", {}),
+                ("files", "require __DIR__.'/f0.php'; Route::view(config('a'), 'x');", {
+                    "routes/f%d.php" % i: USES + "Route::prefix('a')->group(__DIR__.'/f%d.php');\n"
+                    "Route::prefix('b')->group(__DIR__.'/f%d.php');" % (i + 1, i + 1) for i in range(30)}),
+                ("arrays", "Route::get('a', %s1%s);" % ("[" * deep, "]" * deep), {}),
+                ("calls", "Route::get('a', fn () => %s1%s);" % ("render(tap(" * deep, "))" * deep), {})):
+            with self.subTest(name):
+                data = self.inventory(app("Route::view('/', 'x');\n" + routes, "x", **more))
+                self.assertEqual([u["unit"] for u in data["units"]], ["/"])
+                self.assertEqual(len(data["unread_routes"]), 1)
 
 
 if __name__ == "__main__":

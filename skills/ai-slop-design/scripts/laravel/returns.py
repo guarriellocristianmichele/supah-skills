@@ -7,7 +7,7 @@ call, the declared type of a property, a parameter or a method, `app(X::class)`.
 from collections import namedtuple
 
 from laravel.app import DEEPEST, bare, branches
-from laravel.handlers import argument, called, own_method
+from laravel.handlers import MOST_FOLLOWED, argument, called, own_method
 from laravel.php import MEMBER_OF, Expr
 
 # What an expression can be. view: the Values of the view it renders, or None. plain: True for an answer that is no
@@ -61,7 +61,8 @@ class _Returns:
 
     def __init__(self, app):
         self.app, self.bodies = app, []
-        self.open, self.done = [], {}
+        self.open, self.done = [], {}  # what is being read, and [Result] by a method or a variable that was
+        self.depth = 0
 
     def body(self, frame):
         out = []
@@ -82,6 +83,15 @@ class _Returns:
         return out
 
     def results(self, expr, frame):
+        if self.depth > 2 * DEEPEST:
+            return [UNSETTLED]
+        self.depth += 1
+        try:
+            return self.read(expr, frame)
+        finally:
+            self.depth -= 1
+
+    def read(self, expr, frame):
         source, a, b = bare(expr)
         if source.text(a) == "@":
             a += 1
@@ -162,11 +172,11 @@ class _Returns:
         return [UNSETTLED if source.text(a + 2).startswith("$") else PLAIN], a + 3  # a property, or a constant
 
     def variable(self, name, frame):
-        key = (frame, name)
+        key = (frame.body.scope, name)
         if key in self.open:
             return []
-        self.open.append(key)
-        try:
+        if key not in self.done:
+            self.open.append(key)
             out = []
             for expr in frame.body.scope.assigned.get(name, ()):
                 out += self.results(expr, frame) if expr else [UNSETTLED]
@@ -175,9 +185,9 @@ class _Returns:
                 param = frame.body.params[place]
                 given = argument(frame.arguments, place, param.name)
                 out += self.results(given, frame.caller) if given else [self.of_types(param.types)]
-            return out or [UNSETTLED]
-        finally:
             self.open.pop()
+            self.done[key] = list(dict.fromkeys(out)) or [UNSETTLED]
+        return self.done[key]
 
     def function(self, name, given, frame):
         if name in ("view", "response") and given:
@@ -258,13 +268,15 @@ class _Returns:
         frame = _Frame(body, caller, tuple(given))
         key = (cls.name, method.owner.name, method.name, tuple(sorted(body.scope.names.items())),
                tuple((e.source.path, e.start) for e in given))
-        if key in self.open or len(self.open) > DEEPEST:
+        if key in self.open:
             return []
+        if len(self.done) > MOST_FOLLOWED:
+            return [UNSETTLED]
         if key not in self.done:
             self.open.append(key)
             results = self.body(frame) or [PLAIN]
             self.open.pop()
-            self.done[key] = [r if r.view or r.plain or r.types else declared for r in results]
+            self.done[key] = list(dict.fromkeys(r if r.view or r.plain or r.types else declared for r in results))
             self.bodies.append(body)
         return self.done[key]
 

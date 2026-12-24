@@ -1,7 +1,7 @@
 """The calls a route's handler makes, those of the methods of its own class followed. Stdlib only."""
 from collections import namedtuple
 
-from laravel.app import Scope
+from laravel.app import DEEPEST, Scope
 from laravel.php import MEMBER_OF
 
 # name: of the function or method. on: None for a function, the full name of the class for a static call, "" for a call
@@ -11,6 +11,7 @@ Call = namedtuple("Call", "name on after arguments scope")
 # Method, types empty for a closure.
 Body = namedtuple("Body", "scope code params types", defaults=((),))
 
+MOST_FOLLOWED = 500  # methods, for one handler
 NO_CALL = ("function", "fn", "new")
 
 
@@ -27,7 +28,7 @@ def called(app, cls, method, scope, arguments):
                 method.types)
 
 
-def calls(app, body, _seen=None):
+def calls(app, body, _seen=None, _depth=0):
     """Every Call in a Body in the order written. A call of a method of the same class gives that method's calls
     after itself, with its parameters known where they were given; the same call again gives them no more."""
     _seen = set() if _seen is None else _seen
@@ -52,9 +53,9 @@ def calls(app, body, _seen=None):
         if method and method.body:
             inner = called(app, scope.cls, method, scope, call.arguments)
             key = (method.owner.name, method.name, tuple(sorted(inner.scope.names.items())))
-            if key not in _seen:
+            if key not in _seen and len(_seen) < MOST_FOLLOWED and _depth < DEEPEST:
                 _seen.add(key)
-                yield from calls(app, inner, _seen)
+                yield from calls(app, inner, _seen, _depth + 1)
 
 
 def own_method(app, scope, on, name):

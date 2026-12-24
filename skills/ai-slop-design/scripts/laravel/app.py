@@ -12,8 +12,9 @@ from laravel.php import MEMBER_OF, Expr, Source
 Values = namedtuple("Values", "strings whole")
 UNKNOWN = Values((), False)
 ROOT = "\0"  # stands for the project's folder at the start of a path that an expression builds
-MOST_VALUES = 50  # strings one expression can be; more are not worth following
-DEEPEST = 20  # expressions in expressions
+# How far code is followed, so that a file made to never end does: strings one expression can be, characters of one of
+# them, and expressions, calls or groups in one another
+MOST_VALUES, LONGEST, DEEPEST = 50, 10000, 20
 FOLDERS = {"base_path": "", "app_path": "app", "resource_path": "resources", "config_path": "config",
            "database_path": "database", "public_path": "public", "storage_path": "storage"}
 INTERPOLATED = re.compile(r"\{?\$\{?(\w+)(?:->(\w+))?\}?")
@@ -26,6 +27,7 @@ class App:
     def __init__(self, root):
         self.root = root
         self._folders, self._sources = {}, {}
+        self.constants = {}  # (the class asked, the one that holds it, name) -> the Values it was read as
         composer = self._composer()
         self.packages = _object(composer, "require").keys()  # the names of those the project depends on
         self.psr4 = self._psr4(_object(_object(composer, "autoload"), "psr-4").items())
@@ -126,7 +128,7 @@ class Scope:
         self.app, self.source, self.cls, self.owner = app, source, cls, owner or cls
         body = body or Expr(source, 0, len(source.tokens))
         self.assigned = _assignments(source, body.start, body.end)
-        self.names, self._open = dict(names or {}), set()
+        self.names, self._variables = dict(names or {}), {}
 
     def class_named(self, name):
         """The full name of a class as the code names it, self, static and parent included."""
@@ -193,9 +195,7 @@ class Scope:
         out = Values(("",), True)
         for part in source.split(a, b, "."):
             more = self._operand(part, depth + 1)
-            out = Values(tuple(x + y for x in out.strings for y in more.strings), out.whole and more.whole)
-            if len(out.strings) > MOST_VALUES:
-                return UNKNOWN
+            out = _joined(out, more)
         return out
 
     def _operand(self, expr, depth):
@@ -206,9 +206,9 @@ class Scope:
         token = source.tokens[a]
         if b - a == 1:
             if token.kind == "string":
-                return self._string(token)
+                return self._string(token, depth)
             if token.kind == "var":
-                return self._variable(token.text)
+                return self._variable(token.text, depth)
             word = token.text.lower()
             if word == "__dir__":
                 return Values(("%s/%s" % (ROOT, posixpath.dirname(source.path)),), True)
@@ -225,26 +225,24 @@ class Scope:
             return self._call(source, source.opener[b - 1], a, depth)
         return UNKNOWN
 
-    def _string(self, token):
+    def _string(self, token, depth):
         out = Values(("",), token.pieces is not None)
         for text, value in token.pieces or ():
             more = Values((text,), True)
             if value:
                 name = INTERPOLATED.fullmatch(text)
-                more = UNKNOWN if not name else self._variable("$" + name.group(1)) if not name.group(2) else \
-                    self._property(name.group(2), 0) if name.group(1) == "this" else UNKNOWN
-            out = Values(tuple(x + y for x in out.strings for y in more.strings), out.whole and more.whole)
+                more = UNKNOWN if not name else self._variable("$" + name.group(1), depth) if not name.group(2) else \
+                    self._property(name.group(2), depth) if name.group(1) == "this" else UNKNOWN
+            out = _joined(out, more)
         return out if token.pieces is not None else UNKNOWN
 
-    def _variable(self, name):
-        if name in self._open:
-            return UNKNOWN
-        self._open.add(name)
-        try:
+    def _variable(self, name, depth):
+        if name not in self._variables:
+            self._variables[name] = UNKNOWN  # for a value made of the variable itself
             known = [self.names[name]] if name in self.names else []
-            return union(known + [self.values(e, 1) if e else UNKNOWN for e in self.assigned.get(name, ())])
-        finally:
-            self._open.discard(name)
+            self._variables[name] = union(known + [self.values(e, depth + 1) if e else UNKNOWN
+                                                   for e in self.assigned.get(name, ())])
+        return self._variables[name]
 
     def _property(self, name, depth):
         for cls in self.app.lineage(self.cls) if self.cls else ():
@@ -261,8 +259,11 @@ class Scope:
         found = self.cls if self.cls and self.cls.name == name else self.app.find(name)
         for cls in self.app.lineage(found) if found else ():
             if cls.constants.get(constant):
-                return Scope(self.app, cls.source, cls.constants[constant], found, cls).values(
-                    cls.constants[constant], depth)
+                key, value = (found.name, cls.name, constant), cls.constants[constant]
+                if key not in self.app.constants:
+                    self.app.constants[key] = UNKNOWN  # for one made of itself
+                    self.app.constants[key] = Scope(self.app, cls.source, value, found, cls).values(value, depth)
+                return self.app.constants[key]
         return UNKNOWN
 
     def _call(self, source, paren, start, depth):
@@ -294,12 +295,20 @@ def _object(value, key):
 
 def union(parts):
     """The Values that several Values are together; unknown when there are none."""
-    strings, whole, some = [], True, False
+    strings, whole, some = {}, True, False  # strings: a dict for its order
     for part in parts:
         some = True
-        strings += [s for s in part.strings if s not in strings]
+        strings.update(dict.fromkeys(part.strings))
         whole = whole and part.whole
     return Values(tuple(strings), whole and some)
+
+
+def _joined(first, then):
+    """The Values of two parts of one string."""
+    if len(first.strings) * len(then.strings) > MOST_VALUES:
+        return UNKNOWN
+    strings = tuple(x + y for x in first.strings for y in then.strings)
+    return UNKNOWN if any(len(s) > LONGEST for s in strings) else Values(strings, first.whole and then.whole)
 
 
 def branches(expr):

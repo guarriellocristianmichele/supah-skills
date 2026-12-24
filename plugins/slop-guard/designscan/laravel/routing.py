@@ -8,7 +8,7 @@ import re
 from collections import namedtuple
 
 from laravel import handlers
-from laravel.app import Scope
+from laravel.app import DEEPEST, Scope
 from laravel.handlers import argument
 from laravel.php import Expr
 from laravel.words import singular
@@ -33,6 +33,7 @@ RESOURCES = {"resource": False, "apiresource": True, "singleton": False, "apisin
 SEVERAL = {"resources": "resource", "apiresources": "apiresource", "singletons": "singleton",
            "apisingletons": "apisingleton", "softdeletableresources": "resource"}
 FIELD = re.compile(r"\{(\w+):\w+(\??)\}")
+MOST_ENTERED = 5000  # groups and files, one inside a file that is loaded twice counted twice
 LOADS = ("require", "require_once", "include", "include_once")
 # the parameters of withRouting that hold route files, by place; `web` holds pages
 BOOTSTRAP = {"web": 1, "api": 2, "commands": 3, "channels": 4}
@@ -60,6 +61,7 @@ class _Reader:
         self.verbs, self.parameters = {"create": "create", "edit": "edit"}, {}
         self.found = []  # [(the file of routes/ it was read from without being loaded or None, Declared)]
         self.loaded, self.open, self.alone = set(), [], None
+        self.entered = self.depth = 0
 
     def read(self):
         starts = [s for s in [self.app.source("bootstrap/app.php")] if s] + _providers(self.app)
@@ -91,7 +93,15 @@ class _Reader:
             self.open.pop()
 
     def walk(self, place, i, end):
-        """Read the statements between two tokens of the place's file."""
+        """Read the statements between two tokens of the place's file, a whole file or a group."""
+        self.entered += 1
+        if self.entered > MOST_ENTERED or self.depth > DEEPEST:
+            return
+        self.depth += 1
+        self.statements(place, i, end)
+        self.depth -= 1
+
+    def statements(self, place, i, end):
         source = place.scope.source
         end = min(end, len(source.tokens))
         while i < end:
@@ -291,9 +301,9 @@ class _Place(namedtuple("_Place", "scope group routers")):
                  if any(f == "app" for f in folders)]
         return tuple(inside + [plain] + usual)
 
-    def handler(self, action, page=None):
+    def handler(self, action, page=None, depth=0):
         """The handler an action names, or None. page: the method, for the controller of a resource."""
-        if not action:
+        if not action or depth > DEEPEST:
             return None
         closure = _closure(self.scope.held(action))
         if closure:
@@ -304,13 +314,13 @@ class _Place(namedtuple("_Place", "scope group routers")):
             return self.named(name if page is None else name + "@" + page) if name else None
         uses = self.scope.option(items, "uses")
         if uses:
-            return self.handler(uses)
+            return self.handler(uses, depth=depth + 1)
         plain = [value for key, value in items if key is None]
         if len(plain) == 2 and not any(_closure(e) for e in plain):
             name, method = (self.scope.one(e) for e in plain)
             return Method((name.strip("\\"),), method) if name and method else None
         found = next((e for e in plain if _closure(e) or self.scope.items(e)), None)
-        return self.handler(found) if found else None
+        return self.handler(found, depth=depth + 1) if found else None
 
     def named(self, name):
         """The handler of `Controller@method`, of an invokable class, or of a method in a controller group."""

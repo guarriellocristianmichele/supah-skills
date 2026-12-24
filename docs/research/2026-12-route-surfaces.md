@@ -52,7 +52,7 @@ Measured from 2026-12-24 for ADR 0030 and issue #118. Each reader of `designscan
 
 - Unread by reason: none for any reason. The fixture app and the tests cover the forms that end as unread.
 - Before, runtipi and edgefirst went by directory (65 and 17 units). ZaneOps got 9 surfaces from the names of the files in `app/routes/`, where its table declares 83 pages, and nothing said so.
-- What the tables hold: an `appDirectory` other than `app` and options before the children (runtipi), prefixes and layouts four levels deep and `route("", layout, [...])` inside a prefix (ZaneOps), a `flatRoutes()` on a folder of its own next to the helpers (edgefirst).
+- What the tables hold: an `appDirectory` other than `app` and options before the children (runtipi), prefixes and layouts inside one another and `route("", layout, [...])` inside a prefix (ZaneOps), a `flatRoutes()` on a folder of its own next to the helpers (edgefirst).
 - 31 more routes, 30 in ZaneOps and one in edgefirst, lead to a module with no default export. They answer with data or a redirect, so they are not counted as declared and not listed as unread.
 - No public app that uses `relative()` was found, so that helper is checked by the tests alone.
 - `flatRoutes()` was also compared with the framework's own function, taken from the React Router repository on 2026-12-24 and run on file names alone: 60,000 made-up folders of one to seven files, with optional, escaped, pathless and splat segments. The first run gave 625 differences in 20,000 folders, all from layouts without a path that share an address. After the fix there are none.

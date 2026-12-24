@@ -73,8 +73,8 @@ def passes_on(sources, at):
     returned = sources.module(at.path).returned(at.node) if isinstance(at.node, Function) else None
     values = sources.options(At(at.path, returned)) if returned else []
     drawn = [v for v in values if isinstance(v.node, Element)]
-    return bool(drawn) and all(any(is_from(sources, v.path, v.node.name, name) for name in ("Navigate", "Outlet")) for v in drawn) \
-        and all(v in drawn or getattr(v.node, "name", None) in NOTHING for v in values)
+    return bool(drawn) and all(any(is_from(sources, v.path, v.node.name, name) for name in ("Navigate", "Outlet"))
+                               for v in drawn) and all(v in drawn or getattr(v.node, "name", None) in NOTHING for v in values)
 
 
 class _Reader:

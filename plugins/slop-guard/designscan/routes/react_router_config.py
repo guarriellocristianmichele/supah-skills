@@ -193,7 +193,8 @@ class _Reader:
         if written is None or folder is None:
             return None, False, "dynamic page"
         written = written.replace("\\", "/")
-        file = None if written.startswith("/") else self.project.resolve("./" + written, folder + "/routes.ts" if folder else "routes.ts")
+        importer = posixpath.join(folder, "routes.ts")  # as if a script in that folder imported it
+        file = None if written.startswith("/") else self.project.resolve("./" + written, importer)
         return (file, self.draws(file), None) if file else (None, False, "page not found")
 
     def draws(self, file):

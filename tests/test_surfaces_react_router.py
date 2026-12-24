@@ -4,7 +4,7 @@ Run: python -m unittest discover -s tests"""
 import time
 import unittest
 
-from surfaces_project import SurfacesProject
+from surfaces_project import CALLS, RouterProject
 
 TABLE = "src/router.tsx"
 OBJECTS = "import { createBrowserRouter, createRoutesFromElements, Navigate, Outlet, Route } from 'react-router'\n"
@@ -28,12 +28,8 @@ def elements(routes, before=""):
     return ELEMENTS + before + "export const App = () => <BrowserRouter><Routes>%s</Routes></BrowserRouter>\n" % routes
 
 
-class ReactRouter(SurfacesProject):
-    def pages(self, project):
-        """{surface: its page files, without src/ and .tsx}, and nothing unread."""
-        data = self.inventory(project)
-        self.assertEqual((data["framework"], data["fallback"], data["unread_routes"]), ("react-router", None, []))
-        return {u["unit"]: [f[4:].removesuffix(".tsx") for f in u["entries"]] for u in data["units"] if u["kind"] == "route"}
+class ReactRouter(RouterProject):
+    framework, folder_of_pages, ending = "react-router", "src", ".tsx"
 
     def test_the_table_is_found_wherever_it_is_written(self):
         home, about = "{ path: '/', element: <Home /> }", "{ path: 'about', Component: About }"
@@ -51,6 +47,10 @@ class ReactRouter(SurfacesProject):
                 ("elements for a router", OBJECTS + "createBrowserRouter(createRoutesFromElements(<>%s</>))" % drawn, {}),
                 ("the function's other name", "import { createBrowserRouter, createRoutesFromChildren as make, Route } from 'react-router'\n"
                  "const routes = make(<Route>%s</Route>)\ncreateBrowserRouter(routes)" % drawn, {}),
+                ("filtered", OBJECTS + "createBrowserRouter([%s, flag && %s].filter(Boolean))" % (home, about), {}),
+                ("made again out of itself", OBJECTS + "let routes = [%s]\nroutes = routes.concat(%s)\ncreateBrowserRouter(routes)" % (home, about), {}),
+                ("made by functions", OBJECTS + "const page = (path, element, more = {}) => ({ path, element, ...more })\n"
+                 "createBrowserRouter([page('/', <Home />), page('about', <About />)])", {}),
                 ("elements under a condition", elements(
                     "<Route path='/' element={<Home />} />{flag && <Route path='about' element={<About />} />}{null}"), {}),
                 ("elements from a function", elements("<Route path='/' element={<Home />} />{more()}", """
@@ -102,7 +102,7 @@ const more = () => { return (<Route path="about" element={<About />} />) }
         for element in ("<Guard><Suspense fallback={<Spinner />}><Home /></Suspense></Guard>", "<Guard element={<Home />} />",
                         "<Guard fallback={<Spinner />} permission={X} element={<Home />} />", "<div className='page'><Home /></div>",
                         "<Local><Home /></Local>", "withData(Home)", "<Inline />", "user ? <Home /> : <Navigate to='/login' />",
-                        "<Ctx.Provider value={1}><Home>{text}</Home></Ctx.Provider>", "render()", "home"):
+                        "<Ctx.Provider value={1}><Home>{'text'}</Home></Ctx.Provider>", "render()", "home"):
             text = "import { Suspense } from 'react'\n" + ELEMENTS + """
                 const Ctx = createContext(0), home = <Home />
                 const Local = ({ children }) => <main><Spinner />{children}</main>
@@ -114,6 +114,58 @@ const more = () => { return (<Route path="about" element={<About />} />) }
                 text = text.replace("element={with", "Component={with")
             with self.subTest(element):
                 self.assertEqual(self.pages(app(text, "Home", "Guard", "Spinner")), {"/": ["Home"]})
+
+    def test_the_page_given_to_a_wrapper_or_a_helper_is_the_page_and_they_are_around_it(self):
+        helpers = """import { Guard } from './Guard'
+            export const guarded = (el) => <Guard>{el}</Guard>
+            export const framed = (Page, props = {}) => <Guard wide><Page {...props} /></Guard>
+            export function late(factory) { const Page = lazy(factory); return (props) => <Suspense><Page {...props} /></Suspense> }
+            export function withGuard(Page) { return function Guarded(props) { if (!user) return <Navigate to="/" />; return <Guard><Page {...props} /></Guard> } }
+            export const withFrame = (Frame, Page) => () => <Frame><Page /></Frame>"""
+        guard, helper = ["src/A.tsx", "src/Guard.tsx"], ["src/A.tsx", "src/Guard.tsx", "src/helpers.tsx"]
+        for route, files in (
+                ("element={<Guard component={A} />}", guard), ("element={<Guard Component={A} role='x' />}", guard),
+                ("element={<Guard component={LazyA} icon={Icon} />}", guard), ("element={<Guard render={() => <A />} />}", guard),
+                ("element={<Guard page={<A />} fallback={<Icon />} />}", guard), ("element={<Guard {...{ component: A }} />}", guard),
+                ("element={<Guard>{(user) => <A user={user} />}</Guard>}", guard), ("element={<Guard>{draw()}</Guard>}", guard),
+                ("element={<Guard component={memo(A)} />}", guard),
+                ("element={guarded(<A />)}", helper), ("element={framed(A)}", helper), ("element={framed(LazyA, { wide: true })}", helper),
+                ("element={guarded(guarded(<A />))}", helper),
+                ("Component={late(() => import('./A').then((m) => ({ default: m.A })))}", helper), ("Component={withGuard(A)}", helper),
+                ("element={<Guarded />}", helper), ("Component={withFrame(Guard, A)}", helper), ("element={wrap(<A />)}", ["src/A.tsx"]),
+                ("element={<Guard>{[<A key='a' />]}</Guard>}", guard),
+                ("element={here(<A />)}", guard), ("element={hereToo(A)}", guard)):
+            with self.subTest(route):
+                units = self.units(app(ELEMENTS + """import { lazy, memo } from 'react'
+                    import { framed, guarded, late, withFrame, withGuard } from './helpers'
+                    const LazyA = lazy(() => import('./A').then((m) => ({ default: m.A })))
+                    const Guarded = withGuard(A), draw = () => <A />
+                    const here = (page) => <Guard>{page}</Guard>, hereToo = (Page) => <Guard><Page /></Guard>
+                    export const App = () => <BrowserRouter><Routes><Route path="/a" %s /><Route path="/b" element={<B />} />
+                      <Route path="/icon" element={<Icon />} /></Routes></BrowserRouter>""" % route, "A", "B", "Guard", "Icon",
+                    **{"src/helpers.tsx": helpers}))
+                self.assertEqual((units["/a"], units["/b"]), (files, ["src/B.tsx"]))
+
+    def test_a_file_of_wrapped_pages_is_not_their_page_and_a_container_is(self):
+        files = app("import { GuardedA, GuardedB } from './guarded'\nimport Box from './Box'\n" + objects(
+            "{ path: '/a', Component: GuardedA }, { path: '/b', element: <GuardedB /> }, { path: '/box', element: <Box /> }"), "A", "B", **{
+                "src/guarded.tsx": "import { A } from './A'\nimport { B } from './B'\nimport { withGuard } from './withGuard'\n"
+                                   "export const GuardedA = withGuard(A)\nexport const GuardedB = withGuard(B)",
+                "src/withGuard.tsx": "export const withGuard = (Page) => (props) => <Page {...props} />",
+                "src/Box.tsx": "import { View } from './View'\nexport default connect(state)(View)",
+                "src/View.tsx": "export const View = () => <p />"})
+        self.assertEqual({u["unit"]: u["entries"] for u in self.inventory(files)["units"]}, {
+            "/a": ["src/A.tsx"], "/b": ["src/B.tsx"], "/box": ["src/Box.tsx"], "shared": []})
+
+    def test_a_wrapper_whose_page_cannot_be_told_is_unread(self):
+        for route in ("element={<Guard component={pick('a')} />}", "element={<Guard>{children}</Guard>}", "element={<Guard screen={A} />}",
+                      "element={<Guard component={A} page={B} />}", "Component={both(A, B)}",
+                      "element={<Guard render={() => <p>Here</p>} />}", "element={<Guard><Icon />{props.children}</Guard>}"):
+            with self.subTest(route):
+                project = app(elements("<Route path='/' element={<Home />} />\n<Route path='/a' %s />" % route,
+                                       "import { both } from './helpers'\n"), "Home", "A", "B", "Guard", "Icon", **{
+                    "src/helpers.tsx": "export const both = (a, b) => () => <>{[a, b]}</>"})
+                self.assertEqual([(r[0], r[3]) for r in self.unread(project)], [("/a", "dynamic page")])
 
     def test_what_is_around_a_page_belongs_to_it_or_to_all_the_routes_it_is_drawn_around(self):
         units = self.units(app(elements("""
@@ -148,6 +200,14 @@ const more = () => { return (<Route path="about" element={<About />} />) }
                 pages = self.pages(app(objects("{ %s element: <Frame />, children: [%s { path: '/a/b', element: <B /> }] }" % (
                     parent, child)), "Frame", "B"))
                 self.assertEqual(pages, {"/a": ["Frame"], "/a/b": ["B"]} if own else {"/a/b": ["B"]})
+
+    def test_a_parent_with_an_address_keeps_it_beside_a_splat_child(self):
+        # React Router ranks the splat below the parent's own path; a layout without a path has no address to keep
+        routes = """<Route path="/" element={<Home />}><Route path="*" element={<Lost />} /></Route>
+            <Route path="/x" element={<X />}><Route element={<Frame />}><Route path="*" element={<Gone />} /></Route></Route>
+            <Route element={<Frame />}><Route path="/y/*" element={<Y />} /></Route>"""
+        self.assertEqual(self.pages(app(elements(routes), "Home", "Lost", "X", "Gone", "Frame", "Y")), {
+            "/": ["Home"], "/*": ["Lost"], "/x": ["X"], "/x/*": ["Gone"], "/y/*": ["Y"]})
 
     def test_a_redirect_an_outlet_and_an_empty_route_are_no_page(self):
         routes = """{ path: '/', element: <Home /> }, { path: '/a', element: <Navigate to="/" /> }, { path: '/b', element: null },
@@ -223,7 +283,8 @@ export const Lost = () => (<Routes>
                 import { Route, Routes } from 'react-router-dom'
                 import { Sync } from './Sync'
                 export const Title = () => <Routes><Route path="/b" element={<Sync />} /><Route path="*" element={load()} /></Routes>"""})
-        self.assertEqual(self.inventory(project)["unread_routes"], [])
+        # an address that only the slot has could be a page's
+        self.assertEqual([(r[0], r[1], r[3]) for r in self.unread(project)], [("/only-tabs", TABLE, "dynamic page")])
         self.assertEqual(self.units(project), {
             "/": ["src/Start.tsx"], "/a": ["src/A.tsx", "src/Welcome.tsx"], "/b": ["src/B.tsx", "src/Sync.tsx"],
             "/c": ["src/C.tsx"], "/error": ["src/Failed.tsx"],
@@ -249,6 +310,7 @@ export const App = () => <BrowserRouter><Routes>
   <Route path="/sign-in" element={<SignIn />} />
   <Route path="/here" element={<Here />} />
   <Route path="/any" element={pick(name)} />
+  <Route path="/text" element={<main><h1>Text</h1></main>} />
   <Route path="/props" {...props} />
   {pages.map((p) => <Route path={p.path} element={<p.Page />} />)}
   <AdminRoutes />
@@ -258,12 +320,12 @@ export const App = () => <BrowserRouter><Routes>
         data = self.inventory(project)
         self.assertEqual([(r["line"] - 8, r["route"], r["reason"]) for r in sorted(data["unread_routes"], key=lambda r: r["line"])], [
             (3, "prefix", "dynamic path"), (4, "b", "dynamic path"), (6, "/gone", "page not found"), (7, "/sign-in", "page not found"),
-            (8, "/here", "dynamic page"), (9, "/any", "dynamic page"), (10, "...props", "dynamic path"),
-            (11, "pages.map((p) => <Route path={p.path} element={<p.Page />} />)", "dynamic path"),
-            (12, "<AdminRoutes />", "dynamic path")])
+            (8, "/here", "dynamic page"), (9, "/any", "dynamic page"), (10, "/text", "dynamic page"), (11, "...props", "dynamic path"),
+            (12, "pages.map((p) => <Route path={p.path} element={<p.Page />} />)", "dynamic path"),
+            (13, "<AdminRoutes />", "dynamic path")])
         self.assertEqual({u["unit"]: u["files"] for u in data["units"]}, {
             "/": ["src/Home.tsx"], "/ok": ["src/Ok.tsx"], "shared": ["src/A.tsx", "src/B.tsx", TABLE]})
-        self.assertEqual(self.printed(project), "2 surfaces, 1 shared unit, 5 frontend files (react-router); 9 unread routes")
+        self.assertEqual(self.printed(project), "2 surfaces, 1 shared unit, 5 frontend files (react-router); 10 unread routes")
 
     def test_a_project_where_no_route_can_be_read_falls_back_to_directories_and_says_so(self):
         project = app(objects("{ path: BASE, element: <Home /> }, { path: '/x', element: load('X') }, ...plugins"), "Home")
@@ -273,6 +335,22 @@ export const App = () => <BrowserRouter><Routes>
         self.assertEqual(self.printed(project), "1 surfaces, 0 shared units, 2 frontend files (directories); "
                                                 "react-router: 3 declared routes not read")
         self.assertEqual(self.printed(app("", "Home")), "1 surfaces, 0 shared units, 2 frontend files (directories)")
+
+    def test_a_route_made_by_a_function_is_listed_where_it_is_called(self):
+        before = "const objects = (path, element) => ({ path, element })\nconst drawn = (path, page) => <Route path={path} element={page} />\n"
+        for name, text in (
+                ("objects", before + OBJECTS + "createBrowserRouter([\nobjects('/', <Home />),\nobjects(a, <Home />),\nobjects(b, <Home />)])"),
+                ("elements", before + elements("\n\n{drawn('/', <Home />)}\n{drawn(a, <Home />)}\n{drawn(b, <Home />)}"))):
+            with self.subTest(name):
+                call, line = ("objects", 7) if name == "objects" else ("drawn", 8)
+                self.assertEqual(self.unread(app(text, "Home")), [("%s(a, <Home />)" % call, TABLE, line, "dynamic path"),
+                                                                  ("%s(b, <Home />)" % call, TABLE, line + 1, "dynamic path")])
+
+    def test_the_switch_of_react_router_5_is_not_read_and_the_line_says_so(self):
+        project = app("import { BrowserRouter, Route, Switch } from 'react-router-dom'\nexport const App = () => <BrowserRouter><Switch>"
+                      "<Route exact path='/' component={Home} /></Switch></BrowserRouter>", "Home")
+        self.assertEqual([r[1:] for r in self.unread(project)], [(TABLE, 3, "dynamic path")])
+        self.assertEqual(self.printed(project), "1 surfaces, 0 shared units, 2 frontend files (directories); react-router: 1 declared route not read")
 
     def test_a_table_that_holds_itself_or_is_broken_ends(self):
         for text in ("const routes = [{ path: 'x', element: <Home />, children: routes }]\ncreateBrowserRouter(routes)",
@@ -289,6 +367,30 @@ export const App = () => <BrowserRouter><Routes>
                 "element={<%s />} /></Routes>" % (other, other, one, other.lower(), other)
         self.inventory(project)
 
+    def test_a_table_without_end_costs_its_own_routes_and_not_those_after_it(self):
+        doubled = "".join("const f%d = () => [{ path: 'a', children: f%d() }, { path: 'b', children: f%d() }]\n" % (i, i + 1, i + 1)
+                          for i in range(20)) + "const f20 = () => [{ index: true, element: <Home /> }]\n"
+        long = "const s0 = ''\n" + "".join("const s%d = s%d + s%d\n" % (i + 1, i, i) for i in range(20))
+        again = "let x = []\n" + "x = [...x, { path: 'a', element: <Home /> }]\n" * 6000
+        late, real = "{ path: 'late', element: <Late /> }", "{ path: '/real', element: <Real /> }"
+        for name, text, loop in (("routes", doubled, "{ path: '/loop', children: [...f0(), %s] }" % late),
+                                 ("steps", long, "{ path: '/loop', children: [{ path: s20, element: <Home /> }, %s] }" % late),
+                                 ("values", again, "{ path: '/loop', children: [%s%s] }" % ("...x, " * 6000, late))):
+            with self.subTest(name):
+                data = self.inventory(app(text + objects(loop + ", " + real), "Home", "Late", "Real"))
+                self.assertIn(("/real", ["src/Real.tsx"]), [(u["unit"], u["files"]) for u in data["units"]])
+                self.assertIn((late, "dynamic path"), [(r["route"], r["reason"]) for r in data["unread_routes"]])
+
+    def test_a_call_that_leads_nowhere_ends(self):
+        home = "{ path: '/', element: <Home /> }"
+        for name, functions in CALLS.items():
+            for text in ("""createBrowserRouter([f(), ...f(), { path: '/x', element: f(), children: f() }, { path: f(), Component: f(f()) },
+                            { path: '/y', element: <Guard page={f()}>{f()}</Guard>, lazy: f() }, %s])""" % home,
+                         "createBrowserRouter(createRoutesFromElements(<>{f()}<Route path='/' element={<Home />} /></>))"):
+                with self.subTest(name, text=text):
+                    data = self.inventory(app(OBJECTS + functions + "\n" + text, "Home", "Guard"))
+                    self.assertEqual((data["units"][0]["unit"], bool(data["unread_routes"])), ("/", True))
+
     def test_a_project_made_to_exhaust_the_reader_gives_an_inventory_in_seconds(self):
         twice = "".join("const f%d = () => <Route path='a'>{f%d()}{f%d()}</Route>\n" % (i, i + 1, i + 1) for i in range(40))
         many = "const all = () => <>%s</>\n" % ("<Route path='x' element={<Home />} />" * 1000)
@@ -300,6 +402,9 @@ export const App = () => <BrowserRouter><Routes>
                 ("a function called 1000 times", many + "createBrowserRouter(createRoutesFromElements(<>%s</>))" % ("{all()}" * 1000), {}),
                 ("components drawn twice", guards + "createBrowserRouter([{ path: '/', element: <G0 /> }])", {}),
                 ("tables that render two", "import { R0 } from './r0'\n" + elements("<Route path='/*' element={<R0 />} />"), nested),
+                ("arguments that double", "".join("const f%d = (x) => { const y = [x, x]; return [f%d(y), f%d(y)] }\n" % (i, i + 1, i + 1) for i in range(40))
+                 + "createBrowserRouter([f0(a)])", {}),
+                ("a parameter named like everything", "x;" * 100000 + "const f = (x) => ({ path: x })\ncreateBrowserRouter([%s])" % ("f('/a'), " * 3000), {}),
                 ("closing tags", "const a = <a>%s;\nconst b = 1" % ("</ " * 50000), {})):
             with self.subTest(name):
                 started = time.time()

@@ -37,6 +37,12 @@ print("\\n".join(sorted(set(asked))))
 """
 
 
+# functions of a project whose calls lead nowhere, for the places of a table where one can be called
+CALLS = {"returns nothing": "const f = () => {}", "returns itself": "const f = () => f", "calls itself": "const f = (a) => f(a)",
+         "two that call each other": "const f = (a) => g(a), g = (a) => f(a)", "leads to one that returns nothing": "const f = () => g(), g = () => {}",
+         "gives back its argument": "const f = (a) => a", "never written": "let f"}
+
+
 def outside(folder):
     """The ways a project in folder/project can write the path of folder/outside: it must read nothing there."""
     full = os.path.join(os.path.realpath(folder), "outside").replace("\\", "/")
@@ -100,3 +106,15 @@ class SurfacesProject(unittest.TestCase):
     def unread(self, project):
         """[(route, file, line, reason)] of the routes that could not be read."""
         return [(r["route"], r["file"], r["line"], r["reason"]) for r in self.inventory(project)["unread_routes"]]
+
+
+class RouterProject(SurfacesProject):
+    """For a router of JavaScript. A class says how the inventory names it, and the folder and ending of its pages."""
+    framework = folder_of_pages = ending = ""
+
+    def pages(self, project, folder=None):
+        """{surface: its page files, without folder and ending}, and nothing unread."""
+        data, folder = self.inventory(project), self.folder_of_pages if folder is None else folder
+        self.assertEqual((data["framework"], data["fallback"], data["unread_routes"]), (self.framework, None, []))
+        return {u["unit"]: [f.removeprefix(folder + "/").removesuffix(self.ending) for f in u["entries"]]
+                for u in data["units"] if u["kind"] == "route"}

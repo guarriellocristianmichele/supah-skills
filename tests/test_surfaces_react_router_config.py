@@ -5,7 +5,7 @@ import os
 import time
 import unittest
 
-from surfaces_project import SurfacesProject, link, outside
+from surfaces_project import CALLS, RouterProject, link, outside
 
 TABLE = "app/routes.ts"
 IMPORT = "import { type RouteConfig, index, layout, prefix, relative, route } from '@react-router/dev/routes'\n"
@@ -28,13 +28,8 @@ def config(routes, before=""):
     return IMPORT + before + "export default [%s] satisfies RouteConfig\n" % routes
 
 
-class ReactRouterConfig(SurfacesProject):
-    def pages(self, project, folder="app"):
-        """{surface: its page file, without the app folder and .tsx}, and nothing unread."""
-        data = self.inventory(project)
-        self.assertEqual((data["framework"], data["fallback"], data["unread_routes"]), ("react-router", None, []))
-        return {u["unit"]: [f[len(folder) + 1:].removesuffix(".tsx") for f in u["entries"]]
-                for u in data["units"] if u["kind"] == "route"}
+class ReactRouterConfig(RouterProject):
+    framework, folder_of_pages, ending = "react-router", "app", ".tsx"
 
     def test_the_names_come_from_the_table_and_not_from_the_files(self):
         project = app(config("index('routes/home.tsx'), route('prices', './pages/pricing.tsx')"), "routes/home", "pages/pricing")
@@ -78,6 +73,11 @@ class ReactRouterConfig(SurfacesProject):
         self.assertEqual(self.pages(project), {
             "/": ["top"], "/shop": ["list"], "/shop/:id?": ["item"], "/shop/cart": ["cart"], "/mail": ["inbox"], "/mail/sent": ["sent"],
             "/team": ["people"], "/team/new": ["new"], "/team/x/y": ["y"], "/admin": ["admin"], "/admin/users": ["users"], "/deep": ["deep"], "/*": ["lost"]})
+
+    def test_a_parent_with_an_address_keeps_it_beside_a_splat_child(self):
+        project = app(config("route('/', 'home.tsx', [route('*', 'lost.tsx')]), route('x', 'x.tsx', [layout('frame.tsx', [route('*', 'gone.tsx')])])"),
+                      "home", "lost", "x", "gone", "frame")
+        self.assertEqual(self.pages(project), {"/": ["home"], "/*": ["lost"], "/x": ["x"], "/x/*": ["gone"]})
 
     def test_what_a_layout_shows_belongs_to_the_routes_it_is_drawn_around(self):
         project = app(config("layout('a.tsx', [route('one', 'one.tsx')]), layout('b.tsx', [route('two', 'two.tsx'), route('three', 'three.tsx')])"),
@@ -166,6 +166,21 @@ class ReactRouterConfig(SurfacesProject):
         self.assertEqual((data["framework"], data["fallback"], {u["kind"] for u in data["units"]}), ("react-router", "directories", {"directory"}))
         self.assertEqual(self.printed(project), "1 surfaces, 0 shared units, 3 frontend files (directories); react-router: 3 declared routes not read")
 
+    def test_a_table_made_by_the_adapter_of_remix_is_not_read_and_the_line_says_so(self):
+        project = {"package.json": '{"dependencies": {"@remix-run/react": "2.0.0"}}', "app/home.tsx": page("Home"),
+                   TABLE: "import { remixRoutesOptionAdapter } from '@react-router/remix-routes-option-adapter'\n"
+                          "export default remixRoutesOptionAdapter((defineRoutes) => defineRoutes((route) => { route('/', 'home.tsx') }))"}
+        self.assertEqual([r[1:] for r in self.unread(project)], [(TABLE, 2, "dynamic path")])
+        self.assertEqual(self.printed(project), "1 surfaces, 0 shared units, 2 frontend files (directories); react-router: 1 declared route not read")
+
+    def test_a_table_filtered_or_made_by_functions_is_read(self):
+        for text in ("export default [index('home.tsx'), dev && route('about', 'about.tsx')].filter(Boolean)",
+                     "const page = (path, file, more = []) => route(path, file, more)\nexport default [index('home.tsx'), page('about', './about.tsx')]"):
+            with self.subTest(text):
+                self.assertEqual(self.pages(app(IMPORT + text, "home", "about")), {"/": ["home"], "/about": ["about"]})
+        project = app(IMPORT + "const page = (path) => route(path, 'home.tsx')\nexport default [\npage('/'),\npage(a),\npage(b)]", "home")
+        self.assertEqual(self.unread(project), [("page(a)", TABLE, 5, "dynamic path"), ("page(b)", TABLE, 6, "dynamic path")])
+
     def test_flat_routes_alone_gives_what_the_convention_gives(self):
         files = {"app/components/%s.tsx" % n: "export const %s = () => <nav />" % n for n in ("Nav", "Card")}
         project = app(FLAT + "export default flatRoutes() satisfies RouteConfig", "routes/about", "routes/blog.$slug", "routes/shop/route", **files)
@@ -251,6 +266,26 @@ class ReactRouterConfig(SurfacesProject):
                      "export default %s%s" % ("prefix('a', " * 3000, ")" * 3000)):
             with self.subTest(text[:60]):
                 self.inventory(app(FLAT + text, "home"))
+
+    def test_a_table_without_end_costs_its_own_routes_and_not_those_after_it(self):
+        doubled = "".join("const f%d = () => [route('a', 'home.tsx', f%d()), route('b', 'home.tsx', f%d())]\n" % (i, i + 1, i + 1)
+                          for i in range(20)) + "const f20 = () => [index('home.tsx')]\n"
+        long = "const s0 = ''\n" + "".join("const s%d = s%d + s%d\n" % (i + 1, i, i) for i in range(20))
+        late, real = "route('late', 'late.tsx')", "route('real', 'real.tsx')"
+        for name, text, loop in (("routes", doubled, "route('loop', 'home.tsx', [...f0(), %s])" % late),
+                                 ("steps", long, "route('loop', 'home.tsx', [route(s20, 'home.tsx'), %s])" % late)):
+            with self.subTest(name):
+                data = self.inventory(app(config(loop + ", " + real, text), "home", "late", "real"))
+                self.assertIn(("/real", ["app/real.tsx"]), [(u["unit"], u["files"]) for u in data["units"]])
+                self.assertIn((late, "dynamic path"), [(r["route"], r["reason"]) for r in data["unread_routes"]])
+
+    def test_a_call_that_leads_nowhere_ends(self):
+        for name, functions in CALLS.items():
+            for table in ("f()", "[f(), f(f(f())), ...f(), route('x', f(), f()), route(f(), 'home.tsx'), index('home.tsx')]"):
+                with self.subTest(name, table=table):
+                    data = self.inventory(app(IMPORT + functions + "\nexport default " + table, "home"))
+                    self.assertEqual(data["fallback"], "directories" if table == "f()" else None)
+                    self.assertTrue(data["unread_routes"])
 
     def test_a_project_made_to_exhaust_the_reader_gives_an_inventory_in_seconds(self):
         twice = "const r0 = [%s]\n" + "".join("const r%d = prefix('a', [...r%d, ...r%d])\n" % (i + 1, i, i) for i in range(40)) + "export default r40"

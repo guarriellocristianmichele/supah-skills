@@ -429,6 +429,10 @@ class Source:
         class is not markup, so a rule that searches the text finds nothing there."""
         return not self._code or not self._code[pos] or pos in self._shown
 
+    def shows_text(self):
+        """False when is_read() is False everywhere, so that no rule has a hit: a PHP file without text for a reader."""
+        return not self._code or bool(self._shown) or 0 in self._code
+
     def end_of(self, pos, match):
         """The offset where a hit ends: with the text it reports, or with its match, which a rule on classes finds
         after pos. A match the file does not hold as printed ends at pos, or with the last class string of its
@@ -1809,10 +1813,16 @@ def php_shows_ui(path):
     """True for a PHP file an audit judges: it has markup outside its PHP tags, a UI class or a hit. Every other
     class is left out, so no worker is sent to read a controller."""
     try:
-        src = Source(read(path), path)
+        text = read(path)
     except OSError:
         return False
-    return bool(PHP_MARKUP.search(src.shape) or UI_CLASS.search(src.text) or file_hits(src))
+    if UI_CLASS.search(text):
+        return True
+    # In a file that is PHP to its end a rule reads only the strings with a tag or a middot, so most classes end here
+    if blade.PHP_TAG.match(text) and "?>" not in text and not pieces.MARKUP.search(text) and not pieces.SEPARATOR.search(text):
+        return False
+    src = Source(text, path)
+    return bool(PHP_MARKUP.search(src.shape) or src.shows_text() and file_hits(src))
 
 
 def list_files(root):

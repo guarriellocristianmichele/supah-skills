@@ -231,7 +231,8 @@ class Audit(unittest.TestCase):
     def test_the_usability_line_stands_under_the_first_line_and_leaves_complete_as_it_is(self):
         report = step("AUDIT.md", 9, "Report")
         lines = re.findall(r"^   \d+\. \*\*(.+?)\*\*(.*)$", report, re.M)
-        self.assertEqual([name for name, _ in lines[:5]], ["Coverage", "Usability", "Changes", "Usability rules", "Reflexes"])
+        self.assertEqual([name for name, _ in lines[:6]],
+                         ["Coverage", "Usability", "Unread routes", "Changes", "Usability rules", "Reflexes"])
         self.assertIn("the first line", lines[0][1])
         self.assertIn(REPORT_LINE, lines[1][1])
         self.assertIn("directly under it", lines[1][1])
@@ -240,6 +241,22 @@ class Audit(unittest.TestCase):
         completion = design("AUDIT.md").split("**Completion.**", 1)[1]
         self.assertIn("a row in `usability.md` for every rule", completion)
         self.assertIn("the usability line", completion)
+
+    def test_unread_routes_are_listed_in_a_line_of_their_own_and_never_make_a_report_partial(self):
+        report = step("AUDIT.md", 9, "Report")
+        coverage, line = (re.search(r"^   \d+\. \*\*%s\*\*(.*)$" % name, report, re.M).group(1)
+                          for name in ("Coverage", "Unread routes"))
+        self.assertNotIn("unread route", coverage)
+        self.assertIn("every entry of `unread_routes` in `surfaces.json`", line)
+        # the form shows route, file, line and a reason the inventory gives
+        example = re.search(r"`Unread routes: 2: (.+?)`", line).group(1)
+        entries = re.findall(r"(/\S+) \(([\w./]+):(\d+), ([a-z ]+)\)", example)
+        self.assertEqual(len(entries), 2)
+        self.assertLessEqual({e[3] for e in entries}, {"dynamic path", "dynamic page", "handler not found", "page not found"})
+        self.assertIn("never make the report `PARTIAL`", line)
+        completion = design("AUDIT.md").split("**Completion.**", 1)[1]
+        self.assertIn("every entry of `unread_routes` with its file, line and reason", completion)
+        self.assertIn("no report is `PARTIAL` for them alone", completion)
 
     def test_every_rule_name_the_skill_writes_is_one_of_the_eleven(self):
         folder = os.path.join(ROOT, "skills", "ai-slop-design")
@@ -322,6 +339,8 @@ class Sample(unittest.TestCase):
         self.assertIn("answers go to the directory that holds", fallback[0])
         self.assertIn("only the rules source can settle are answered", fallback[0])
         self.assertIn("`render not checked`", fallback[0])
+        self.assertIn("in the directory fallback only", fallback[0])
+        self.assertIn("with one route read the sample comes from the route surfaces", fallback[0])
 
     def test_unread_formats_answer_the_same_rules_on_the_pages_they_already_open(self):
         unread = design("UNREAD.md")
@@ -406,6 +425,38 @@ class Rerun(unittest.TestCase):
         self.assertIn("`not judged`", unsettled)
         self.assertIn("status and `Scanned:` as they were", unsettled)
         self.assertIn("names its ID", unsettled)
+
+    def bullet(self, part, name):
+        return self.part(part).split("- **%s**" % name, 1)[1].split("\n- **", 1)[0].split("\n\n", 1)[0]
+
+    def test_only_a_surface_whose_files_are_gone_closes_its_usability_findings(self):
+        self.assertIn("RERUN.md, **Units gone**", step("AUDIT.md", 2, "Inventory"))
+        moved, deleted = self.bullet("Units gone", "Moved"), self.bullet("Units gone", "Deleted")
+        self.assertIn("directories of an older ledger became routes", moved)
+        self.assertIn("ID, status and keep lines stand", moved)
+        self.assertIn("`pending` and judged whole", moved)
+        self.assertIn("gone from disk", deleted)
+        self.assertIn("`no unit holds a file of`", deleted)  # as the reconcile prints it (test_surfaces_ledger.py)
+        closing = self.bullet("Findings", "Surface deleted")
+        self.assertIn("is gone with it", closing)
+        self.assertIn("(**Units gone**)", closing)
+        # one that moved to a unit already judged is answered there too
+        self.assertIn("a `usability ·` finding moved here and no row names it", self.part("Triggers"))
+        self.assertIn("none that is `open` or `planned` names a unit that is `skipped:removed`",
+                      design("AUDIT.md").split("**Completion.**", 1)[1])
+
+    def test_an_open_job_over_directories_that_became_routes_is_not_continued(self):
+        self.assertIn("continues from it, unless its units are directories the inventory no longer has (RERUN.md, **Units gone**)",
+                      step("AUDIT.md", 1, "Ledger"))
+        self.assertIn("move `.slop-design/orchestrator/design-audit/` aside", self.part("Units gone"))
+
+    def test_the_brief_of_a_route_new_to_the_ledger_names_what_its_files_already_have(self):
+        brief = next(line for line in self.part("Judge").splitlines() if line.startswith("> Already judged"))
+        self.assertIn("findings `<ID · status · Hit · Where, one per line, or none>`", brief)
+        self.assertIn("keep lines `<rule · match · reason, one per line, or none>`", brief)
+        self.assertIn("write no reflex and no keep line for a hit or trait they name", brief)
+        self.assertIn("a `pending` unit whose files already have findings or kept hits gets them at the end of its brief",
+                      step("AUDIT.md", 5, "Judge by surface"))
 
     def test_the_reconcile_stays_the_judge_of_scanner_hits(self):
         self.assertIn("the reconcile has settled", self.part("Findings"))
@@ -501,6 +552,12 @@ class Plan(unittest.TestCase):
         header, *blocks = self.format().split("```markdown\n", 1)[1].split("```", 1)[0].split("\n## ")
         fields = lambda text: dict(re.findall(r"^([A-Z][A-Za-z-]+): (.+)$", text, re.M))
         return {None: fields(header), **{b.splitlines()[0]: fields(b) for b in blocks}}
+
+    def test_a_plan_after_the_ledger_moved_groups_findings_by_the_page_that_holds_them(self):
+        # the reconcile rewrites `Surface:` from a directory to a route (test_surfaces_ledger.py)
+        self.assertRegex(step("PLAN.md", 3, "Sort"), r"\*\*surface\*\*: everything else, by its `Surface:` unit")
+        self.assertIn("with the units its findings now name in place of any in its `Surfaces:` that the inventory no longer has",
+                      step("PLAN.md", 4, "Batch"))
 
     def test_one_test_sorts_a_usability_finding(self):
         sort = step("PLAN.md", 3, "Sort")

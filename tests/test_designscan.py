@@ -1214,10 +1214,20 @@ def inventory(name):
     root = os.path.join(PLATFORMS, name)
     out = run("surfaces", root)
     data = json.loads(out.stdout)
-    def rel(f):
-        return os.path.relpath(f, root).replace("\\", "/")
-    units = {u["unit"]: (u["kind"], sorted(rel(f) for f in u["files"])) for u in data["units"]}
+    units = {u["unit"]: (u["kind"], sorted(relative(f, root) for f in u["files"])) for u in data["units"]}
     return data, units, out.returncode
+
+
+def relative(f, root):
+    return os.path.relpath(f, root).replace("\\", "/")
+
+
+def left_out(name, data):
+    """(the files no surface reaches, the routes that could not be read) of a platform's inventory."""
+    root = os.path.join(PLATFORMS, name)
+    shared = next(u for u in data["units"] if u["kind"] == "shared")
+    return [relative(f, root) for f in shared["unreached"]], \
+        [dict(r, file=relative(r["file"], root)) for r in data["unread_routes"]]
 
 
 class Surfaces(unittest.TestCase):
@@ -1247,6 +1257,129 @@ class Surfaces(unittest.TestCase):
             "shared": ("shared", ["src/app.css", "src/lib/Card.svelte", "src/routes/+layout.svelte",
                                   "svelte.config.js"]),
         })
+
+    def test_vue_router_pages_are_surfaces(self):
+        # the whole inventory: a page behind two routes, a lazy one, named views, a layout with and without a page at
+        # its own path, paths from an object, an enum and an imported table, and pages that import the router
+        data, units, code = inventory("vue")
+        self.assertEqual((code, data["framework"], data["fallback"]), (0, "vue-router", None))
+        self.assertEqual(units, {
+            "/": ("route", ["src/components/Hero.vue", "src/pages/Home.vue"]),
+            "/account": ("route", ["src/pages/Profile.vue"]),
+            "/account/settings": ("route", ["src/pages/Settings.vue", "src/pages/SettingsSidebar.vue"]),
+            "/help": ("route", ["src/pages/Help.vue"]),
+            "/orders": ("route", ["src/components/OrderFilters.vue", "src/pages/Orders.vue"]),
+            "/orders/:id": ("route", ["src/pages/Order.vue"]),
+            "/reports": ("route", ["src/pages/Reports.vue"]),
+            "/reports/:year": ("route", ["src/pages/ReportYear.vue"]),
+            "shared": ("shared", ["index.html", "src/App.vue", "src/components/Badge.vue",
+                                  "src/components/PartnerLogo.vue", "src/layouts/AccountLayout.vue", "src/main.ts",
+                                  "src/pages/Old.vue", "src/pages/Partner.vue", "src/router/account.ts",
+                                  "src/router/index.ts", "src/router/paths.ts", "src/styles/app.css"]),
+        })
+        self.assertEqual({u["unit"]: u["routes"] for u in data["units"] if u["kind"] == "route"}, {
+            "/": ["/", "/home"], "/account": ["/account"], "/account/settings": ["/account/settings"],
+            "/help": ["/help"], "/orders": ["/orders", "/orders/archive"], "/orders/:id": ["/orders/:id"],
+            "/reports": ["/reports"], "/reports/:year": ["/reports/:year"]})
+        unreached, unread = left_out("vue", data)
+        self.assertEqual(unreached, [
+            "index.html", "src/App.vue", "src/components/PartnerLogo.vue", "src/main.ts", "src/pages/Old.vue",
+            "src/pages/Partner.vue", "src/styles/app.css"])
+        self.assertEqual(unread, [{"route": "`/partners/${partner}`", "file": "src/router/index.ts", "line": 22,
+                                   "reason": "dynamic path"}])
+
+    def test_react_router_pages_are_surfaces(self):
+        # the whole inventory: routes as objects and, under a splat, as elements; an index route, a layout route, a page
+        # behind two routes and a guard, lazy pages, paths from an object, and pages that import the router
+        data, units, code = inventory("react")
+        self.assertEqual((code, data["framework"], data["fallback"]), (0, "react-router", None))
+        self.assertEqual(units, {
+            "/": ("route", ["src/components/Hero.tsx", "src/pages/Home.tsx"]),
+            "/account": ("route", ["src/pages/Profile.tsx"]),
+            "/account/settings": ("route", ["src/pages/Settings.tsx"]),
+            "/help": ("route", ["src/pages/help/HelpHome.tsx"]),
+            "/help/contact": ("route", ["src/pages/help/HelpContact.tsx"]),
+            "/help/topics/:topic": ("route", ["src/pages/help/HelpTopic.tsx"]),
+            "/orders": ("route", ["src/components/OrderFilters.tsx", "src/components/Spinner.tsx", "src/pages/Orders.tsx"]),
+            "/orders/:id": ("route", ["src/pages/Order.tsx"]),
+            "shared": ("shared", ["index.html", "src/auth/RequireUser.tsx", "src/auth/useUser.ts",
+                                  "src/components/Badge.tsx", "src/components/PartnerLogo.tsx", "src/config/paths.ts",
+                                  "src/layouts/AccountLayout.tsx", "src/main.tsx", "src/pages/Help.tsx",
+                                  "src/pages/Old.tsx", "src/pages/Partner.tsx", "src/pages/help/HelpSidebar.tsx",
+                                  "src/router.tsx", "src/styles/app.css"]),
+        })
+        self.assertEqual({u["unit"]: u["routes"] for u in data["units"] if len(u.get("routes", ())) > 1},
+                         {"/orders": ["/orders", "/orders/archive"]})
+        unreached, unread = left_out("react", data)
+        self.assertEqual(unreached, [
+            "index.html", "src/components/PartnerLogo.tsx", "src/main.tsx", "src/pages/Old.tsx", "src/pages/Partner.tsx",
+            "src/styles/app.css"])
+        self.assertEqual(unread, [{"route": "`/partners/${partner}`", "file": "src/router.tsx", "line": 29,
+                                   "reason": "dynamic path"}])
+
+    def test_react_router_routes_of_a_config_are_surfaces(self):
+        # the whole inventory: routes.ts with nested routes, a layout, a prefix, helpers of a folder of its own, a page behind
+        # two routes, a component of two pages, a route commented out, a redirect and a path that is not known
+        data, units, code = inventory("react-config")
+        self.assertEqual((code, data["framework"], data["fallback"]), (0, "react-router", None))
+        self.assertEqual(units, {
+            "/": ("route", ["app/components/hero.tsx", "app/routes/home.tsx"]),
+            "/account": ("route", ["app/account/profile.tsx"]),
+            "/account/settings": ("route", ["app/account/settings.tsx"]),
+            "/help": ("route", ["app/pages/help-home.tsx"]),
+            "/help/topics": ("route", ["app/pages/topics.tsx"]),
+            "/help/topics/:topic": ("route", ["app/pages/topic.tsx"]),
+            "/orders": ("route", ["app/components/order-filters.tsx", "app/pages/orders.tsx"]),
+            "/orders/:id": ("route", ["app/pages/order.tsx"]),
+            "/prices": ("route", ["app/pages/pricing.tsx"]),
+            "shared": ("shared", [
+                "app/account/routes.ts", "app/app.css", "app/components/badge.tsx", "app/components/cart.tsx",
+                "app/components/logo.tsx", "app/layouts/shop.tsx", "app/pages/help.tsx", "app/pages/offers.tsx",
+                "app/pages/partner.tsx", "app/partner.ts", "app/root.tsx", "app/routes.ts", "app/routes/to-orders.ts",
+                "react-router.config.ts"]),
+        })
+        self.assertEqual({u["unit"]: u["routes"] for u in data["units"] if len(u.get("routes", ())) > 1},
+                         {"/orders": ["/orders", "/orders/archive"]})
+        unreached, unread = left_out("react-config", data)
+        self.assertEqual(unreached, [
+            "app/account/routes.ts", "app/components/logo.tsx", "app/pages/offers.tsx", "app/pages/partner.tsx",
+            "app/partner.ts", "app/routes.ts", "app/routes/to-orders.ts", "react-router.config.ts"])
+        self.assertEqual(unread, [{"route": "`partners/${partner()}`", "file": "app/routes.ts", "line": 23,
+                                   "reason": "dynamic path"}])
+
+    def test_angular_pages_are_surfaces(self):
+        # the whole inventory: a page behind two routes, lazy ones, a lazy child route file, a lazy module, a layout, a
+        # path from an enum, components found by selector and pages that import the route table
+        data, units, code = inventory("angular")
+        self.assertEqual((code, data["framework"], data["fallback"]), (0, "angular", None))
+        self.assertEqual(units, {
+            "/": ("route", ["src/app/home/hero.ts", "src/app/home/home.css", "src/app/home/home.html",
+                            "src/app/home/home.ts"]),
+            "/help": ("route", ["src/app/help/help.ts"]),
+            "/orders": ("route", [
+                "src/app/orders/order-filters.component.html", "src/app/orders/order-filters.component.ts",
+                "src/app/orders/order-list.component.html", "src/app/orders/order-list.component.scss",
+                "src/app/orders/order-list.component.ts"]),
+            "/orders/:id": ("route", ["src/app/orders/order-detail.component.ts"]),
+            "/profile/:username": ("route", ["src/app/profile/profile-articles.ts"]),
+            "/profile/:username/favorites": ("route", ["src/app/profile/profile-favorites.ts"]),
+            "shared": ("shared", [
+                "src/app/app.config.ts", "src/app/app.html", "src/app/app.routes.ts", "src/app/app.ts",
+                "src/app/old/old.ts", "src/app/orders/orders-routing.module.ts", "src/app/orders/orders.module.ts",
+                "src/app/partners/partner-page.ts", "src/app/paths.ts", "src/app/profile/profile-layout.ts",
+                "src/app/profile/profile.routes.ts", "src/app/shared/badge.ts", "src/app/shared/shared.module.ts",
+                "src/index.html", "src/main.ts", "src/styles.css"]),
+        })
+        self.assertEqual({u["unit"]: u["routes"] for u in data["units"] if u["kind"] == "route"}, {
+            "/": ["/", "/home"], "/help": ["/help"], "/orders": ["/orders"], "/orders/:id": ["/orders/:id"],
+            "/profile/:username": ["/profile/:username"],
+            "/profile/:username/favorites": ["/profile/:username/favorites"]})
+        unreached, unread = left_out("angular", data)
+        self.assertEqual(unreached, [
+            "src/app/app.config.ts", "src/app/app.html", "src/app/app.ts", "src/app/old/old.ts",
+            "src/app/partners/partner-page.ts", "src/index.html", "src/main.ts", "src/styles.css"])
+        self.assertEqual(unread, [{"route": "`partners/${partner}`", "file": "src/app/app.routes.ts", "line": 13,
+                                   "reason": "dynamic path"}])
 
     def test_no_route_convention_falls_back_to_directories(self):
         data, units, code = inventory("plain")
@@ -1301,9 +1434,7 @@ class Surfaces(unittest.TestCase):
             write(d, name, text)
         out = run("surfaces", d)
         data = json.loads(out.stdout)
-        def rel(f):
-            return os.path.relpath(f, d).replace("\\", "/")
-        return data["framework"], {u["unit"]: sorted(rel(f) for f in u["files"]) for u in data["units"]}
+        return data["framework"], {u["unit"]: sorted(relative(f, d) for f in u["files"]) for u in data["units"]}
 
     def test_nuxt_pages_reach_auto_imported_components_by_name(self):
         framework, units = self.tree({
@@ -1741,6 +1872,27 @@ class Docs(unittest.TestCase):
         self.assertIn("Se rilanci `audit`", italian)
         for name in ("SKILL.md", "README.md"):
             self.assertIn("reconcile", doc("skills", "supah-help", name))
+
+    def test_the_docs_name_every_framework_whose_routes_are_read(self):
+        step = doc("skills", "ai-slop-design", "AUDIT.md").split("2. **Inventory**", 1)[1].split("**Unread formats**", 1)[0]
+        texts = {"inventory step": step}
+        for part, readme in (("root", doc("README.md")), ("skill", doc("skills", "ai-slop-design", "README.md"))):
+            texts[part + " en"], texts[part + " it"] = readme.split("## Italiano", 1)
+        for name in ("Next.js", "Nuxt", "SvelteKit", "Astro", "React Router", "Vue Router", "Angular", "Laravel", "Livewire",
+                     "Inertia", "Filament"):
+            for where, text in texts.items():
+                self.assertIn(name, text, where)
+        usage = " ".join(run("--help").stdout.split("designscan.py surfaces [ROOT]", 1)[1].split("--surfaces INVENTORY", 1)[0].split())
+        for told in ("Vue Router", "react-router", "Angular", "Laravel", "Livewire", "Filament", "Inertia", "in its routes",
+                     "unread_routes", "dynamic path, dynamic page, handler not found, page not found", "Nothing of the project is run"):
+            self.assertIn(told, usage)
+
+    def test_the_readme_says_what_reading_the_source_cannot_see(self):
+        for part, heading in zip(doc("skills", "ai-slop-design", "README.md").split("## Italiano", 1), ("## Surfaces", "### Superfici")):
+            section = part.split("\n%s\n" % heading, 1)[1].split("\n##", 1)[0]
+            for limit in ("Fortify", "Laravel Folio", "TanStack Router", "Symfony", "`basename`", "`<Routes>`", "monorepo",
+                          "Unread routes: 2:"):
+                self.assertIn(limit, section, heading)
 
     def test_craft_restyles_a_surface_and_keeps_its_content_and_behaviour(self):
         craft = doc("skills", "ai-slop-design", "CRAFT.md")

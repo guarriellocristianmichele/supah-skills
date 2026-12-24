@@ -1,0 +1,5 @@
+{
+    "name": "example/workshop",
+    "require": {"php": "^8.3", "laravel/framework": "^13.0", "livewire/livewire": "^4.0", "livewire/volt": "^1.10"},
+    "autoload": {"psr-4": {"App\\": "app/"}}
+}

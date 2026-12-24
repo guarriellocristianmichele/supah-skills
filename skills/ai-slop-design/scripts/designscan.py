@@ -12,13 +12,26 @@
       Print every rule with category and tier.
   designscan.py surfaces [ROOT] [--out FILE]
       Inventory of surfaces as JSON: the framework detected from package.json (Next.js, Nuxt,
-      SvelteKit, Astro, react-router), each route with the files only it reaches, the shared unit
-      (files reached by several routes or by none), or units by directory when no route convention
-      matches. Every frontend file is in exactly one unit; a plain PHP file is listed only when it
-      has markup, a UI class (Filament, Livewire, a view component) or a hit. With --out the JSON
-      goes to FILE and one line is printed: surfaces, shared units, frontend files, the framework
-      and the unread formats. Those views are in no unit: unread counts them by extension,
-      unread_files lists them.
+      SvelteKit, Astro, react-router, Vue Router, Angular; an app of a monorepo is Angular by what its
+      files import too) and from composer.json (Laravel, whose routes stand next to those of a
+      JavaScript router), each route with the files only it reaches, the shared unit (files reached by
+      several routes or by none), or units by directory when not one route could be read. Routes come
+      from the place of files, or from the table the code declares (Vue Router, React Router's
+      routes.ts, route objects and <Route> elements, Angular, Laravel's route files and Filament's
+      panels). Nothing of the project is run. Routes that show one page are one unit, with all of them
+      in its routes, and so are the pages of a Filament resource; unread_routes lists each declared
+      route that could not be read, with file, line and reason (dynamic path, dynamic page, handler
+      not found, page not found), and what only it reaches is in the shared unit, under unreached.
+      Imports are followed through the path aliases of tsconfig.json or jsconfig.json too, of a config
+      it extends or refers to inside ROOT, and of package.json's imports. An Angular component reaches
+      its template, its styles and the components its template names by selector; a Blade template its
+      layout, its includes, its components with their class, the Livewire components it embeds and the
+      files it gives to @vite; a route that renders through Inertia the page component it names. Every
+      frontend file is in exactly one unit; a plain PHP file is listed only when it has markup, a UI
+      class (Filament, Livewire, a view component) or a hit. With --out the JSON goes to FILE and one
+      line is printed: surfaces, shared units, frontend files, the framework (or "directories"), the
+      routes not read (by directory, with the framework that declares them) and the unread formats.
+      Those views are in no unit: unread counts them by extension, unread_files lists them.
   designscan.py --surfaces INVENTORY --out HITS [--keep FILE]
       Scan every file of the inventory in one run, write the results grouped by unit to HITS
       and print a summary per unit, the unread formats and the duplication groups. A report, not a
@@ -29,8 +42,8 @@
       HITS records the commit and, as dirty, the scanned files with uncommitted changes.
   designscan.py hits HITS [UNIT]
       The summary again, or one unit's results as JSON without its duplication hits. A route
-      unit is found without its leading slash too (pricing for /pricing), and through Git Bash's
-      rewrite of /pricing into C:/Program Files/Git/pricing.
+      unit is found by any of its routes, without the leading slash too (pricing for /pricing), and
+      through Git Bash's rewrite of /pricing into C:/Program Files/Git/pricing.
   designscan.py system [PATH] [--json]
       The design system PATH is compared with: the nearest shared component folder above it
       (components.json's ui alias, else components/ui and its usual places), each role's components
@@ -41,7 +54,9 @@
       fixed (its hit is gone), open (still there) or resolved (kept since), with the status it
       takes; hits no finding or keep line covers are new. Exit 1 while any is open or new; exit 2,
       nothing reconciled, when HITS read no file.
-      --write rewrites FINDINGS in place: each status, the line of a single-file Where:, and
+      A finding belongs to the unit that now holds its file: the summary lists those whose Surface:
+      changes (from a directory to a route, say) and the open ones whose files no unit holds.
+      --write rewrites FINDINGS in place: each status, Surface:, the line of a single-file Where:, and
       Scanned: set to the fresh commit (<sha>-dirty for a finding in an uncommitted file; a
       duplication group over several files names the uncommitted ones: <sha>-dirty (a.tsx)).
   designscan.py verdict ORIG FILE [ORIG FILE...] [--keep FILE] [--source model|human]
@@ -122,22 +137,12 @@ import builtstrings  # noqa: E402  (strings that code builds)
 import cards  # noqa: E402  (cards, and which card holds another)
 import learn  # noqa: E402  (a copy of ai-slop-prose's learn.py, kept equal by release.py --sync)
 import outline  # noqa: E402  (the elements of a page as a tree)
+import phpcode  # noqa: E402  (PHP code: its strings and comments)
 import pieces  # noqa: E402  (the parts of a text)
 import textnodes  # noqa: E402  (text nodes and the values in them)
 from blade import ClassString  # noqa: E402
-EXTS = {".html", ".htm", ".css", ".scss", ".less", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".vue", ".svelte", ".astro",
-        blade.EXT, blade.PHP_EXT}
-STYLE_EXTS = {".css", ".scss", ".less"}
-PHP_EXTS = {blade.EXT, blade.PHP_EXT}
+from frontend import ALIASES, EXTS, PHP_EXTS, READ_AS, STYLE_EXTS, pascal, read, split_ext  # noqa: E402
 MARKUP_EXTS = {".html", ".htm", ".vue", ".svelte", ".astro"} | PHP_EXTS
-
-
-def split_ext(path):
-    """(stem, extension) of a path, the extension that says how the file is read: `card.blade.php` is Blade."""
-    if path.lower().endswith(blade.EXT):
-        return path[:-len(blade.EXT)], blade.EXT
-    stem, ext = os.path.splitext(path)
-    return stem, ext.lower()
 
 
 # View formats the scanner cannot read: templates that render the pages it would check. Reported, not supported.
@@ -425,6 +430,10 @@ class Source:
         """False when pos sits in the code of a plain PHP file, outside the strings a reader sees: the code of a
         class is not markup, so a rule that searches the text finds nothing there."""
         return not self._code or not self._code[pos] or pos in self._shown
+
+    def shows_text(self):
+        """False when is_read() is False everywhere, so that no rule has a hit: a PHP file without text for a reader."""
+        return not self._code or bool(self._shown) or 0 in self._code
 
     def end_of(self, pos, match):
         """The offset where a hit ends: with the text it reports, or with its match, which a rule on classes finds
@@ -1744,26 +1753,6 @@ def open_hits(result):
     return [h for h in result["hits"] if not h["kept"] and h["tier"] in ("S", "M")]
 
 
-READ_AS = {}  # path -> the encoding a file that is not UTF-8 was read with
-
-
-def read(path, name=None):
-    """A file's text: UTF-8, else cp1252 (Windows Latin-1), else Latin-1, which decodes any byte.
-    A fallback is recorded in READ_AS under name (default path), so a scan reports it instead of matching
-    replacement characters."""
-    with open(path, "rb") as f:
-        data = f.read()
-    for encoding in ("utf-8", "cp1252", "latin-1"):
-        try:
-            text = data.decode(encoding)
-        except UnicodeDecodeError:
-            continue
-        if encoding != "utf-8":
-            READ_AS[name or path] = encoding
-        return text.replace("\r\n", "\n").replace("\r", "\n")
-
-
-
 def read_inputs(paths, base="."):
     """(text, path) for every path, read under base, that can be read, and whether any could not: a missing path,
     a directory, an unreadable file or an unread view format is one line on stderr and the rest go on. A file that is
@@ -1789,18 +1778,9 @@ def read_inputs(paths, base="."):
 
 
 # --- surfaces -----------------------------------------------------------------------------
-# A surface is a route or page plus the files only it reaches. Files reached by several
-# surfaces, or by none a static read can find, form the shared unit. Every frontend file
-# lands in exactly one unit, so an audit's coverage k/N means what it says.
+# Which files an inventory holds; inventory.py puts them into units.
 
 SKIP_DIRS = {"node_modules", "vendor", "vendors", "third_party", "dist", "build", "out", "coverage"}
-SPLIT_UNIT_ABOVE = 40  # files; a unit above this splits by directory, so one worker context holds it
-IMPORT = re.compile(r"""(?:\bimport\s*(?:[\w*{}\s,$]+?\s*from\s*)?|\bexport\s*[\w*{}\s,$]*?\s*from\s*|"""
-                    r"""\b(?:require|import)\s*\(\s*)["']([^"'\n]+)["']""")
-CSS_IMPORT = re.compile(r"""@(?:import|use|forward)\s+(?:url\(\s*)?["']([^"']+)["']""")
-HTML_REF = re.compile(r"""<(?:link|script)\b[^>]*?\b(?:href|src)\s*=\s*["']([^"'#?]+)""", re.I)
-ALIASES = (("~~/", ("",)), ("@@/", ("",)), ("@/", ("src/", "")), ("~/", ("src/", "app/", "")),
-           ("$lib/", ("src/lib/",)))
 
 
 def find_exe(name):
@@ -1835,10 +1815,18 @@ def php_shows_ui(path):
     """True for a PHP file an audit judges: it has markup outside its PHP tags, a UI class or a hit. Every other
     class is left out, so no worker is sent to read a controller."""
     try:
-        src = Source(read(path), path)
+        text = read(path)
     except OSError:
         return False
-    return bool(PHP_MARKUP.search(src.shape) or UI_CLASS.search(src.text) or file_hits(src))
+    if UI_CLASS.search(text):
+        return True
+    # In a file that is PHP to its end a rule reads only the strings with a tag or a middot, so most classes end here
+    opened = blade.PHP_TAG.match(text)
+    if opened and "?>" not in text and not pieces.SEPARATOR.search(text) and not (
+            pieces.MARKUP.search(text) and phpcode.read(text, opened.end(), len(text)).markup):  # a tag, and not in a comment
+        return False
+    src = Source(text, path)
+    return bool(PHP_MARKUP.search(src.shape) or src.shows_text() and file_hits(src))
 
 
 def list_files(root):
@@ -1927,219 +1915,10 @@ def root_path(root, rel):
     return rel if prefix in ("", ".") else prefix + "/" + rel
 
 
-def detect_framework(root):
-    try:
-        with open(os.path.join(root, "package.json"), encoding="utf-8") as f:
-            pkg = json.load(f)
-    except (OSError, ValueError):
-        return None
-    deps = {**pkg.get("dependencies", {}), **pkg.get("devDependencies", {})}
-    return next((name for name, packages, _ in FRAMEWORKS if any(p in deps for p in packages)), None)
-
-
-def route_id(segments):
-    """A route from directory segments, without route groups `(x)` and parallel slots `@x`."""
-    kept = [s for s in segments if s and not (s.startswith("(") and s.endswith(")")) and not s.startswith("@")]
-    return "/" + "/".join(kept)
-
-
-def is_under(directory, path):
-    return directory == "" or path.startswith(directory + "/")
-
-
-NEXT_LAYOUTS = ("layout", "template", "loading", "error", "not-found", "default", "global-error")
-
-
-def page_route(rest, stem):
-    """A route from the directory below the pages folder and a file stem; `index` is the directory itself."""
-    return route_id((rest or "").split("/") + ([] if stem == "index" else [stem]))
-
-
-# Each framework's place(f, d, name, stem) says what a file is: ("route", id), ("layout", directory whose
-# routes it reaches) or None. f is the file, d its directory, name its basename, stem the name before any dot.
-
-def place_nextjs(f, d, name, stem):
-    m = re.match(r"(?:src/)?app(?:/|$)(.*)", d)
-    if m and d.split("/")[0] in ("app", "src"):
-        if stem == "page":
-            return "route", route_id(m.group(1).split("/"))
-        return ("layout", d) if stem in NEXT_LAYOUTS else None
-    m = re.match(r"(?:src/)?pages(?:/(.*))?$", d)
-    if m and d.split("/")[0] in ("pages", "src"):
-        if stem in ("_app", "_document"):
-            return "layout", d
-        if (m.group(1) or "").split("/")[0] != "api":
-            return "route", page_route(m.group(1), stem)
-    return None
-
-
-def place_sveltekit(f, d, name, stem):
-    m = re.match(r"src/routes(?:/(.*))?$", d)
-    if m and stem == "+page":
-        return "route", route_id((m.group(1) or "").split("/"))
-    return ("layout", d) if m and stem in ("+layout", "+error") else None
-
-
-def place_nuxt(f, d, name, stem):
-    m = re.match(r"(?:app/)?pages(?:/(.*))?$", d)
-    if m and name.endswith(".vue"):
-        return "route", page_route(m.group(1), stem)
-    if re.match(r"(?:app/)?layouts(?:/|$)", d) or f in ("app.vue", "error.vue", "app/app.vue", "app/error.vue"):
-        return "layout", ""
-    return None
-
-
-def place_astro(f, d, name, stem):
-    m = re.match(r"src/pages(?:/(.*))?$", d)
-    if m and not any(s.startswith("_") for s in f.split("/")):
-        return "route", page_route(m.group(1), stem)
-    return None
-
-
-def place_react_router(f, d, name, stem):
-    if f in ("app/root.tsx", "app/root.jsx"):
-        return "layout", ""
-    if d == "app/routes" or (d.startswith("app/routes/") and stem == "route"):
-        flat = (posixpath.basename(d) if stem == "route" else name.rsplit(".", 1)[0]).split(".")
-        return "route", "/" + "/".join(s.replace("$", ":").strip("_") for s in flat
-                                       if s not in ("_index", "route") and not s.startswith("_"))
-    return None
-
-
-# name, the package.json dependencies that select it, and how it places a file
-FRAMEWORKS = (("nextjs", ("next",), place_nextjs), ("nuxt", ("nuxt",), place_nuxt),
-              ("sveltekit", ("@sveltejs/kit",), place_sveltekit), ("astro", ("astro",), place_astro),
-              ("react-router", ("react-router", "react-router-dom", "@remix-run/react"), place_react_router))
-
-
-def find_routes(framework, files):
-    """(entries: route -> files, layouts: file -> directory whose routes it reaches) for a framework."""
-    entries, layouts = {}, {}
-    place = next((fn for name, _, fn in FRAMEWORKS if name == framework), None)
-    for f in files if place else ():
-        if split_ext(f)[1] in PHP_EXTS:  # no JavaScript framework routes to it
-            continue
-        d, name = posixpath.split(f)
-        found = place(f, d, name, name.split(".")[0])
-        if found and found[0] == "route":
-            entries.setdefault(found[1], []).append(f)
-        elif found:
-            layouts[f] = found[1]
-    return entries, layouts
-
-
-def resolve(spec, importer, known):
-    spec = spec.split("?")[0]
-    if spec.startswith(("./", "../")):
-        bases = [posixpath.join(posixpath.dirname(importer), spec)]
-    elif spec.startswith("/"):
-        bases = [spec[1:], "public/" + spec[1:]]
-    else:
-        bases = next(([t + spec[len(p):] for t in targets] for p, targets in ALIASES if spec.startswith(p)), [])
-    exts = sorted(EXTS - PHP_EXTS)
-    for base in (posixpath.normpath(b) for b in bases):
-        for candidate in [base] + [base + e for e in exts] + [base + "/index" + e for e in exts]:
-            if candidate in known:
-                return candidate
-    return None
-
-
-def pascal(text):
-    return "".join(p[:1].upper() + p[1:] for p in re.split(r"[-_]", text) if p)
-
-
-def nuxt_components(files):
-    """Nuxt auto-imports components by name: components/base/Button.vue is <BaseButton>."""
-    names = {}
-    for f in files:
-        m = re.match(r"(?:app/)?components/(.*)\.vue$", f)
-        if m:
-            *dirs, stem = m.group(1).split("/")
-            stem = re.sub(r"\.(?:client|server)$", "", stem)
-            prefix = "".join(pascal(d) for d in dirs)
-            own = pascal(stem) if stem != "index" else ""
-            names[own if own.startswith(prefix) and prefix else prefix + own] = f
-    return names
-
-
-def import_graph(root, files, framework):
-    known = set(files)
-    components = nuxt_components(files) if framework == "nuxt" else {}
-    graph = {}
-    for f in files:
-        text = read(os.path.join(root, f))
-        specs = [m.group(1) for pattern in (IMPORT, CSS_IMPORT, HTML_REF) for m in pattern.finditer(text)]
-        targets = {t for t in (resolve(s, f, known) for s in specs) if t and t != f}
-        if components and f.endswith(".vue"):
-            for tag in re.findall(r"<((?:Lazy)?[A-Z][A-Za-z0-9]*|[a-z][a-z0-9]*(?:-[a-z0-9]+)+)\b", text):
-                name = pascal(tag) if "-" in tag else tag
-                target = components.get(name) or components.get(re.sub(r"^Lazy", "", name))
-                if target and target != f:
-                    targets.add(target)
-        graph[f] = targets
-    return graph
-
-
-def split_by_directory(files, prefix=""):
-    """Group files by their next directory below prefix; groups above SPLIT_UNIT_ABOVE split again."""
-    groups = {}
-    for f in files:
-        rest = f[len(prefix):].split("/")
-        groups.setdefault(prefix + rest[0] if len(rest) > 1 else prefix.rstrip("/") or ".", []).append(f)
-    out = {}
-    for key, members in groups.items():
-        deeper = [f for f in members if "/" in f[len(key) + 1:]] if key != prefix.rstrip("/") and key != "." else []
-        if len(members) > SPLIT_UNIT_ABOVE and deeper:
-            out.update(split_by_directory(members, key + "/"))
-        else:
-            out[key] = members
-    return out
-
-
 def surfaces(root):
+    import inventory  # here, so that slop-guard, which checks one file on save, never loads the route readers
     files, skipped, unread = list_files(root)
-    framework = detect_framework(root)
-    entries, layouts = find_routes(framework, files)
-    units = []
-    if entries:
-        graph = import_graph(root, files, framework)
-        owner, reach = {}, {f: set() for f in files}
-        for route, roots in entries.items():
-            for f in roots:
-                owner[f] = route
-            dirs = {posixpath.dirname(f) for f in roots}
-            todo = list(roots) + [f for f, d in layouts.items() if any(is_under(d, x) for x in dirs)]
-            seen = set()
-            while todo:
-                f = todo.pop()
-                if f not in seen:
-                    seen.add(f)
-                    reach[f].add(route)
-                    todo += graph.get(f, ())
-        members = {route: list(roots) for route, roots in entries.items()}
-        shared, unreached = [], []
-        for f in files:
-            if f in owner:
-                continue
-            if len(reach[f]) == 1:
-                members[next(iter(reach[f]))].append(f)
-            else:
-                shared.append(f)
-                if not reach[f]:
-                    unreached.append(f)
-        for route in sorted(members):
-            units.append({"unit": route, "kind": "route", "entries": sorted(entries[route]),
-                          "files": sorted(members[route])})
-        groups = {"shared": shared} if len(shared) <= SPLIT_UNIT_ABOVE else \
-            {"shared:" + k: v for k, v in split_by_directory(shared).items()}
-        for name in sorted(groups):
-            if groups[name]:
-                units.append({"unit": name, "kind": "shared", "entries": [], "files": sorted(groups[name]),
-                              "unreached": sorted(set(groups[name]) & set(unreached))})
-    else:
-        base = "src/" if files and all(f.startswith("src/") for f in files) else ""
-        for name, members in sorted(split_by_directory(files, base).items()):
-            units.append({"unit": name, "kind": "directory", "entries": [], "files": sorted(members)})
+    framework, units, unread_routes = inventory.build(root, files)
     for u in units:
         for key in ("entries", "files", "unreached"):
             if key in u:
@@ -2153,10 +1932,22 @@ def surfaces(root):
         except ValueError:  # another drive
             pass
     return {"root": root, "base": None if base is None or base.startswith("..") else base,
-            "framework": framework, "fallback": None if entries else "directories",
+            "framework": framework,
+            "fallback": "directories" if all(u["kind"] == "directory" for u in units) else None,
             "files": len(files), "units": units, "skipped": [dict(s, file=root_path(root, s["file"])) for s in skipped],
+            "unread_routes": [dict(r, file=root_path(root, r["file"])) for r in unread_routes],
             "unread": unread_counts(unread), "unread_files": [root_path(root, f) for f in unread],
             "dirty": [root_path(root, f) for f in files if f in dirty]}
+
+
+def unread_routes_line(inv):
+    """What the printed line says about routes declared in code that could not be read, or "" when all were."""
+    n = len(inv["unread_routes"])
+    if not n:
+        return ""
+    if inv["fallback"]:
+        return "; %s: %d declared route%s not read" % (inv["framework"], n, "" if n == 1 else "s")
+    return "; %d unread route%s" % (n, "" if n == 1 else "s")
 
 
 def cmd_surfaces(argv):
@@ -2170,9 +1961,9 @@ def cmd_surfaces(argv):
         with open(a.out, "w", encoding="utf-8", newline="\n") as f:
             f.write(text + "\n")
         shared = sum(u["kind"] == "shared" for u in inv["units"])
-        print("%d surfaces, %d shared unit%s, %d frontend files (%s)%s%s" % (
+        print("%d surfaces, %d shared unit%s, %d frontend files (%s)%s%s%s" % (
             len(inv["units"]) - shared, shared, "" if shared == 1 else "s", inv["files"],
-            inv["fallback"] or inv["framework"], "; unread: " + unread_line(inv["unread"]) if inv["unread"] else "",
+            inv["fallback"] or inv["framework"], unread_routes_line(inv), "; unread: " + unread_line(inv["unread"]) if inv["unread"] else "",
             "; %d with uncommitted changes" % len(inv["dirty"]) if inv["dirty"] else ""))
     else:
         print(text)
@@ -2204,7 +1995,7 @@ def scan_inventory(inventory_path, keep, out):
     dirty = {root_path(inv["root"], f) for f in git_dirty(root)} if commit else set()
     data = {"root": inv["root"], "framework": inv["framework"], "commit": commit,
             "dirty": [f for f in files if f in dirty], "unread": inv.get("unread") or {},
-            "units": [{"unit": u["unit"], "kind": u["kind"],
+            "units": [{"unit": u["unit"], "kind": u["kind"], **({"routes": u["routes"]} if "routes" in u else {}),
                        "files": [next(results) for f in u["files"] if f in readable]} for u in inv["units"]]}
     with open(out, "w", encoding="utf-8", newline="\n") as f:
         f.write(json.dumps(data, ensure_ascii=False, indent=1) + "\n")
@@ -2249,19 +2040,21 @@ def hits_summary(data, path):
 
 
 def find_unit(units, name):
-    """The unit a worker names: exactly, without a route's leading slash (`pricing` for `/pricing`), or
-    through Git Bash's rewrite of an argument starting with `/` into a Windows path (`C:/Program Files/Git/pricing`)."""
+    """The unit a worker names: by its name or any of its routes, exactly, without a route's leading slash (`pricing` for
+    `/pricing`), or through Git Bash's rewrite of an argument starting with `/` into a Windows path
+    (`C:/Program Files/Git/pricing`)."""
     exact = [u for u in units if u["unit"] == name]
     if exact:
         return exact[0]
-    bare = [u for u in units if u["kind"] == "route" and u["unit"].lstrip("/") == name.strip("/")]
-    if len(bare) == 1:
-        return bare[0]
-    if re.match(r"[A-Za-z]:/", name.replace("\\", "/")):
-        rewritten = name.replace("\\", "/")
-        routes = [u for u in units if u["kind"] == "route" and rewritten.endswith(u["unit"])]
-        if routes:
-            return max(routes, key=lambda u: len(u["unit"]))
+    routes = [(route, u) for u in units if u["kind"] == "route" for route in u.get("routes") or [u["unit"]]]
+    for fits in (lambda route: route == name, lambda route: route.lstrip("/") == name.strip("/")):
+        found = [u for route, u in routes if fits(route)]
+        if len(found) == 1:
+            return found[0]
+    rewritten = name.replace("\\", "/")
+    if re.match(r"[A-Za-z]:/", rewritten):
+        return max(((route, u) for route, u in routes if rewritten.endswith(route)), key=lambda r: len(r[0]),
+                   default=(None, None))[1]
     return None
 
 
@@ -2345,8 +2138,8 @@ def parse_findings(text):
             match = match[1:-1]
         where = []
         for part in field.get("where", "").split(","):
-            path, _, line = part.strip().rpartition(":")
-            where.append((ledger_path(path), int(line)) if path and line.isdigit() else (ledger_path(part), 0))
+            at = re.match(r"(.+):(\d+)(?:-\d+)?$", part.strip())  # a judged finding may name a range of lines
+            where.append((ledger_path(at[1]), int(at[2])) if at else (ledger_path(part), 0))
         found.append({"id": m.group(1), "category": m.group(2).strip(), "was": m.group(3), "rule": rule.strip(),
                       "match": match, "surface": field.get("surface", ""), "scanned": field.get("scanned", ""),
                       "where": [w for w in where if w[0] not in ("", ".")]})
@@ -2373,12 +2166,34 @@ def next_status(was, state):
     return "open" if was in ("fixed", "stale") else was
 
 
+def surface_now(finding, names, holder):
+    """The unit a finding belongs to in the fresh inventory, or None when no unit holds a file it names. That is the unit
+    of the first of its files, unless the finding still stands where it was: one read by judgment stays on a surface that
+    shows a shared component. A duplication group is of no single file, so over several units it is on `shared`."""
+    was = finding["surface"]
+    here = names.get(was)
+    held = [holder[path] for path, _ in finding["where"] if path in holder]
+    if not held or here in [u["unit"] for u in held]:
+        return here if held else None
+    if finding["rule"] not in RULES:
+        return here if here and held[0]["kind"] == "shared" else held[0]["unit"]
+    if RULES[finding["rule"]][0] == "duplication":
+        if here or was == "shared":
+            return here or was
+        if len({u["unit"] for u in held}) > 1:
+            return "shared"
+    return held[0]["unit"]
+
+
 def reconcile(findings, data, keep):
     dirty = {ledger_path(p) for p in data.get("dirty") or []}
     fresh = []  # (unit, file, hit), unclaimed until a finding takes it
     for u in data["units"]:
         for r in u["files"]:
             fresh += [(u["unit"], r["file"], h) for h in r["hits"]]
+    names = {route: u["unit"] for u in data["units"] for route in u.get("routes", ())}
+    names.update((u["unit"], u["unit"]) for u in data["units"])
+    holder = {ledger_path(r["file"]): u for u in data["units"] for r in u["files"]}
     taken = set()
 
     def claim(i):
@@ -2411,6 +2226,7 @@ def reconcile(findings, data, keep):
             else:
                 entry["state"] = "fixed"
         entry["status"] = next_status(f["was"], entry["state"])
+        entry["surface_now"] = surface_now(f, names, holder) if f["surface"] else None
         files = {path for path, _ in f["where"]} | set(entry.get("files", ()))
         # a group over several files names the uncommitted ones, so the others keep their permalinks
         entry["dirty_files"] = sorted(p for p in files if p in dirty)
@@ -2433,7 +2249,7 @@ def reconcile(findings, data, keep):
 
 
 def write_findings(text, result):
-    """findings.md with each block's status, its Where line and its Scanned commit taken from the reconcile;
+    """findings.md with each block's status, its Surface, its Where line and its Scanned commit from the reconcile;
     a finding read in a file with uncommitted changes gets `<sha>-dirty`, never a commit that does not hold it."""
     by_id = {f["id"]: f for f in result["findings"]}
     heads = list(FINDING.finditer(text))
@@ -2442,6 +2258,8 @@ def write_findings(text, result):
         end = heads[i + 1].start() if i + 1 < len(heads) else len(text)
         f, body = by_id[m.group(1)], text[m.end():end]
         parts += [text[at:m.start()], m.group(0).replace("status: " + m.group(3), "status: " + f["status"])]
+        if f["surface_now"]:
+            body = re.sub(r"^(Surface:[ \t]*).*?[ \t]*$", lambda s: s.group(1) + f["surface_now"], body, count=1, flags=re.M)
         if f["state"] != "unchecked" and result["commit"]:
             commit = result["commit"] + ("-dirty" if f["dirty"] else "")
             if f["dirty"] and not f["all_dirty"]:
@@ -2466,6 +2284,18 @@ def reconcile_summary(result, path):
                  len(changed), len(result["new"]), len(result["resolved"]), result["files"],
                  result["commit"] or "no commit")]
     lines += ["  %s  %s -> %s  (%s)" % (f["id"], f["was"], f["status"], f["state"]) for f in changed]
+    moved, lost = {}, []
+    for f in result["findings"]:
+        if f["surface_now"] not in (None, f["surface"]):
+            moved.setdefault((f["surface"], f["surface_now"]), []).append(f["id"])
+        elif f["surface_now"] is None and f["status"] in ("open", "planned") and f["surface"] \
+                and not f["surface"].startswith("unread:"):
+            lost.append("%s (%s)" % (f["id"], f["surface"]))
+    if moved:
+        lines.append("surface now, the unit that holds the finding's file:")
+        lines += ["  %s -> %s  %s" % (was, now, ", ".join(ids)) for (was, now), ids in sorted(moved.items())]
+    if lost:
+        lines.append("no unit holds a file of: " + ", ".join(lost))
     if result["new"]:
         lines.append("new hits, to judge:")
         lines += ["  %s  %s:%d  %s %s  %s%s" % (n["unit"], n["file"], n["line"], n["tier"], n["rule"], n["match"],
@@ -2481,7 +2311,7 @@ def cmd_reconcile(argv):
     p.add_argument("--keep", help="the ledger's keep file")
     p.add_argument("--json", action="store_true", help="print every finding and hit as JSON")
     p.add_argument("--write", action="store_true",
-                   help="update findings.md in place: statuses, lines and the commit the fresh scan confirmed")
+                   help="update findings.md in place: statuses, surfaces, lines and the commit the fresh scan confirmed")
     a = p.parse_args(argv)
     text = read(a.findings)
     findings = parse_findings(text)

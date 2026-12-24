@@ -1,0 +1,4 @@
+{
+  "compilerOptions": { "jsx": "react-jsx", "paths": { "@shop/*": ["./src/*"] } }, // the app's own code
+  "include": ["src"]
+}

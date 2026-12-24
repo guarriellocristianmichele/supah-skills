@@ -203,6 +203,23 @@ class DesignSystem(unittest.TestCase):
         self.assertEqual((out.returncode, out.stderr), (0, ""))
 
 
+class LoadsLittle(unittest.TestCase):
+    def test_a_save_loads_the_design_scanner_without_the_inventory_or_its_route_readers(self):
+        path = os.path.join(HOME, "page.tsx")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("export const Page = () => <p>Orders</p>;\n")
+        out = subprocess.run([sys.executable, "-X", "importtime", GUARD, "post"], capture_output=True, text=True,
+                             input=json.dumps(write(path, "export const Page = () => <p>Orders</p>;\n")),
+                             encoding="utf-8", env=dict(os.environ, SUPAH_DESIGN_HOME=HOME), timeout=60)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        loaded = {line.rsplit("|", 1)[-1].strip() for line in out.stderr.splitlines()}
+        self.assertIn("designscan", loaded)
+        copies = os.path.join(ROOT, "plugins", "slop-guard", "designscan")
+        for name in ("inventory", "routes", "project", "tsconfig", "jscode"):
+            self.assertTrue(os.path.exists(os.path.join(copies, name)) or os.path.exists(os.path.join(copies, name + ".py")), name)
+            self.assertNotIn(name, loaded)
+
+
 class PhpDesign(unittest.TestCase):
     """Blade templates and PHP classes get the design reflexes next to the code findings, on the new lines."""
 

@@ -71,3 +71,11 @@ Studios, personal portfolios, long-form stories, launches.
 - Accessory budget: high, spent on one idea. Award-winning work in this category often scores poorly on accessibility; the floor below is what keeps ambition usable.
 - Floor: no content that flashes more than three times a second; moving or auto-playing content can be paused; a real reduced-motion version; focus kept across page transitions; text present in the DOM, not only in canvas or images.
 - Category reflexes: an oversized name with one serif italic word, a skills marquee, a bento grid of tools, a custom cursor dot, smooth scrolling everywhere, "Let's work together" as the closing line.
+
+## Usability exceptions
+
+Not a category: how the rules of `USABILITY.md` change on some surfaces, whichever category they are in.
+
+- Shop listings: load more is a sound way to split a product list, so `missing-pagination` is `pass` when the list shows how many are loaded and how many there are.
+- Native apps: a screen has no URL, so only half of `lost-state` applies: back keeps the place, the filters and the order.
+- Feeds: a stream read with no particular item in mind (news, activity, social posts) needs neither pages nor a total, so `missing-pagination` is `n/a`.

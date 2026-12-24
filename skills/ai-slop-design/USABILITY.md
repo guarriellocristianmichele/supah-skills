@@ -17,7 +17,7 @@ Every rule gets one answer on every surface, with evidence someone else can chec
 - `yes`: without the page open, the answer is `not judged`.
 - `part`: the line says what the page has to show. A defect proven in source stands without it; a `pass` waits until the page has shown its part, and is `not judged` until then.
 
-The `shared` unit has no page: there a `Render: yes` rule is `n/a`, and the surfaces that show its components answer it.
+The `shared` unit has no page: there a `yes` or `part` rule is `n/a` unless source proves a defect, and the surfaces that show its components answer it.
 
 **Keep** reasons are `content`, `a11y`, `vendor`, and `brief` for an explicit line in the brief. `brand` is never one.
 

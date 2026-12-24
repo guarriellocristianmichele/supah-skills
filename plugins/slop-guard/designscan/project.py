@@ -3,6 +3,7 @@ import json
 import os
 import posixpath
 
+import tsconfig
 from frontend import ALIASES, EXTS, PHP_EXTS, read
 
 ENDINGS = [""] + [e for prefix in ("", "/index") for e in (prefix + x for x in sorted(EXTS - PHP_EXTS))]
@@ -15,6 +16,7 @@ class Project:
         self.root, self.files = root, files
         self._known, self._texts = set(files), {}
         self.packages = self._packages()
+        self._aliases = tsconfig.aliases(root)
 
     def _packages(self):
         """The names of the packages the project's package.json depends on."""
@@ -45,6 +47,7 @@ class Project:
         """The paths spec can stand for, without the extension it leaves out, the first that exists wins."""
         if spec.startswith(("./", "../")):
             return [posixpath.join(posixpath.dirname(importer), spec)]
+        own = tsconfig.expand(self._aliases, spec)
         if spec.startswith("/"):
-            return [spec[1:], "public/" + spec[1:]]
-        return next(([t + spec[len(p):] for t in targets] for p, targets in ALIASES if spec.startswith(p)), [])
+            return own + [spec[1:], "public/" + spec[1:]]
+        return own + next(([t + spec[len(p):] for t in targets] for p, targets in ALIASES if spec.startswith(p)), [])

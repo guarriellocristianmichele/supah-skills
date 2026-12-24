@@ -12,3 +12,8 @@
 {:else}
   <p>No orders</p>
 {/each}
+{#each orders as order (order.id)}
+  <a href={order.url} class="flex rounded-lg border p-4">
+    <span>{order.number}</span> <span>{order.customer}</span> <span>{order.total}</span>
+  </a>
+{/each}

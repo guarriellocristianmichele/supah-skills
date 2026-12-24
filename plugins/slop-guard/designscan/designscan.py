@@ -90,7 +90,9 @@ or page <style> give it rounded corners, a border or shadow, and padding. nested
 card; what a dialog or another layer holds is not in the card around it. table-as-cards is a loop (.map,
 v-for, {#each}, @foreach) that repeats a card with at least three short values, a number this project
 chose, and no image; a list written in the file, a card with prose and a list hidden from a breakpoint on
-(a table's phone layout) give no hit.
+(a table's phone layout) give no hit. Only values in text count: those passed as props (<Card title={o.number}>,
+<Row value={o.number}/>) and those of a card component written in the same file (<OrderCard order={o}/>)
+are left to the reader.
 A keep line is rule, match and reason, separated by tabs. For these two rules the match is only the look of
 the boxes, so a fourth field can name a file, and the line then keeps that file's hits alone.
 missing-viewport gives no hit on a Blade or PHP template whose head has an @include, an <x-...>

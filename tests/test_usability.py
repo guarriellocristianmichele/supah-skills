@@ -463,6 +463,9 @@ class ScannerHits(unittest.TestCase):
         hits = section(design("USABILITY.md"), "Scanner hits")
         self.assertIn("in another file", hits)
         self.assertIn("Filament", hits)
+        for form in ("<Card title={o.number}", "<OrderCard order={o}/>"):
+            self.assertIn(form, hits)
+            self.assertIn(form, design(os.path.join("scripts", "designscan.py")).split('"""')[1])
 
     def test_the_audits_brief_merge_and_report_take_the_hits_once(self):
         brief = next(line for line in step("AUDIT.md", 5, "Judge by surface").splitlines() if line.strip().startswith("> Usability:"))

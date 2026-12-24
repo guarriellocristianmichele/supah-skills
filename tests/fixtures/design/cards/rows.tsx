@@ -34,6 +34,25 @@ export function Lists({ orders, users, tickets }: Props) {
         ))}
       </ul>
       {cards}
+      {invoices.map((invoice) => (
+        <a key={invoice.id} href={invoice.url} className="flex rounded-lg border p-4">
+          <span>{invoice.number}</span> <span>{invoice.date}</span> <span>{invoice.total}</span>
+        </a>
+      ))}
+      {invoices.map((invoice) => (
+        <Link key={invoice.id} href={invoice.url} className="flex rounded-lg border p-4">
+          <span>{invoice.number}</span> <span>{invoice.date}</span> <span>{invoice.total}</span>
+        </Link>
+      ))}
+      {orders.map((o) => (
+        <Card key={o.id}>{o.number} <b>{o.status.label}</b> <i>{o.total.value}</i> {o.date}</Card>
+      ))}
+      {subscriptions.map((s) => (
+        <Card key={s.id}>{s.customer} <b>{s.plan.name}</b> <i>{s.renewsOn}</i> {s.amount}</Card>
+      ))}
+      {orders.map((o) => (
+        <Card key={o.id}>{o.number} <b>{o.state.label}</b> <i>{o.state.value}</i> {o.date} {o.customer}</Card>
+      ))}
     </main>
   );
 }

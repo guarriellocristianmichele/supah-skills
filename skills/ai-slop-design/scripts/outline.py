@@ -32,14 +32,14 @@ Loop = namedtuple("Loop", "name literal", defaults=(False,))
 class Node:
     """An element. start, open_end: its opening tag. end: where it closes, None when it does not. parent: the element
     around it. slot: it sits in the opening tag of its parent, as an attribute's value. classes: its class strings.
-    tokens: the classes in them. values: the (start, end) of each value it shows itself, not in an element it holds.
-    loop: the Loop that repeats it, or None."""
+    tokens: the classes in them. texts: how many texts it shows itself, not in an element it holds. values: the
+    (start, end) of each value it shows itself. loop: the Loop that repeats it, or None."""
 
-    __slots__ = ("name", "start", "open_end", "end", "parent", "slot", "classes", "tokens", "values", "loop")
+    __slots__ = ("name", "start", "open_end", "end", "parent", "slot", "classes", "tokens", "texts", "values", "loop")
 
     def __init__(self, name="", start=0, open_end=0, parent=None):
         self.name, self.start, self.open_end, self.parent = name, start, open_end, parent
-        self.end, self.classes, self.tokens, self.values, self.loop = None, [], set(), [], None
+        self.end, self.classes, self.tokens, self.texts, self.values, self.loop = None, [], set(), 0, [], None
         self.slot = parent is not None and start < parent.open_end
 
     def above(self, limit=MAX_UP):
@@ -97,6 +97,8 @@ def read(page, text, classes, constructs=()):
         elif event == "leave":
             current = scopes.pop()
             between[current].pass_over(pos)
+        elif event == "text":
+            current.texts += 1
         elif event == "value":
             current.values.append(what)
         elif event == "construct":
@@ -141,10 +143,12 @@ def _events(page, constructs):
     yield from ((t.start, 2, "tag", t) for t in page.tags)
     yield from ((c.start, 2, "construct", c) for c in constructs if c.name)
     for t in page.texts:
+        # not an element in an expression
+        values = [(a, b) for a, b in t.values if bisect.bisect_left(starts, a) == bisect.bisect_left(starts, b)]
+        if values or t.shown.replace(VALUE, "").strip():
+            yield t.pos, 3, "text", None
         if len(t.shown) - t.shown.count(VALUE) <= MAX_LABEL:
-            for a, b in t.values:
-                if bisect.bisect_left(starts, a) == bisect.bisect_left(starts, b):  # not an element in an expression
-                    yield a, 3, "value", (a, b)
+            yield from ((a, 3, "value", (a, b)) for a, b in values)
 
 
 def _give_classes(nodes, classes):

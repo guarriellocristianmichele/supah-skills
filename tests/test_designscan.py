@@ -387,6 +387,9 @@ class LinearReading(unittest.TestCase):
         for unit in ("@foreach ($a as $b) <div class='card'>{{ $b }}", "@if ($a) <div> @else <div>", "@else </div>"):
             self.assertLinear("a.blade.php", unit, 200000)
         self.assertLinear("a.svelte", "{#each a as b}<div class='card'>{b}", 200000)
+        # links in links and boxes in boxes that close: what each holds is read to a limit
+        for name in ("a", "div"):
+            self.assertLinear("a.html", "<%s class='rounded border p-4'>{{ a.b }}<input>" % name, 100000, "</%s>" % name * 3000)
         self.assertLinear("a.tsx", "const a = b.map((c) => (<Card>{c}</Card>\n", 200000)
 
 
@@ -2390,12 +2393,15 @@ class UsabilityCandidates(unittest.TestCase):
         for name, expected in (
                 ("nested.tsx", [(9, "<Card> in <Card>"), (10, "<div rounded-md border p-4> in <Card>"),
                                 (16, "<article rounded-lg border py-3> in <section rounded-xl shadow-sm p-6>"),
-                                (20, "<Card.Root> in <section border-radius border padding>")]),
-                ("Nested.vue", [(5, "<div rounded-md border p-4> in <Card>"), (8, "<v-card> in <section .panel>")]),
+                                (20, "<Card.Root> in <section border-radius border padding>")] +
+                               [(line, "<div rounded-lg border p-4> in <Card>") for line in (23, 26, 29)]),
+                ("Nested.vue", [(5, "<div rounded-md border p-4> in <Card>"), (8, "<v-card> in <section .panel>"),
+                                (11, "<div rounded-lg border p-4> in <Card>")]),
                 ("Nested.svelte", [(8, "<div rounded-md border p-4> in <Card>")]),
                 ("nested.blade.php", [(3, "<x-ui.card> in <x-card>"),
                                       (7, "<div rounded-md shadow p-4> in <div rounded-xl border p-6>"),
-                                      (12, "<div .card> in <div .card>")])):
+                                      (12, "<div .card> in <div .card>"),
+                                      (16, "<div rounded-lg border p-4> in <x-card>")])):
             with self.subTest(name):
                 hits, code = self.fixture(name)
                 self.assertEqual(hits, [(line, "nested-cards", match) for line, match in expected])
@@ -2410,13 +2416,21 @@ class UsabilityCandidates(unittest.TestCase):
         for name, expected in (
                 ("rows.tsx", [(6, "<Card> repeats title, owner, due"),
                               (17, "<div rounded-lg border p-4> repeats order.number, order.customer, formatMoney(order.total)"),
-                              (28, "<Card> repeats user.name, user.role, user.lastSeen")]),
+                              (28, "<Card> repeats user.name, user.role, user.lastSeen"),
+                              (38, "<a rounded-lg border p-4> repeats invoice.number, invoice.date, invoice.total"),
+                              (43, "<Link rounded-lg border p-4> repeats invoice.number, invoice.date, invoice.total"),
+                              (48, "<Card> repeats o.number, o.status.label, o.total.value, o.date"),
+                              (51, "<Card> repeats s.customer, s.plan.name, s.renewsOn, s.amount"),
+                              (54, "<Card> repeats o.number, o.state.label, o.state.value, o.date, o.customer")]),
                 ("Rows.vue", [(3, "<v-card> repeats order.number, order.customer, order.total"),
-                              (9, "<div .user> repeats user.name, user.role, user.lastSeen")]),
-                ("Rows.svelte", [(6, "<div rounded-lg shadow p-4> repeats order.number, order.customer, order.total")]),
+                              (9, "<div .user> repeats user.name, user.role, user.lastSeen"),
+                              (13, "<router-link rounded-lg border p-4> repeats order.number, order.customer, order.total")]),
+                ("Rows.svelte", [(6, "<div rounded-lg shadow p-4> repeats order.number, order.customer, order.total"),
+                                 (16, "<a rounded-lg border p-4> repeats order.number, order.customer, order.total")]),
                 ("rows.blade.php", [
                     (3, "<x-card> repeats $order->number, $order->customer->name, number_format($order->total, 2)"),
-                    (14, "<div rounded-lg border p-4> repeats $user->name, $user->role, $user->last_seen")])):
+                    (14, "<div rounded-lg border p-4> repeats $user->name, $user->role, $user->last_seen"),
+                    (22, "<a rounded-lg border p-4> repeats $order->number, $order->customer, $order->total")])):
             with self.subTest(name):
                 hits, code = self.fixture(name)
                 self.assertEqual(hits, [(line, "table-as-cards", match) for line, match in expected])

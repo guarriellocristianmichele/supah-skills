@@ -18,4 +18,9 @@
     @empty
         <x-card>{{ $empty->title }} {{ $empty->text }} {{ $empty->action }}</x-card>
     @endforelse
+    @foreach ($orders as $order)
+        <a href="{{ $order->url }}" class="flex rounded-lg border p-4">
+            <span>{{ $order->number }}</span> <span>{{ $order->customer }}</span> <span>{{ $order->total }}</span>
+        </a>
+    @endforeach
 </div>

@@ -4,8 +4,8 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Order;
-use App\Reports\RefundReport;
-use App\Reports\ReportFactory;
+use App\Report\RefundReport;
+use App\Report\ReportFactory;
 
 class ReportController extends Controller
 {
@@ -15,7 +15,7 @@ class ReportController extends Controller
 
     public function sales()
     {
-        return view('admin.reports.sales', ['total' => Order::sum('total')]);
+        return view('admin.report.sales', ['total' => Order::sum('total')]);
     }
 
     public function export()
@@ -30,7 +30,7 @@ class ReportController extends Controller
 
     public function rows()
     {
-        $rows = view('admin.reports.rows', ['orders' => Order::all()])->render();
+        $rows = view('admin.report.rows', ['orders' => Order::all()])->render();
 
         return response()->json(['html' => $rows]);
     }

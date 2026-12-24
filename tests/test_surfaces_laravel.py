@@ -34,8 +34,8 @@ class LaravelSurfaces(unittest.TestCase):
             "/account": (["/account"], "account/show"),
             "/account/addresses/{address}": (["/account/addresses/{address}"], "account/address"),
             "/account/invoices": (["/account/invoices"], "account/invoices"),
-            "/admin/reports/refunds": (["/admin/reports/refunds"], "admin/reports/refunds"),
-            "/admin/reports/sales": (["/admin/reports/sales"], "admin/reports/sales"),
+            "/admin/reports/refunds": (["/admin/reports/refunds"], "admin/report/refunds"),
+            "/admin/reports/sales": (["/admin/reports/sales"], "admin/report/sales"),
             "/deliveries": (["/deliveries"], "partners/deliveries"),
             "/help": (["/help"], "help/index"),
             "/help/{topic}": (["/help/{topic}"], "help/topic"),
@@ -43,7 +43,7 @@ class LaravelSurfaces(unittest.TestCase):
             "/orders/{order}": (["/orders/{order}"], "orders/show"),
             "partners.shop.test/orders": (["partners.shop.test/orders"], "partners/orders"),
         }
-        shared = ["resources/css/app.css", "resources/js/app.js", VIEWS + "admin/reports/rows.blade.php",
+        shared = ["resources/css/app.css", "resources/js/app.js", VIEWS + "admin/report/rows.blade.php",
                   VIEWS + "campaign.blade.php", VIEWS + "components/order-card.blade.php",
                   VIEWS + "layouts/app.blade.php", VIEWS + "orders/archive.blade.php"]
         expected = [{"unit": unit, "kind": "route", "routes": routes, "entries": [VIEWS + view + ".blade.php"],

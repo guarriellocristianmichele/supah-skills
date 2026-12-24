@@ -10,6 +10,7 @@ NAME = "vue-router"
 # layouts: the files of the components around them
 Above = namedtuple("Above", "bases layouts")
 TOP = Above([""], [])
+MAX_NESTED = 40  # records in one another
 OUTLET = "RouterView"  # as a record's component it shows the children and nothing else
 
 
@@ -73,7 +74,7 @@ class _Reader:
     def record(self, at, above, inside):
         """Read a record and its children: the addresses they answer at, those that redirect too. "" stands for the
         parent's own address when that cannot be told. inside: the records around it, so that a loop ends."""
-        if not isinstance(at.node, Object) or at in inside:
+        if not isinstance(at.node, Object) or at in inside or len(inside) > MAX_NESTED:
             self.tables.miss(at, "dynamic path")
             return set()
         self.tables.table(at.path)
@@ -83,14 +84,14 @@ class _Reader:
                                          for base in (above.bases or ()) or [""] if above.bases or p.startswith("/")]
         names = list(dict.fromkeys(names))
         pages, reasons = self.tables.listed(self.pages, at)
+        around = [p for p in pages if p != at.path]  # a component written in the table only shows the children
+        inner = Above(names or None, above.layouts + around)
+        name = self.known(at, "name")
+        if name and self.sources.string(name):
+            self.named[self.sources.string(name)] = inner
         index, below = len(self.tables.routes), set()
         if children:
-            pages = [p for p in pages if p != at.path]  # what is written in the table only shows the children
-            inner = Above(names or None, above.layouts + pages)
-            below = self.records(children, inner, (*inside, at))
-            name = self.known(at, "name")
-            if name:
-                self.named[self.sources.string(name)] = inner
+            pages, below = around, self.records(children, inner, (*inside, at))
         answers = set(names) or {""} & {path}
         if not redirect and not (names[0] if names else "") in below:
             if names and pages:

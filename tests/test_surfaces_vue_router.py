@@ -122,6 +122,13 @@ class VueRouter(SurfacesProject):
             "/users/:id": ["/users/:id", "/u/:id"],
             "/users/:id/profile": ["/users/:id/profile", "/u/:id/profile", "/me", "/users/:id/about", "/u/:id/about"]})
 
+    def test_a_record_added_to_a_named_one_is_its_child(self):
+        project = app("const router = " + table("{ path: '/shop', name: 'shop', component: () => import('./Shop.vue') }")[15:] + """
+            router.addRoute('shop', { path: 'sale', component: () => import('./Sale.vue') })
+            router.addRoute(other, { path: 'lost', component: () => import('./Sale.vue') })""", "Shop", "Sale")
+        self.assertEqual(self.units(project), {"/shop": ["src/Shop.vue"], "/shop/sale": ["src/Sale.vue"], "shared": [TABLE]})
+        self.assertEqual(self.unread(project), [("lost", TABLE, 5, "dynamic path")])
+
     def test_two_pages_at_one_address_are_one_surface(self):
         for records in ("{ path: '/', component: beta ? A : B }",
                         "{ path: '/', component: A }, { path: '/', component: B }"):
@@ -190,6 +197,8 @@ router.addRoute(record)
         self.assertEqual(self.unread(app("const routes = [{ path: 'x', component: X, children: routes }]\ncreateRouter({ routes })")),
                          [("{ path: 'x', component: X, children: routes }", TABLE, 2, "dynamic path"), ("/x", TABLE, 2, "dynamic page")])
         self.inventory(app("createRouter({ routes: [{ path: '/', component: () => import('./Home.vue' }", "Home"))
+        deep = "const c0 = []\n" + "".join("const c%d = [{ path: 'x', children: c%d }]\n" % (i + 1, i) for i in range(500))
+        self.assertEqual([r[3] for r in self.unread(app(deep + "createRouter({ routes: c500 })"))], ["dynamic path"])
 
     def test_a_table_of_a_test_or_a_story_is_no_route_table(self):
         fake = IMPORTS + table("{ path: '/fake', component: () => import('../Fake.vue') }, { path: X, component: Y }")

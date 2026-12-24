@@ -137,6 +137,7 @@ const more = () => { return (<Route path="about" element={<About />} />) }
                 ("element={guarded(guarded(<A />))}", helper),
                 ("Component={late(() => import('./A').then((m) => ({ default: m.A })))}", helper), ("Component={withGuard(A)}", helper),
                 ("element={<Guarded />}", helper), ("Component={withFrame(Guard, A)}", helper), ("element={wrap(<A />)}", ["src/A.tsx"]),
+                ("element={<Guard>{[<A key='a' />]}</Guard>}", guard),
                 ("element={here(<A />)}", guard), ("element={hereToo(A)}", guard)):
             with self.subTest(route):
                 units = self.units(app(ELEMENTS + """import { lazy, memo } from 'react'
@@ -148,6 +149,17 @@ const more = () => { return (<Route path="about" element={<About />} />) }
                       <Route path="/icon" element={<Icon />} /></Routes></BrowserRouter>""" % route, "A", "B", "Guard", "Icon",
                     **{"src/helpers.tsx": helpers}))
                 self.assertEqual((units["/a"], units["/b"]), (files, ["src/B.tsx"]))
+
+    def test_a_file_of_wrapped_pages_is_not_their_page_and_a_container_is(self):
+        files = app("import { GuardedA, GuardedB } from './guarded'\nimport Box from './Box'\n" + objects(
+            "{ path: '/a', Component: GuardedA }, { path: '/b', element: <GuardedB /> }, { path: '/box', element: <Box /> }"), "A", "B", **{
+                "src/guarded.tsx": "import { A } from './A'\nimport { B } from './B'\nimport { withGuard } from './withGuard'\n"
+                                   "export const GuardedA = withGuard(A)\nexport const GuardedB = withGuard(B)",
+                "src/withGuard.tsx": "export const withGuard = (Page) => (props) => <Page {...props} />",
+                "src/Box.tsx": "import { View } from './View'\nexport default connect(state)(View)",
+                "src/View.tsx": "export const View = () => <p />"})
+        self.assertEqual({u["unit"]: u["entries"] for u in self.inventory(files)["units"]}, {
+            "/a": ["src/A.tsx"], "/b": ["src/B.tsx"], "/box": ["src/Box.tsx"], "shared": []})
 
     def test_a_wrapper_whose_page_cannot_be_told_is_unread(self):
         for route in ("element={<Guard component={pick('a')} />}", "element={<Guard>{children}</Guard>}", "element={<Guard screen={A} />}",
@@ -358,6 +370,18 @@ export const App = () => <BrowserRouter><Routes>
             project["src/%s.tsx" % one] = ELEMENTS + "import { %s } from './%s'\nexport const %s = () => <Routes><Route path='%s/*' " \
                 "element={<%s />} /></Routes>" % (other, other, one, other.lower(), other)
         self.inventory(project)
+
+    def test_a_table_without_end_costs_its_own_routes_and_not_those_after_it(self):
+        doubled = "".join("const f%d = () => [{ path: 'a', children: f%d() }, { path: 'b', children: f%d() }]\n" % (i, i + 1, i + 1)
+                          for i in range(20)) + "const f20 = () => [{ index: true, element: <Home /> }]\n"
+        long = "const s0 = ''\n" + "".join("const s%d = s%d + s%d\n" % (i + 1, i, i) for i in range(20))
+        late, real = "{ path: 'late', element: <Late /> }", "{ path: '/real', element: <Real /> }"
+        for name, text, loop in (("routes", doubled, "{ path: '/loop', children: [...f0(), %s] }" % late),
+                                 ("steps", long, "{ path: '/loop', children: [{ path: s20, element: <Home /> }, %s] }" % late)):
+            with self.subTest(name):
+                data = self.inventory(app(text + objects(loop + ", " + real), "Home", "Late", "Real"))
+                self.assertIn(("/real", ["src/Real.tsx"]), [(u["unit"], u["files"]) for u in data["units"]])
+                self.assertIn((late, "dynamic path"), [(r["route"], r["reason"]) for r in data["unread_routes"]])
 
     def test_a_call_that_leads_nowhere_ends(self):
         home = "{ path: '/', element: <Home /> }"

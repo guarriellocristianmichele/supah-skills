@@ -272,6 +272,18 @@ class ReactRouterConfig(SurfacesProject):
             with self.subTest(text[:60]):
                 self.inventory(app(FLAT + text, "home"))
 
+    def test_a_table_without_end_costs_its_own_routes_and_not_those_after_it(self):
+        doubled = "".join("const f%d = () => [route('a', 'home.tsx', f%d()), route('b', 'home.tsx', f%d())]\n" % (i, i + 1, i + 1)
+                          for i in range(20)) + "const f20 = () => [index('home.tsx')]\n"
+        long = "const s0 = ''\n" + "".join("const s%d = s%d + s%d\n" % (i + 1, i, i) for i in range(20))
+        late, real = "route('late', 'late.tsx')", "route('real', 'real.tsx')"
+        for name, text, loop in (("routes", doubled, "route('loop', 'home.tsx', [...f0(), %s])" % late),
+                                 ("steps", long, "route('loop', 'home.tsx', [route(s20, 'home.tsx'), %s])" % late)):
+            with self.subTest(name):
+                data = self.inventory(app(config(loop + ", " + real, text), "home", "late", "real"))
+                self.assertIn(("/real", ["app/real.tsx"]), [(u["unit"], u["files"]) for u in data["units"]])
+                self.assertIn((late, "dynamic path"), [(r["route"], r["reason"]) for r in data["unread_routes"]])
+
     def test_a_call_that_leads_nowhere_ends(self):
         for name, functions in CALLS.items():
             for table in ("f()", "[f(), f(f(f())), ...f(), route('x', f(), f()), route(f(), 'home.tsx'), index('home.tsx')]"):

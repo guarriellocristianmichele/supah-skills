@@ -301,6 +301,18 @@ router.addRoute(record)
         self.inventory(app(calls + "const f30 = () => [{ path: '', component: Home }]\ncreateRouter({ routes: f0() })", "Home"))
         self.assertLess(time.time() - started, 15)
 
+    def test_a_table_without_end_costs_its_own_routes_and_not_those_after_it(self):
+        doubled = "".join("const f%d = () => [{ path: 'a', children: f%d() }, { path: 'b', children: f%d() }]\n" % (i, i + 1, i + 1)
+                          for i in range(20)) + "const f20 = () => [{ path: '', component: () => import('./Home.vue') }]\n"
+        long = "const s0 = ''\n" + "".join("const s%d = s%d + s%d\n" % (i + 1, i, i) for i in range(20))
+        after = "{ path: '/%s', component: () => import('./%s.vue') }"
+        for name, text, loop in (("routes", doubled, "{ path: '/loop', children: [...f0(), %s] }" % (after % ("late", "Late"))),
+                                 ("steps", long, "{ path: '/loop', children: [{ path: s20, component: () => import('./Home.vue') }, %s] }" % (after % ("late", "Late")))):
+            with self.subTest(name):
+                data = self.inventory(app(text + table(loop + ", " + after % ("real", "Real")), "Home", "Late", "Real"))
+                self.assertIn(("/real", ["src/Real.vue"]), [(u["unit"], u["files"]) for u in data["units"]])
+                self.assertIn((after % ("late", "Late"), "dynamic path"), [(r["route"], r["reason"]) for r in data["unread_routes"]])
+
     def test_a_table_of_a_test_or_a_story_is_no_route_table(self):
         fake = IMPORTS + table("{ path: '/fake', component: () => import('../Fake.vue') }, { path: X, component: Y }")
         project = app(table("{ path: '/', component: () => import('./Home.vue') }"), "Home", "Fake", **{

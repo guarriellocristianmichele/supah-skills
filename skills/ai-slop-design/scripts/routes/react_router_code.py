@@ -195,6 +195,8 @@ class _Reader(Walker):
         if isinstance(node, Function):  # a child of <Guard>{(user) => <Page user={user} />}</Guard>
             returned = self.sources.module(value.path).returned(node)
             return self.drawn(At(value.path, returned), table, inside) if returned else UNKNOWN
+        if isinstance(node, Array):
+            return _together(self.drawn(At(value.path, item), table, inside) for item in node.items)
         if not isinstance(node, Element):
             return Shown() if self.is_data(value) else UNKNOWN
         children = [self.drawn(At(value.path, child), table, inside) for child in node.children]
@@ -295,11 +297,15 @@ class _Reader(Walker):
         function is around it. names: the exports of a module it loads."""
         args, helper = self.arguments(call), self.sources.called(call)
         given = [read for arg in args if (read := self.loaded(arg, names, table, inside))]  # lazy(() => import("./Page"))
-        if not given and call.path != table and not any(isinstance(arg, Given) for arg in call.node.args):
-            # export default memo(Page), in the file of the page
-            unknown = any(self.sources.module(call.path).is_parameter(arg) for arg in call.node.args)
-            return UNKNOWN if unknown else Shown([call.path])
+        module = self.sources.module(call.path)
+        if any(module.is_parameter(arg) for arg in call.node.args) and not given:
+            return UNKNOWN
+        # export default memo(Page), in the file of the page
+        own = not given and call.path != table and not any(isinstance(arg, Given) for arg in call.node.args)
         given += [self.given(arg, table, inside) for arg in args if not self.sources.loaded(arg, names) and self.is_drawn(arg)]
+        # unless that file only lists pages: export const GuardedA = withGuard(A), GuardedB = withGuard(B)
+        if own and (len(given) != 1 or len(module.exports) < 2 or not given[0].pages):
+            return Shown([call.path])
         if len(given) == 1:
             return self.around(given[0], helper[1].path, table) if helper else given[0]
         value = self.sources.follow(call) if helper else call

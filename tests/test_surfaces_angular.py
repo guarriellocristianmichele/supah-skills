@@ -302,6 +302,18 @@ provideRouter(routes)
                     "src/part.ts": component("Part", "selector: 'app-part'")}))
                 self.assertEqual(units, {"/": ["src/Home.ts"], "shared": [ROUTES, "src/part.ts"]})
 
+    def test_a_table_without_end_costs_its_own_routes_and_not_those_after_it(self):
+        doubled = "".join("const f%d = () => [{ path: 'a', children: f%d() }, { path: 'b', children: f%d() }]\n" % (i, i + 1, i + 1)
+                          for i in range(20)) + "const f20 = () => [%s]\n" % lazy("", "Home")
+        long = "const s0 = ''\n" + "".join("const s%d = s%d + s%d\n" % (i + 1, i, i) for i in range(20))
+        late, real = lazy("late", "Late"), lazy("real", "Real")
+        for name, text, loop in (("routes", doubled, "{ path: 'loop', children: [...f0(), %s] }" % late),
+                                 ("steps", long, "{ path: 'loop', children: [{ path: s20, loadComponent: () => import('./Home') }, %s] }" % late)):
+            with self.subTest(name):
+                data = self.inventory(app(text + table(loop + ", " + real), "Home", "Late", "Real"))
+                self.assertIn(("/real", ["src/Real.ts"]), [(u["unit"], u["files"]) for u in data["units"]])
+                self.assertIn((late, "dynamic path"), [(r["route"], r["reason"]) for r in data["unread_routes"]])
+
     def test_a_call_that_leads_nowhere_ends(self):
         for name, functions in CALLS.items():
             with self.subTest(name):

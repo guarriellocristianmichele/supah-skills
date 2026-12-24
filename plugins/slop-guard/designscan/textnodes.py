@@ -24,8 +24,10 @@ MAX_DEPTH = 150  # nested expressions; each one is up to four Python frames
 MAX_LEVEL = 5  # markup in a PHP string that holds PHP with markup in a string
 
 # texts: every Text, in order of position. codes: every Code read. unseen: spans of values no reader sees, in a <title>
-# or in an attribute.
-Page = namedtuple("Page", "texts codes unseen")
+# or in an attribute. tags: every Tag of the page's own markup, in order; a PHP string's are left out. scopes: the
+# (start, end) of the document and of each string with markup: an element that opens in one closes in it.
+Page = namedtuple("Page", "texts codes unseen tags scopes")
+Tag = namedtuple("Tag", "start end name kind")  # kind: "open", "close", or "empty" without a closing tag
 
 BRACES = {".js", ".jsx", ".ts", ".tsx", ".mjs", ".svelte", ".astro"}
 SCRIPTS = {".js", ".jsx", ".ts", ".tsx", ".mjs"}
@@ -90,7 +92,8 @@ def read(text, ext, template=None, level=0):
         if front and ext == ".astro":
             reader.code(0, front.end(), whole=True)
         reader.nodes(front.end() if front else 0, len(text), ext in BRACES)
-    return Page([reader.found[pos] for pos in sorted(reader.found)], reader.codes, reader.unseen)
+    return Page([reader.found[pos] for pos in sorted(reader.found)], reader.codes, reader.unseen,
+                [reader.tags[start] for start in sorted(reader.tags)], sorted(reader.scopes))
 
 
 def titles_document(tag):
@@ -126,6 +129,7 @@ class _Reader:
         self.found = {}  # pos -> Text
         self.codes = []  # the Code of each expression that closes
         self.unseen = []  # (start, end)
+        self.tags, self.scopes = {}, set()  # start -> Tag; (start, end)
         self.ends = {}  # start of an expression or element -> its end, so nothing is read twice
         self.depth = 0
         self.closers = {}  # a closer -> its positions
@@ -150,6 +154,7 @@ class _Reader:
         """Read text nodes from i. A document goes on to end; an element stops after its closing tag, and
         returns None, with nothing kept, when it never closes."""
         text, pieces, found, stack, tag = self.text, [], [], [], None
+        begin, tags = i, []
         names = Counter()  # of the elements in stack
         special = re.compile(r"[<{}]" if braces else r"[<{}@%s]" % blade.START)
         while True:
@@ -171,6 +176,7 @@ class _Reader:
                     pieces, tag = [], None
                 if opened:
                     closing, name, closed, i = opened
+                    tags.append(Tag(j, i, name, "close" if closing else "empty" if closed or name in VOID else "open"))
                     if closing:
                         if element and not names[name]:
                             return self.unclosed(stack)
@@ -188,6 +194,7 @@ class _Reader:
                     i = skipped
                 if (skipped or opened) and element and not stack:
                     self.found.update((t.pos, t) for t in found)
+                    self.tags.update((t.start, t) for t in tags)
                     return i
                 if skipped or opened:
                     continue
@@ -230,6 +237,8 @@ class _Reader:
             return self.unclosed(stack)
         self.keep(pieces, tag, found)
         self.found.update((t.pos, t) for t in found)
+        self.tags.update((t.start, t) for t in tags)
+        self.scopes.add((begin, end))
         return end
 
     def skipped(self, j, end):
@@ -494,4 +503,5 @@ class _Reader:
         if self.following("-->", first, last_end) is not None:
             source = COMMENT.sub(" ", source)
         found.append(Text(first, source, "".join(s for _, _, s, _ in parts).strip(), tag,
-                          [(max(a, first), min(b, last_end)) for a, b, _, plain in parts if plain], last_end))
+                          [(max(a, first), min(b, last_end)) for a, b, _, plain in parts if plain], last_end,
+                          [(a, b) for a, b, shows, plain in parts if shows == VALUE and not plain]))

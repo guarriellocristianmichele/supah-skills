@@ -192,6 +192,12 @@ class DesignSystem(unittest.TestCase):
         self.assertEqual(out.returncode, 2)
         self.assertIn("gradient-text", out.stderr)
 
+    def test_a_candidate_for_a_usability_defect_is_silent(self):
+        # ADR 0029: both rules ship at tier W, and the guard reports S and M
+        with open(os.path.join(ROOT, "tests", "fixtures", "design", "cards", "bad-page.tsx"), encoding="utf-8") as f:
+            out = self.save("app/orders.tsx", f.read())
+        self.assertEqual((out.returncode, out.stdout, out.stderr), (0, "", ""))
+
     def test_a_component_used_as_the_system_says_is_silent(self):
         out = self.save("app/ok.tsx", 'export default function P() {\n  return <Input name="q" className="w-full" />\n}\n')
         self.assertEqual((out.returncode, out.stderr), (0, ""))

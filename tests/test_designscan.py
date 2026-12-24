@@ -1280,6 +1280,37 @@ class Surfaces(unittest.TestCase):
         self.assertEqual(unread, [{"route": "`/partners/${partner}`", "file": "src/router/index.ts", "line": 22,
                                    "reason": "dynamic path"}])
 
+    def test_react_router_pages_are_surfaces(self):
+        # the whole inventory: routes as objects and, under a splat, as elements; an index route, a layout route, a page
+        # behind two routes and a guard, lazy pages, paths from an object, and pages that import the router
+        data, units, code = inventory("react")
+        self.assertEqual((code, data["framework"], data["fallback"]), (0, "react-router", None))
+        self.assertEqual(units, {
+            "/": ("route", ["src/components/Hero.tsx", "src/pages/Home.tsx"]),
+            "/account": ("route", ["src/pages/Profile.tsx"]),
+            "/account/settings": ("route", ["src/pages/Settings.tsx"]),
+            "/help": ("route", ["src/pages/help/HelpHome.tsx"]),
+            "/help/contact": ("route", ["src/pages/help/HelpContact.tsx"]),
+            "/help/topics/:topic": ("route", ["src/pages/help/HelpTopic.tsx"]),
+            "/orders": ("route", ["src/components/OrderFilters.tsx", "src/components/Spinner.tsx", "src/pages/Orders.tsx"]),
+            "/orders/:id": ("route", ["src/pages/Order.tsx"]),
+            "shared": ("shared", ["index.html", "src/auth/RequireUser.tsx", "src/auth/useUser.ts",
+                                  "src/components/Badge.tsx", "src/components/PartnerLogo.tsx", "src/config/paths.ts",
+                                  "src/layouts/AccountLayout.tsx", "src/main.tsx", "src/pages/Help.tsx",
+                                  "src/pages/Old.tsx", "src/pages/Partner.tsx", "src/pages/help/HelpSidebar.tsx",
+                                  "src/router.tsx", "src/styles/app.css"]),
+        })
+        self.assertEqual({u["unit"]: u["routes"] for u in data["units"] if len(u.get("routes", ())) > 1},
+                         {"/orders": ["/orders", "/orders/archive"]})
+        root = os.path.join(PLATFORMS, "react")
+        shared = [u for u in data["units"] if u["kind"] == "shared"][0]
+        self.assertEqual([os.path.relpath(f, root).replace("\\", "/") for f in shared["unreached"]], [
+            "index.html", "src/components/PartnerLogo.tsx", "src/main.tsx", "src/pages/Old.tsx", "src/pages/Partner.tsx",
+            "src/styles/app.css"])
+        unread = [dict(r, file=os.path.relpath(r["file"], root).replace("\\", "/")) for r in data["unread_routes"]]
+        self.assertEqual(unread, [{"route": "`/partners/${partner}`", "file": "src/router.tsx", "line": 29,
+                                   "reason": "dynamic path"}])
+
     def test_no_route_convention_falls_back_to_directories(self):
         data, units, code = inventory("plain")
         self.assertEqual((code, data["framework"], data["fallback"]), (0, None, "directories"))

@@ -7,6 +7,7 @@ from the code between an element and what comes before it, `{orders.map((order) 
 """
 import bisect
 import re
+from collections import namedtuple
 
 from pieces import VALUE
 
@@ -14,7 +15,6 @@ OPTIONAL_END = {"li", "p", "tr", "td", "dt", "dd", "option"}  # HTML: the next o
 COMPARED = re.compile(r"""[=!]=\s*["'`]?\Z""")  # before a string that code compares with: variant === "card"
 MAX_UP = 200  # elements above in which a closing tag looks for its own, so stray tags are read in linear time
 MAX_OPEN = 50  # brackets and blocks around an element in which its loop is looked for
-LITERAL = "[]"  # Node.loop of a list written where it is looped over, [{…}, {…}].map(
 MAX_LABEL = 40  # characters of text around the values of a text node; more is a sentence
 
 # what opens and closes in the code between two elements, strings and comments read over
@@ -25,20 +25,22 @@ CODE = re.compile(
     r"""|(?P<end>\{/\w+|@endfore(?:ach|lse)\b)|(?P<without>\{:else\s*\}|@empty\b(?!\s*\())""", re.S)
 V_FOR = re.compile(r"""(?<![\w:.-])v-for\s*=\s*["'][^"']*?\s(?:in|of)\s+([\w$.]*)""")
 
+# what a loop goes through. name: the list's, "" when it has none. literal: a list written there, [{…}, {…}].map(
+Loop = namedtuple("Loop", "name literal", defaults=(False,))
+
 
 class Node:
     """An element. start, open_end: its opening tag. end: where it closes, None when it does not. parent: the element
     around it. slot: it sits in the opening tag of its parent, as an attribute's value. classes: its class strings.
-    values: the (start, end) of each value it shows itself, not in an element it holds. loop: what the loop that
-    repeats it goes through, LITERAL for a list written there, "" when it has no name, None without a loop."""
+    tokens: the classes in them. values: the (start, end) of each value it shows itself, not in an element it holds.
+    loop: the Loop that repeats it, or None."""
 
-    __slots__ = ("name", "start", "open_end", "end", "parent", "slot", "classes", "values", "loop", "read", "opened")
+    __slots__ = ("name", "start", "open_end", "end", "parent", "slot", "classes", "tokens", "values", "loop")
 
     def __init__(self, name="", start=0, open_end=0, parent=None):
         self.name, self.start, self.open_end, self.parent = name, start, open_end, parent
-        self.end, self.classes, self.values, self.loop = None, [], [], None
+        self.end, self.classes, self.tokens, self.values, self.loop = None, [], set(), [], None
         self.slot = parent is not None and start < parent.open_end
-        self.read, self.opened = open_end, []  # where the code between its elements is read from; what is open there
 
     def above(self, limit=MAX_UP):
         """The element and those around it, from the inside out, without the page itself."""
@@ -47,14 +49,27 @@ class Node:
             yield node
             node, limit = node.parent, limit - 1
 
+
+class _Between:
+    """The code between the elements that one element holds. at: read up to there. opened: what is open there, each
+    bracket or block with the Loop it is or None."""
+
+    __slots__ = ("at", "opened")
+
+    def __init__(self, at):
+        self.at, self.opened = at, []
+
+    def pass_over(self, end):
+        self.at = max(self.at, end)
+
     def loop_at(self, text, pos):
-        """The loop around what the element holds at pos, as Node.loop. The positions asked for go up."""
-        for m in CODE.finditer(text, self.read, pos):
+        """The Loop around what stands at pos, or None. The positions asked for go up."""
+        for m in CODE.finditer(text, self.at, pos):
             kind, token = m.lastgroup, m.group(0)
             if m.group("map"):
-                self.opened.append(("(", LITERAL if m.group("literal") else m.group("list") or ""))
+                self.opened.append(("(", Loop(m.group("list") or "", bool(m.group("literal")))))
             elif kind in ("each", "foreach"):
-                self.opened.append(("{", m.group(kind)))
+                self.opened.append(("{", Loop(m.group(kind))))
             elif kind == "block" or token == "(":
                 self.opened.append((token[0], None))
             elif token == ")":
@@ -65,14 +80,15 @@ class Node:
                     pass
             elif kind == "without" and self.opened:  # what an empty list shows instead
                 self.opened[-1] = (self.opened[-1][0], None)
-        self.read = max(self.read, pos)
-        return next((name for _, name in reversed(self.opened[-MAX_OPEN:]) if name is not None), None)
+        self.pass_over(pos)
+        return next((loop for _, loop in reversed(self.opened[-MAX_OPEN:]) if loop is not None), None)
 
 
 def read(page, text, classes, constructs=()):
     """The Nodes of a textnodes.Page, in order. classes: every (pos, value) of a class string. constructs: those of a
     Blade template, whose @if … @else opens one of two tags."""
     nodes, root = [], Node()
+    between = {root: _Between(0)}  # an element that can hold others -> the code between them
     current, scopes, branches, tag_end = root, [], [], 0
     ends = {c.name for c in constructs if c.name.startswith("end")}
     for pos, _, event, what in sorted(_events(page, constructs), key=lambda e: e[:2]):
@@ -80,7 +96,7 @@ def read(page, text, classes, constructs=()):
             scopes.append(current)
         elif event == "leave":
             current = scopes.pop()
-            current.read = max(current.read, pos)
+            between[current].pass_over(pos)
         elif event == "value":
             current.values.append(what)
         elif event == "construct":
@@ -97,7 +113,7 @@ def read(page, text, classes, constructs=()):
             for node in current.above():
                 if node.name == what.name:
                     node.end, current = what.end, node.parent
-                    current.read = max(current.read, what.end)
+                    between[current].pass_over(what.end)
                     break
         else:
             tag_end = max(tag_end, what.end)
@@ -107,11 +123,11 @@ def read(page, text, classes, constructs=()):
             nodes.append(node)
             if not node.slot:
                 own = V_FOR.search(text, pos, what.end)
-                node.loop = own.group(1) if own else current.loop_at(text, pos)
+                node.loop = Loop(own.group(1)) if own else between[current].loop_at(text, pos)
             if what.kind == "open":
-                current = node
+                current, between[node] = node, _Between(what.end)
             else:
-                node.end = current.read = what.end
+                node.end = between[current].at = what.end
     _give_classes(nodes, [(pos, value) for pos, value in classes if not COMPARED.search(text, max(0, pos - 12), pos)])
     return nodes
 
@@ -140,4 +156,5 @@ def _give_classes(nodes, classes):
         for node in nodes[i - 1].above(20) if i else ():
             if pos < node.open_end:
                 node.classes.append(value)
+                node.tokens.update(value.split())
                 break

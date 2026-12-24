@@ -438,6 +438,11 @@ class Source:
         return outline.read(self._page, self.text, self.classes, constructs) if self._page else []
 
     @functools.cached_property
+    def cards(self):
+        """The cards.Judge of the page's elements."""
+        return cards.Judge(self.nodes, self.text, css_blocks(self) if self.ext in MARKUP_EXTS else ())
+
+    @functools.cached_property
     def _angles(self):
         return [m.start() for m in ANGLE.finditer(self.shape)]
 
@@ -1556,12 +1561,12 @@ def r_role_drift(src):
 
 @rule("usability", "W")
 def r_nested_cards(src):
-    yield from cards.nested(src.nodes, src.text, css_blocks(src) if src.ext in MARKUP_EXTS else ())
+    yield from cards.nested(src.cards)
 
 
 @rule("usability", "W")
 def r_table_as_cards(src):
-    yield from cards.rows(src.nodes, src.text, css_blocks(src) if src.ext in MARKUP_EXTS else ())
+    yield from cards.rows(src.cards)
 
 
 # --- duplication across the files of one run ----------------------------------------------

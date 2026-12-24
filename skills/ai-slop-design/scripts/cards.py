@@ -9,8 +9,6 @@ import bisect
 import re
 from collections import defaultdict
 
-from outline import LITERAL
-
 COMPONENT = re.compile(  # Card, Card.Root, UCard, ElCard, x-card, x-ui.card, flux:card, v-card: not CreditCard, an icon
     r"(?:Ui|UI|Base|App|Mat|Ion|El|[UVNAQB])?Card(?:\.Root)?\Z|(?:x-(?:[\w-]+(?:\.|::))*|flux:|(?:v|el|n|a|q|u|b|mat|ion|ui|app|base)-)card\Z")
 PART = re.compile(r"card[-_.]?(?:header|head|body|content|footer|title|description|actions?|section|media|toolbar)", re.I)
@@ -79,13 +77,10 @@ FIXED_LIST = re.compile(  # const plans = [{â€¦   const steps = ref<Step[]>([{â€
     r"\[\s*[^\s\].]")
 
 
-def nested(nodes, text, blocks):
-    """(offset, match) for each card in a card, once for the cards of one card that look alike.
-
-    nodes: outline.read()'s. blocks: the (offset, selector, body) of the page's own stylesheet."""
-    judge = _Judge(nodes, text, blocks)
+def nested(judge):
+    """(offset, match) for each card in a card of a Judge's page, once for the cards of one card that look alike."""
     around, seen = {}, set()  # a node -> the card its content is in
-    for node in nodes:  # an element comes before what it holds
+    for node in judge.nodes:  # an element comes before what it holds
         # an attribute's element (fallback={<Card />}) shows where the component puts it, not in the component's box
         outer = around.get(node.parent.parent if node.slot else node.parent)
         look = judge.card(node)
@@ -95,28 +90,29 @@ def nested(nodes, text, blocks):
         around[node] = None if judge.layer(node) else node if look and node.end else outer
 
 
-def rows(nodes, text, blocks):
-    """(offset, match) for each card that a loop repeats with at least LEAST_VALUES short values. A list written in
-    the file has a known length, a list hidden from some width on is what a table becomes on a phone, and a card with
-    an image, long text, a table or list of its own or a radio button is browsed, read or picked: none is a hit."""
-    judge, holds, shown, unlike = _Judge(nodes, text, blocks), defaultdict(list), {}, set()
-    phone_only = set()
+def rows(judge):
+    """(offset, match) for each card of a Judge's page that a loop repeats with at least LEAST_VALUES short values. A
+    list written in the file has a known length, a list hidden from some width on is what a table becomes on a phone,
+    and a card with an image, long text, a table or list of its own or a radio button is browsed, read or picked: none
+    is a hit."""
+    nodes, text = judge.nodes, judge.text
+    holds, shown, unlike, phone_only = defaultdict(list), {}, set(), set()
     for node in nodes:
-        if node.parent in phone_only or _phone_only({t for value in node.classes for t in value.split()}):
+        if node.parent in phone_only or _phone_only(node.tokens):
             phone_only.add(node)
     for node in reversed(nodes):  # what an element holds comes before it
         values = node.values + [v for child in reversed(holds[node]) if child.loop is None for v in shown[child]]
         shown[node] = values[:MAX_VALUES]
         words = _words(node.name)
-        if words & (IMAGES | {"table", "radio"}) or IMAGE_STYLE.search(text, node.start, node.open_end) or \
-                any(t in LONG_TEXT for value in node.classes for t in value.split()) or \
+        if words & (IMAGES | {"table", "radio"}) or node.tokens & LONG_TEXT or \
+                IMAGE_STYLE.search(text, node.start, node.open_end) or \
                 any(child in unlike or child.loop is not None and not _words(child.name) & INLINE for child in holds[node]):
             unlike.add(node)
         if not node.slot:
             holds[node.parent].append(node)
     fixed = {m.group(1) for m in FIXED_LIST.finditer(text)}
     for node in nodes:
-        if node.loop is None or node.loop == LITERAL or node.loop.lstrip("$") in fixed or node in phone_only:
+        if node.loop is None or node.loop.literal or node.loop.name.lstrip("$") in fixed or node in phone_only:
             continue
         card = _repeated_card(node, holds, judge)
         if card and card not in unlike and card not in phone_only:
@@ -160,8 +156,9 @@ def _short_values(text, spans):
     return list(found)
 
 
-class _Judge:
-    """Says which elements of a page are cards."""
+class Judge:
+    """Says which elements of a page are cards. nodes: outline.read()'s. blocks: the (offset, selector, body) of the
+    page's own stylesheet."""
 
     def __init__(self, nodes, text, blocks):
         self.text, self.looks, self.pictures = text, {}, set()
@@ -193,8 +190,7 @@ class _Judge:
             return "<%s>" % name
         if not node.name or self._is_other(node):
             return None
-        names = {t for value in node.classes for t in value.split()}
-        named = "card" if "card" in names else next(iter(sorted(names & self.boxes)), None)
+        named = "card" if "card" in node.tokens else next(iter(sorted(node.tokens & self.boxes)), None)
         if named:
             return "<%s .%s>" % (name, named)
         look = _class_box(node.classes)
@@ -210,12 +206,11 @@ class _Judge:
             return True
         return bool(words & NO_CARD or PART.search(node.name) or role and role.group(1) in NO_CARD_ROLES) \
             or any(CLASS_NO_CARD.match(t) or PART.match(t) or t in ("absolute", "fixed", "font-mono")
-                   for value in node.classes for t in value.split()) or self._is_panel(node)
+                   for t in node.tokens) or self._is_panel(node)
 
     def _is_panel(self, node):
         """True for the panel of a dialog, a box straight in the layer that covers the page."""
-        return any({"fixed", "inset-0"} <= {t for value in up.classes for t in value.split()}
-                   for up in list(node.above(3))[1:])
+        return any({"fixed", "inset-0"} <= up.tokens for up in list(node.above(3))[1:])
 
     def aside(self, node):
         """True for a box that no loop repeats around one text, one field with its label or a notice that opens with its
@@ -236,7 +231,7 @@ class _Judge:
         """True when the element's content lies over the page: it is not in the card around it."""
         role = ROLE.search(self.text, node.start, node.open_end)
         return bool(_words(node.name) & LAYERS or role and role.group(1) in ("dialog", "alertdialog", "menu", "listbox")) \
-            or any(t in ("absolute", "fixed") for value in node.classes for t in value.split())
+            or bool(node.tokens & {"absolute", "fixed"})
 
 
 def _words(name):

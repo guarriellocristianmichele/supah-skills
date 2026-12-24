@@ -6,7 +6,7 @@ import sys
 import time
 import unittest
 
-from surfaces_project import SCAN, SurfacesProject
+from surfaces_project import CALLS, SCAN, SurfacesProject
 
 TABLE = "src/router.ts"
 IMPORTS = "import { createRouter, createWebHistory } from 'vue-router'\n"
@@ -264,6 +264,14 @@ router.addRoute(record)
         self.inventory(app("createRouter({ routes: [{ path: '/', component: () => import('./Home.vue' }", "Home"))
         deep = "const c0 = []\n" + "".join("const c%d = [{ path: 'x', children: c%d }]\n" % (i + 1, i) for i in range(500))
         self.assertEqual([r[3] for r in self.unread(app(deep + "createRouter({ routes: c500 })"))], ["dynamic path"])
+
+    def test_a_call_that_leads_nowhere_ends(self):
+        for name, functions in CALLS.items():
+            with self.subTest(name):
+                data = self.inventory(app(functions + "\n" + table("""{ path: '/', component: () => import('./Home.vue') }, f(), ...f(),
+                    { path: '/a', component: f() }, { path: '/b', component: f(f()), children: f() }, { path: f(), component: Home },
+                    { path: '/c', component: defineAsyncComponent({ loader: f() }) }"""), "Home"))
+                self.assertEqual((data["units"][0]["unit"], bool(data["unread_routes"])), ("/", True))
 
     def test_a_hostile_script_gives_an_inventory_all_the_same(self):
         home = table("{ path: '/', component: () => import('./Home.vue') }, { path: x }")

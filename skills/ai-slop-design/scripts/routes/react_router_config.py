@@ -90,8 +90,8 @@ class _Reader:
         if value in inside or len(inside) > MAX_DEPTH or self.count >= MAX_ROUTES:
             return [self.unknown(at)] if self.count <= MAX_ROUTES else []
         inside, made = (*inside, value), self.sources.called(at)
-        if made:  # a route that a function makes is written where that is called
-            return [n._replace(own=made[0]) for n in self.nodes(value._replace(call=None), inside[:-1])]
+        if made and value.node is not made[0].node:  # a route that a function makes is written where that is called
+            return [n._replace(own=made[0]) for n in self.nodes(value._replace(call=None), (*inside[:-1], made[0]))]
         if isinstance(node, Choice):
             return [n for option in node.options for n in self.nodes(At(value.path, option), inside)]
         items = self.sources.items(value)

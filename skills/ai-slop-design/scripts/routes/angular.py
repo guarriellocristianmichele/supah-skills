@@ -132,7 +132,7 @@ class _Reader:
     def record(self, at, above, inside):
         """Read a route and those below it: the addresses they answer at, a redirect's too. None stands for the parent's
         own address when that cannot be told. inside: the routes around it, so that a loop ends."""
-        if not isinstance(at.node, Object) or (at.path, at.node.start) in inside or len(inside) > MAX_NESTED:
+        if not isinstance(at.node, Object) or at in inside or len(inside) > MAX_NESTED:
             self.tables.miss(at, "dynamic path")
             return set()
         self.tables.table(at.path)
@@ -144,7 +144,7 @@ class _Reader:
             name = self.sources.string(outlet)
             path = name and "(%s:%s)" % (name, path)
         name = None if path is None or above.base is None else _join(above.base, path)
-        own = own or self.known(at, "matcher") or at
+        own = at.call or own or self.known(at, "matcher") or at  # one that a function makes is written where that is called
         if path == "" and name is None:
             own = above.path or at
         answer = {name} if name or path == "" else set()
@@ -153,7 +153,7 @@ class _Reader:
         pages, reasons = self.tables.listed(self.pages, at)
         index = len(self.tables.routes)
         inner = Above(None if aside else name, above.layouts + pages, own)
-        below = self.children(at, own, name, inner, (*inside, (at.path, at.node.start)))
+        below = self.children(at, own, name, inner, (*inside, at))
         if below is not None:
             if path == "":  # a group or a layout, with no address of its own
                 return below
@@ -162,8 +162,9 @@ class _Reader:
         if name and pages:
             self.tables.route([name], pages, own, above.layouts, index)
         elif pages or reasons:
-            for reason in reasons if name else ["dynamic path"]:
-                self.tables.miss(own, reason, name)
+            reasons = reasons if name else ["dynamic path"]
+        for reason in reasons:
+            self.tables.miss(own, reason, name)
         return (below or set()) - {None} | answer
 
     def children(self, at, own, name, inner, inside):

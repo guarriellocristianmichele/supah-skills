@@ -37,6 +37,12 @@ print("\\n".join(sorted(set(asked))))
 """
 
 
+# functions of a project whose calls lead nowhere, for the places of a table where one can be called
+CALLS = {"returns nothing": "const f = () => {}", "returns itself": "const f = () => f", "calls itself": "const f = (a) => f(a)",
+         "two that call each other": "const f = (a) => g(a), g = (a) => f(a)", "leads to one that returns nothing": "const f = () => g(), g = () => {}",
+         "gives back its argument": "const f = (a) => a", "never written": "let f"}
+
+
 def outside(folder):
     """The ways a project in folder/project can write the path of folder/outside: it must read nothing there."""
     full = os.path.join(os.path.realpath(folder), "outside").replace("\\", "/")

@@ -5,7 +5,7 @@ import os
 import time
 import unittest
 
-from surfaces_project import SurfacesProject, link, outside
+from surfaces_project import CALLS, SurfacesProject, link, outside
 
 TABLE = "app/routes.ts"
 IMPORT = "import { type RouteConfig, index, layout, prefix, relative, route } from '@react-router/dev/routes'\n"
@@ -271,6 +271,14 @@ class ReactRouterConfig(SurfacesProject):
                      "export default %s%s" % ("prefix('a', " * 3000, ")" * 3000)):
             with self.subTest(text[:60]):
                 self.inventory(app(FLAT + text, "home"))
+
+    def test_a_call_that_leads_nowhere_ends(self):
+        for name, functions in CALLS.items():
+            for table in ("f()", "[f(), f(f(f())), ...f(), route('x', f(), f()), route(f(), 'home.tsx'), index('home.tsx')]"):
+                with self.subTest(name, table=table):
+                    data = self.inventory(app(IMPORT + functions + "\nexport default " + table, "home"))
+                    self.assertEqual(data["fallback"], "directories" if table == "f()" else None)
+                    self.assertTrue(data["unread_routes"])
 
     def test_a_project_made_to_exhaust_the_reader_gives_an_inventory_in_seconds(self):
         twice = "const r0 = [%s]\n" + "".join("const r%d = prefix('a', [...r%d, ...r%d])\n" % (i + 1, i, i) for i in range(40)) + "export default r40"

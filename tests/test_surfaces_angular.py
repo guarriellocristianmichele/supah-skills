@@ -4,7 +4,7 @@ Run: python -m unittest discover -s tests"""
 import time
 import unittest
 
-from surfaces_project import SurfacesProject
+from surfaces_project import CALLS, SurfacesProject
 
 ROUTES = "src/app.routes.ts"
 IMPORTS = "import { provideRouter, RouterModule, Routes, Route, ROUTES } from '@angular/router'\n"
@@ -48,6 +48,9 @@ class Angular(SurfacesProject):
                 ("inline", "provideRouter(%s, withHashLocation())" % both, {}),
                 ("satisfies", "const routes = %s as const satisfies Routes\nprovideRouter(routes)" % both, {}),
                 ("spread", "const rest: Route[] = [%s]\nprovideRouter([%s, ...rest])" % (about, home), {}),
+                ("filtered", "const routes = [%s, flag && %s].filter((route) => !!route) as Routes\nprovideRouter(routes)" % (home, about), {}),
+                ("made by functions", "const page = (path: string, component: any, more = {}): Route => ({ path, component, ...more })\n"
+                 "provideRouter([%s, page('about', About)])" % home, {}),
                 ("pushed", "const routes: Routes = [%s]\nif (dev) routes.push(%s)\nprovideRouter(routes)" % (home, about), {}),
                 ("default import", "import routes from './routes'\nprovideRouter(routes)",
                  {"src/routes.ts": IMPORTS + about_import + "export default %s satisfies Routes" % both}),
@@ -163,6 +166,16 @@ provideRouter(routes)
             "/": ["src/Home.ts"], "shared": ["src/A.ts", "src/B.ts", ROUTES, "src/base.ts", "src/plain.ts"]})
         self.assertEqual(self.printed(project), "1 surfaces, 1 shared unit, 6 frontend files (angular); 10 unread routes")
 
+    def test_a_route_made_by_a_function_is_listed_where_it_is_called(self):
+        project = app("const page = (path, component) => ({ path, component })\nexport const routes: Routes = [\n%s,\npage(a, Home),\npage(b, Home)]\n"
+                      "provideRouter(routes)" % lazy("", "Home"), "Home")
+        self.assertEqual(self.unread(project), [("page(a, Home)", ROUTES, 5, "dynamic path"), ("page(b, Home)", ROUTES, 6, "dynamic path")])
+
+    def test_a_route_with_a_page_and_one_that_cannot_be_read_is_both(self):
+        data = self.inventory(app(table("{ path: 'x', loadComponent: () => beta ? import('./Home') : import('./Gone') }"), "Home"))
+        self.assertEqual([(u["unit"], u["entries"]) for u in data["units"]][0], ("/x", ["src/Home.ts"]))
+        self.assertEqual([(r["route"], r["reason"]) for r in data["unread_routes"]], [("/x", "page not found")])
+
     def test_a_table_that_nothing_read_mounts_is_unread(self):
         # its prefix is in a place no static read finds, so a name would be a guess
         loose = IMPORTS + "export const admin: Routes = [%s, %s]\n" % (lazy("", "Users"), lazy("roles", "Roles"))
@@ -236,6 +249,14 @@ provideRouter(routes)
             **shop("a"), **shop("b")))
         self.assertEqual((units["/a"], units["/b"]), (["src/a/list.ts", "src/a/row.ts"], ["src/b/list.ts", "src/b/row.ts"]))
 
+    def test_the_stand_in_of_a_test_does_not_take_a_components_place(self):
+        part = component("Part", "selector: 'app-part'")
+        for name in ("src/testing/part.ts", "src/part.spec.ts", "e2e/part.ts"):
+            with self.subTest(name):
+                self.assertEqual(self.units(app(table(lazy("", "Home")), **{
+                    "src/Home.ts": component("Home", "template: '<app-part />'") + "export default Home\n", "src/part.ts": part, name: part})),
+                    {"/": ["src/Home.ts", "src/part.ts"], "shared": sorted([ROUTES, name])})
+
     def test_a_page_reaches_the_components_of_a_module_that_it_uses_and_no_others(self):
         def page(name, template, imports, more=""):
             return component(name, "imports: %s, template: `%s`" % (imports, template),
@@ -280,6 +301,14 @@ provideRouter(routes)
                     "src/Home.ts": component("Home", "templateUrl: '%s', styleUrl: '%s'" % (url, url)) + "export default Home\n",
                     "src/part.ts": component("Part", "selector: 'app-part'")}))
                 self.assertEqual(units, {"/": ["src/Home.ts"], "shared": [ROUTES, "src/part.ts"]})
+
+    def test_a_call_that_leads_nowhere_ends(self):
+        for name, functions in CALLS.items():
+            with self.subTest(name):
+                data = self.inventory(app(functions + "\n" + table(lazy("", "Home") + """, f(), ...f(), { path: 'a', component: f() },
+                    { path: 'b', loadComponent: f(f()) }, { path: f(), component: Gone }, { path: 'c', loadChildren: f() },
+                    { path: 'd', component: f(), children: [f()] }"""), "Home"))
+                self.assertEqual((data["units"][0]["unit"], bool(data["unread_routes"])), ("/", True))
 
     def test_what_leads_back_to_itself_or_never_closes_ends(self):
         self.assertEqual([r[0] for r in self.unread(app(

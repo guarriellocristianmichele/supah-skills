@@ -4,7 +4,7 @@ Run: python -m unittest discover -s tests"""
 import time
 import unittest
 
-from surfaces_project import SurfacesProject
+from surfaces_project import CALLS, SurfacesProject
 
 TABLE = "src/router.tsx"
 OBJECTS = "import { createBrowserRouter, createRoutesFromElements, Navigate, Outlet, Route } from 'react-router'\n"
@@ -358,6 +358,16 @@ export const App = () => <BrowserRouter><Routes>
             project["src/%s.tsx" % one] = ELEMENTS + "import { %s } from './%s'\nexport const %s = () => <Routes><Route path='%s/*' " \
                 "element={<%s />} /></Routes>" % (other, other, one, other.lower(), other)
         self.inventory(project)
+
+    def test_a_call_that_leads_nowhere_ends(self):
+        home = "{ path: '/', element: <Home /> }"
+        for name, functions in CALLS.items():
+            for text in ("""createBrowserRouter([f(), ...f(), { path: '/x', element: f(), children: f() }, { path: f(), Component: f(f()) },
+                            { path: '/y', element: <Guard page={f()}>{f()}</Guard>, lazy: f() }, %s])""" % home,
+                         "createBrowserRouter(createRoutesFromElements(<>{f()}<Route path='/' element={<Home />} /></>))"):
+                with self.subTest(name, text=text):
+                    data = self.inventory(app(OBJECTS + functions + "\n" + text, "Home", "Guard"))
+                    self.assertEqual((data["units"][0]["unit"], bool(data["unread_routes"])), ("/", True))
 
     def test_a_project_made_to_exhaust_the_reader_gives_an_inventory_in_seconds(self):
         twice = "".join("const f%d = () => <Route path='a'>{f%d()}{f%d()}</Route>\n" % (i, i + 1, i + 1) for i in range(40))

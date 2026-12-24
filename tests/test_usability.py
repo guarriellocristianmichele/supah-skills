@@ -295,7 +295,7 @@ class Publish(unittest.TestCase):
 
 
 class Sweep(unittest.TestCase):
-    """No sweep works a behaviour batch: each says which command does."""
+    """A sweep fixes the presentation defects of planned rules and lists the rest; none works a behaviour batch."""
 
     def test_a_behaviour_batch_given_to_sweep_stops_and_names_its_work_line(self):
         load = section(design("SWEEP.md"), "Batch").split("- **Load**", 1)[1].split("\n- **", 1)[0]
@@ -311,6 +311,54 @@ class Sweep(unittest.TestCase):
         self.assertIn("every batch that depends on one of them", out)
         self.assertIn("with its `Work:` line", out)
         self.assertIn("`blocked by B<n>`", out)
+
+    def checklist(self):
+        return section(design("SWEEP.md"), "Usability")
+
+    def step(self, n, title):
+        steps = design("SWEEP.md").split("\n## Steps\n", 1)[1]
+        return steps.split("\n%d. **%s**" % (n, title), 1)[1].split("\n%d. " % (n + 1), 1)[0]
+
+    def item(self, name):
+        return self.checklist().split("- **%s**" % name, 1)[1].split("\n- **", 1)[0].split("\n\n", 1)[0]
+
+    def test_a_sweep_answers_every_rule_for_the_pages_its_files_render(self):
+        self.assertIn("eleven rules", self.checklist())
+        self.assertIn("every page the files in scope render", self.checklist())
+        self.assertIn("Usability", self.step(6, "Read for what the scanner cannot see"))
+
+    def test_only_a_presentation_defect_of_a_planned_rule_is_fixed(self):
+        fixed, listed = self.item("fixed"), self.item("listed")
+        self.assertIn("`Status: planned`", fixed)
+        self.assertIn("`presentation:`", fixed)
+        self.assertIn("`behaviour:`", listed)
+        self.assertIn("`/ai-slop-design audit`", listed)
+        self.assertIn("`Status: report-only`", listed)
+        self.assertIn("unfixed", listed)
+
+    def test_a_usability_fix_leaves_every_string_handler_prop_and_data_call(self):
+        fixed = self.item("fixed")
+        for kept in ("string", "link", "field", "handler", "prop", "data call"):
+            self.assertIn(kept, fixed)
+        self.assertIn("Content, behaviour and accessibility stay as they were", self.step(5, "Fix"))
+
+    def test_a_usability_hit_is_settled_by_its_rule_not_fixed_as_a_reflex(self):
+        self.assertIn("category `usability`", self.checklist())
+        self.assertIn("category `usability`", self.step(4, "Judge"))
+        self.assertIn("usability hits", self.step(3, "Scan"))
+
+    def test_the_report_has_a_usability_line_with_fixed_listed_and_not_judged(self):
+        self.assertRegex(self.checklist(), r"`Usability: \d+ defects? fixed, \d+ listed; \d+ answers not judged: ")
+        self.assertIn("usability line", self.step(10, "Report"))
+        self.assertIn("usability line", design("SWEEP.md").rsplit("**Completion.**", 1)[1])
+
+    def test_a_batch_sweep_works_the_usability_findings_it_holds_and_no_other(self):
+        batch = section(design("SWEEP.md"), "Batch")
+        read = batch.split("- **Read and copy**", 1)[1].split("\n- **", 1)[0]
+        self.assertIn("usability findings", read)
+        self.assertIn("checklist is not answered", read)
+        judge = batch.split("- **Judge**", 1)[1].split("\n- **", 1)[0]
+        self.assertIn("category `usability`", judge)
 
 
 class Pointers(unittest.TestCase):

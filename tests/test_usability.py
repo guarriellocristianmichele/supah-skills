@@ -194,7 +194,7 @@ class Audit(unittest.TestCase):
     def test_the_worker_answers_every_rule_with_evidence_and_never_passes_what_only_a_page_shows(self):
         brief = self.brief()
         self.assertIn("`<skill dir>/USABILITY.md`", brief)
-        self.assertIn("each of its eleven rules", brief)
+        self.assertIn("answer every rule in it", brief)
         self.assertIn("evidence", brief)
         self.assertIn("`not judged` with `render not checked`, never `pass`", brief)
         self.assertIn("Usability exceptions", brief)
@@ -230,15 +230,15 @@ class Audit(unittest.TestCase):
 
     def test_the_usability_line_stands_under_the_first_line_and_leaves_complete_as_it_is(self):
         report = step("AUDIT.md", 9, "Report")
-        self.assertIn(REPORT_LINE, report)
-        self.assertLess(report.index("The first line is"), report.index(REPORT_LINE))
-        self.assertLess(report.index(REPORT_LINE), report.index("what the reconcile changed"))
-        self.assertLess(report.index(REPORT_LINE), report.index("one line per REFLEXES.md category"))
-        self.assertIn("directly under it", report)
+        lines = re.findall(r"^   \d+\. \*\*(.+?)\*\*(.*)$", report, re.M)
+        self.assertEqual([name for name, _ in lines[:5]], ["Coverage", "Usability", "Changes", "Usability rules", "Reflexes"])
+        self.assertIn("the first line", lines[0][1])
+        self.assertIn(REPORT_LINE, lines[1][1])
+        self.assertIn("directly under it", lines[1][1])
         self.assertIn("`not judged` never makes the report `PARTIAL`", report)
         self.assertIn("report-only", report)
         completion = design("AUDIT.md").split("**Completion.**", 1)[1]
-        self.assertIn("eleven rows in `usability.md`", completion)
+        self.assertIn("a row in `usability.md` for every rule", completion)
         self.assertIn("the usability line", completion)
 
     def test_every_rule_name_the_skill_writes_is_one_of_the_eleven(self):
@@ -296,7 +296,7 @@ class Sample(unittest.TestCase):
         self.assertEqual(tuple(reasons), REASONS)
         named = re.findall(r"([a-z ]+) \(/", REPORT_LINE.split("not judged:")[1])
         self.assertLessEqual({n.strip() for n in named}, set(REASONS))
-        for name in ("AUDIT.md", "UNREAD.md", "MEASURE.md", "USABILITY.md"):
+        for name in ("AUDIT.md", "RERUN.md", "UNREAD.md", "MEASURE.md", "USABILITY.md"):
             for reason in re.findall(r"`not judged` with `([^`]+)`", design(name)):
                 with self.subTest(file=name, reason=reason):
                     self.assertIn(reason, REASONS)
@@ -326,7 +326,7 @@ class Sample(unittest.TestCase):
     def test_unread_formats_answer_the_same_rules_on_the_pages_they_already_open(self):
         unread = design("UNREAD.md")
         brief = unread.split("Brief for an `unread:` row:", 1)[1].split("\n## ", 1)[0]
-        for name in ("`<skill dir>/USABILITY.md`", "`<skill dir>/MEASURE.md`", "each of its eleven rules",
+        for name in ("`<skill dir>/USABILITY.md`", "`<skill dir>/MEASURE.md`", "answer every rule in it",
                      "`not judged` with `render not checked`"):
             self.assertIn(name, brief)
         audit = section(unread, "In an audit")
@@ -343,7 +343,7 @@ class Rerun(unittest.TestCase):
     """A re-run audit answers again only what a trigger names, and closes the findings whose defect is gone (issue #112)."""
 
     def rerun(self):
-        return section(design("AUDIT.md"), "Usability on a re-run")
+        return design("RERUN.md")
 
     def part(self, name):
         return self.rerun().split("**%s.**" % name, 1)[1].split("\n\n**", 1)[0]
@@ -355,7 +355,7 @@ class Rerun(unittest.TestCase):
         triggers = self.rows(self.part("Triggers"))
         self.assertEqual(list(triggers), ["changed", "missing", "browser"])
         self.assertIn("since", triggers["changed"][0])
-        self.assertEqual(triggers["changed"][1], "all eleven rules")
+        self.assertEqual(triggers["changed"][1], "every rule")
         self.assertIn("a ledger older than the usability rules", triggers["missing"][0])
         self.assertIn("`worker failed`", triggers["missing"][0])
         for name in ("missing", "browser"):
@@ -385,9 +385,10 @@ class Rerun(unittest.TestCase):
         self.assertIn("no reflex", judge)
         self.assertRegex(judge, "`pending` row that already has usability findings")
         self.assertIn("reflexes are not judged again", step("AUDIT.md", 1, "Ledger"))
+        self.assertIn("`RERUN.md` (in this folder), which you read before step 4", step("AUDIT.md", 1, "Ledger"))
         for n, title in ((1, "Ledger"), (4, "Scan once"), (5, "Judge by surface"), (7, "Merge"), (8, "Render a sample")):
             with self.subTest(step=n):
-                self.assertIn("Usability on a re-run", step("AUDIT.md", n, title))
+                self.assertIn("RERUN.md", step("AUDIT.md", n, title))
 
     def test_a_finding_whose_defect_is_gone_closes_and_one_still_there_keeps_its_id(self):
         findings = self.part("Findings")
@@ -417,24 +418,24 @@ class Rerun(unittest.TestCase):
         self.assertIn("no earlier run opened", page)
 
     def test_answers_read_in_uncommitted_files_are_marked_and_read_again(self):
-        self.assertIn("`<sha>-dirty`", step("AUDIT.md", 7, "Merge").split("Write the usability answers", 1)[1])
+        self.assertIn("`<sha>-dirty`", step("AUDIT.md", 7, "Merge").split("- **Usability answers**", 1)[1])
         self.assertIn("any file of the surface has uncommitted changes", step("AUDIT.md", 7, "Merge"))
         self.assertIn("a row written `<sha>-dirty`", self.part("Triggers"))
 
     def test_the_rerun_line_counts_the_usability_answers_that_changed(self):
         report = step("AUDIT.md", 9, "Report")
-        line = report.split("On a re-run, the line after it", 1)[1].split("Then one line per usability rule", 1)[0]
+        line = report.split("**Changes**, on a re-run only", 1)[1].split("**Usability rules**", 1)[0]
         self.assertRegex(line, r"`usability answers: \d+ changed \(.*defect to pass.*\), \d+ added`")
         self.assertIn("the copy of `usability.md`", line)
 
-    def test_every_scanned_surface_ends_with_its_eleven_rows(self):
+    def test_every_scanned_surface_ends_with_a_row_for_every_rule(self):
         completion = design("AUDIT.md").split("**Completion.**", 1)[1].split("\n## ", 1)[0]
-        self.assertIn("every row of `inventory.md` that is `scanned@<sha>` has its eleven rows in `usability.md`", completion)
+        self.assertIn("every row of `inventory.md` that is `scanned@<sha>` has a row in `usability.md` for every rule", completion)
         self.assertIn("no row still meets `changed` or `missing`", completion)
 
     def test_the_ledger_and_the_unread_rows_name_the_same_way_to_close(self):
-        self.assertIn("Usability on a re-run", section(design("SKILL.md"), "Ledger"))
-        self.assertIn("Usability on a re-run", section(design("UNREAD.md"), "In an audit"))
+        self.assertIn("RERUN.md", section(design("SKILL.md"), "Ledger"))
+        self.assertIn("RERUN.md", section(design("UNREAD.md"), "In an audit"))
 
 
 class ScannerHits(unittest.TestCase):
@@ -500,7 +501,10 @@ class Plan(unittest.TestCase):
 
     def test_one_test_sorts_a_usability_finding(self):
         sort = step("PLAN.md", 3, "Sort")
-        self.assertIn("new words, props, state or a data call mean behaviour", sort)
+        test = "new words, props, state or a data call mean behaviour"
+        self.assertEqual([name for name in ("USABILITY.md", "PLAN.md", "SWEEP.md", "CRAFT.md") if test in design(name)],
+                         ["USABILITY.md"])
+        self.assertIn("the test in USABILITY.md, Findings", sort)
         self.assertIn("`table-as-cards` is always behaviour", sort)
         self.assertEqual(usability_rules()["table-as-cards"]["Cure"], "behaviour")
         # a lane takes every finding of its surface, so the behaviour test has to come first
@@ -510,7 +514,7 @@ class Plan(unittest.TestCase):
         sort = step("PLAN.md", 3, "Sort")
         aside = sort.split("- **behaviour**", 1)[0]
         self.assertIn("`Status: report-only`", aside)
-        self.assertIn("`nested-cards`", aside)  # under a scanner hit the rule has no `usability ·` prefix
+        self.assertIn("for a scanner hit, as the bare `<rule>`", aside)
         self.assertIn("stays `open`", aside)
         self.assertIn("in no batch", aside)
         completion = design("PLAN.md").split("**Completion.**", 1)[1].split("\n## ", 1)[0]
@@ -622,7 +626,7 @@ class Sweep(unittest.TestCase):
         return self.checklist().split("- **%s**" % name, 1)[1].split("\n- **", 1)[0].split("\n\n", 1)[0]
 
     def test_a_sweep_answers_every_rule_for_the_pages_its_files_render(self):
-        self.assertIn("eleven rules", self.checklist())
+        self.assertIn("every rule of `USABILITY.md`", self.checklist())
         self.assertIn("every page the files in scope render", self.checklist())
         self.assertIn("Usability", step("SWEEP.md", 6, "Read for what the scanner cannot see"))
 
@@ -648,7 +652,9 @@ class Sweep(unittest.TestCase):
 
     def test_only_a_presentation_defect_of_a_planned_rule_is_fixed(self):
         fixed, listed = self.item("fixed"), self.item("listed")
-        self.assertIn("`Status: planned`", fixed)
+        self.assertIn("the rule's own `Status:` in USABILITY.md is `planned`", fixed)
+        # the other sense of the word in this file: a batch waits to be worked
+        self.assertIn("the batch's own `Status:` in `plan.md` must be `planned`", section(design("SWEEP.md"), "Batch"))
         self.assertIn("`presentation:`", fixed)
         self.assertIn("`behaviour:`", listed)
         self.assertIn("`/ai-slop-design audit`", listed)
@@ -664,8 +670,6 @@ class Sweep(unittest.TestCase):
     def test_a_usability_hit_is_settled_by_its_rule_not_fixed_as_a_reflex(self):
         self.assertIn("category `usability`", self.checklist())
         self.assertIn("USABILITY.md, Scanner hits", self.checklist())
-        for rule in ScannerHits.HITS:
-            self.assertIn("`%s`" % rule, self.checklist())
         self.assertIn("scanner hits included", self.item("listed"))
         self.assertIn("category `usability`", step("SWEEP.md", 4, "Judge"))
         self.assertIn("usability hits", step("SWEEP.md", 3, "Scan"))
@@ -716,12 +720,10 @@ class Craft(unittest.TestCase):
         self.assertIn("reason", skip)
 
     def test_tasks_is_exempt_by_name_from_differing_from_the_reflex_answer(self):
-        self.assertIn("exempt", step("CRAFT.md", 4, "Tasks"))
-        for where, text in (("opening", design("CRAFT.md").split("\n## ", 1)[0]),
-                            ("check", step("CRAFT.md", 7, "Check the direction")),
-                            ("completion", design("CRAFT.md").rsplit("**Completion.**", 1)[1])):
-            with self.subTest(where):
-                self.assertRegex(text, r"Tasks[^.]*exempt")
+        self.assertIn("The Tasks notes are exempt from the reflex answer", step("CRAFT.md", 4, "Tasks"))
+        self.assertEqual(design("CRAFT.md").count("exempt"), 1)
+        self.assertIn("The layout differs around a table the Tasks notes ask for",
+                      step("CRAFT.md", 7, "Check the direction"))
 
     def test_the_build_follows_the_tasks_notes(self):
         self.assertIn("Tasks notes", step("CRAFT.md", 8, "Build"))
@@ -729,14 +731,14 @@ class Craft(unittest.TestCase):
 
     def test_the_finished_page_answers_every_rule_and_only_the_brief_excuses_a_defect(self):
         look = step("CRAFT.md", 10, "Look")
-        self.assertIn("eleven rules of `USABILITY.md`", look)
+        self.assertIn("every rule of `USABILITY.md`", look)
         self.assertIn("every `defect` is fixed", look)
         self.assertIn("whatever the rule's `Status:`", look)
         self.assertIn("only when an explicit line in the brief", look)
 
     def test_a_restyle_fixes_presentation_and_lists_behaviour(self):
         rule = self.restyle("Usability")
-        self.assertIn("`nested-cards` scanner hits included", rule)
+        self.assertIn("scanner hits included", rule)
         self.assertIn("whatever the rule's `Status:`", rule)
         self.assertNotIn("report-only", rule)
         self.assertIn("`presentation:`", rule)
@@ -805,6 +807,25 @@ class Readmes(unittest.TestCase):
 
 
 class Pointers(unittest.TestCase):
+    def test_the_agent_files_leave_the_number_of_rules_and_the_scanners_two_to_usability_md(self):
+        for name in ("SKILL.md", "AUDIT.md", "RERUN.md", "UNREAD.md", "SWEEP.md", "CRAFT.md", "PLAN.md", "PUBLISH.md"):
+            with self.subTest(name):
+                self.assertNotRegex(design(name), "eleven")
+                self.assertNotIn("`nested-cards`", design(name))
+        self.assertNotIn("eleven", doc("skills", "supah-help", "SKILL.md"))
+
+    def test_the_usability_route_clears_after_every_command_that_leaves_its_state_on_disk(self):
+        for name in ("SKILL.md", "README.md"):
+            text = doc("skills", "supah-help", name)
+            routes = re.findall(r"`/ai-slop-design publish` → (.{0,14})`/to-spec`", text)
+            self.assertTrue(routes)
+            self.assertEqual(set(routes), {"`/clear` → "})
+
+    def test_the_glossary_tells_the_three_planned_apart(self):
+        entry = doc("GLOSSARY.md").split("\n**Planned**:\n", 1)[1].split("\n**", 1)[0]
+        for sense in ("a _rule_", "a _finding_", "a _batch_"):
+            self.assertIn(sense, entry)
+
     def test_reflexes_names_the_usability_rules_in_one_line(self):
         lines = [line for line in design("REFLEXES.md").splitlines() if "USABILITY.md" in line]
         self.assertEqual(len(lines), 1)
@@ -812,9 +833,7 @@ class Pointers(unittest.TestCase):
 
     def test_categories_carry_the_exceptions(self):
         exceptions = dict(re.findall(r"^- (.+?): (.+)$", section(design("CATEGORIES.md"), "Usability exceptions"), re.M))
-        self.assertEqual(set(exceptions), {"Shop listings", "Native apps", "Feeds"})
-        self.assertIn("load more", exceptions["Shop listings"])
-        self.assertIn("how many are loaded and how many there are", exceptions["Shop listings"])
+        self.assertEqual(set(exceptions), {"Native apps", "Feeds"})
         self.assertIn("`lost-state`", exceptions["Native apps"])
         self.assertIn("back keeps the place", exceptions["Native apps"])
         self.assertIn("`missing-pagination`", exceptions["Feeds"])

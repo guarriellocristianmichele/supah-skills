@@ -41,7 +41,7 @@ A list in a development environment is often empty, and a page without records c
 
 A defect that the page or the source already shows stands in both cases. The short list is no ground for `n/a` or for a `content` keep reason: those rest on a limit the source shows.
 
-Once the pages of the run have been opened, ask once with options about every such list together: the address of an environment with realistic data; the user fills this one and says when; or go on without. With one of the first two, open those pages again and measure them. The data is the user's to make: create, edit or delete no record, and run no seeder.
+Once the pages of the run have been opened, ask once with options about every such list together: the address of an environment with realistic data (recommended: the rules that wait are answered there, in this run); the user fills this one and says when (the same, on these pages); or go on without (those rules stay `not judged`, and the report says why). With one of the first two, open those pages again and measure them. The data is the user's to make: create, edit or delete no record, and run no seeder.
 
 ## Findings
 

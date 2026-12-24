@@ -23,3 +23,21 @@ Measured from 2026-12-24 for ADR 0030 and issue #118. Each reader of `designscan
 - The time added is mostly reading the imports of every file, which units by directory never needed. Only a file that names `createRouter` or `addRoute`, and what is followed from it, is parsed.
 
 **Limits.** A table that Vue Router 5 makes from files (`vue-router/auto-routes`) has nothing in code to read, so the project keeps its directories. So does one on Vue Router 3, which has no `createRouter`. Pages found with `import.meta.glob` are unread. A component the app's frame (`App.vue`) shares with a single page is in that page's surface, since the frame is no route. A repository with several apps gives one inventory that mixes them; run it per app.
+
+## Laravel
+
+| app | commit | folder | declared | read | unread | wrong | surfaces | before | after |
+|---|---|---|---|---|---|---|---|---|---|
+| BookStackApp/BookStack | 173fd86 | `.` | 116 | 115 | 1 | 0 | 104 | 8.06 s | 8.29 s |
+| firefly-iii/firefly-iii | 0c0fd18 | `.` | 191 | 181 | 10 | 0 | 161 | 6.67 s | 7.90 s |
+| monicahq/monica | 6dae636 | `.` | 212 | 212 | 0 | 0 of the 31 compared | 165 | 14.83 s | 15.82 s |
+
+- Unread by reason: BookStack has one `dynamic page` (`/settings/{category}` builds the view's name from its parameter). Firefly III has six `dynamic page` (its reports come from a class that a factory names while the app runs), two `page not found` (`/debug/api-test` and `/v2/jscript/variables` name a view that has no file) and two `handler not found` (a controller of the Passport package, and a method that the controller does not have). `dynamic path` occurs in none.
+- **Declared** is here the pages read plus the unread routes, so Firefly's two routes without a handler in the project count although nobody can say from the source that they show a page. The three apps declare 154, 282 and 267 routes that answer GET. The rest show no page: JSON, redirects, files, plain text, and templates rendered into one of these. For BookStack and Firefly III that rest was compared as well.
+- Monica was read by hand only in `routes/auth.php` and `routes/administrator.php`, 31 pages, all as in the inventory. The 181 pages of `routes/web.php` were not compared with anything.
+- Where the hand-read table and the inventory differ on purpose: a view in `errors/` is no page unless the fallback route shows it (seven routes of Firefly III name one next to their page or their download), and a view rendered to a string inside another page is a file of that surface, not an entry (two routes).
+- Before, all three went by directory: 61, 101 and 77 units, none of them a page.
+- Layouts, includes and Blade components are not followed yet, so 590 of 698, 460 of 622 and 426 of 594 files are in `shared`.
+- The machine was doing other work during these runs, and the times of one command vary by up to 60%. Nearly all of the time is the scan of every PHP file for markup, which was there before.
+
+**Limits.** Routes that a package registers are not looked for: Fortify's and Passport's pages, or those a theme adds while the app runs (BookStack). View paths other than `resources/views`, set in `config/view.php`, are not read. A page that a package's class renders is a `dynamic page`.

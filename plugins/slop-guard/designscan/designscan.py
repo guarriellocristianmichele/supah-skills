@@ -13,18 +13,18 @@
   designscan.py surfaces [ROOT] [--out FILE]
       Inventory of surfaces as JSON: the framework detected from package.json (Next.js, Nuxt,
       SvelteKit, Astro, react-router, Vue Router) and composer.json (Laravel, whose routes stand
-      next to those of a JavaScript router), each route with the files only it reaches, the
-      shared unit (files reached by several routes or by none), or units by directory when not one
-      route could be read. Routes come from the place of files, or from the table the code declares
-      (Vue Router, Laravel's route files). Nothing of the project is run. Routes that show one page are one unit, with all of
-      them in its routes; unread_routes lists each declared route that could not be read, with file,
-      line and reason, and what only it reaches is in the shared unit, under unreached. Imports are
-      followed through the path aliases of tsconfig.json or jsconfig.json too, and of a config it
-      extends inside ROOT. Every frontend file is in exactly one unit; a plain PHP file is listed only
-      when it has markup, a UI class (Filament, Livewire, a view component) or a hit. With --out the
-      JSON goes to FILE and one line is printed: surfaces, shared units, frontend files, the framework,
-      the routes not read and the unread formats. Those views are in no unit: unread counts them by
-      extension, unread_files lists them.
+      next to those of a JavaScript router), each route with the files only it reaches, the shared
+      unit (files reached by several routes or by none), or units by directory when not one route
+      could be read. Routes come from the place of files, or from the table the code declares (Vue
+      Router, Laravel's route files). Nothing of the project is run. Routes that show one page are
+      one unit, with all of them in its routes; unread_routes lists each declared route that could
+      not be read, with file, line and reason, and what only it reaches is in the shared unit, under
+      unreached. Imports are followed through the path aliases of tsconfig.json or jsconfig.json
+      too, and of a config it extends inside ROOT. Every frontend file is in exactly one unit; a
+      plain PHP file is listed only when it has markup, a UI class (Filament, Livewire, a view
+      component) or a hit. With --out the JSON goes to FILE and one line is printed: surfaces,
+      shared units, frontend files, the framework, the routes not read and the unread formats. Those
+      views are in no unit: unread counts them by extension, unread_files lists them.
   designscan.py --surfaces INVENTORY --out HITS [--keep FILE]
       Scan every file of the inventory in one run, write the results grouped by unit to HITS
       and print a summary per unit, the unread formats and the duplication groups. A report, not a

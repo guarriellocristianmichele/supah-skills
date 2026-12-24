@@ -139,7 +139,7 @@ class App:
         """The major version of a package the project depends on, the one it is locked to first, or None."""
         locked = _object(self._json("composer.lock"), "packages", list)
         written = next((p.get("version") for p in locked if isinstance(p, dict) and p.get("name") == package), None)
-        majors = re.findall(r"(?<![\w.])v?(\d{1,3})", written or str(self.packages.get(package, "")))
+        majors = re.findall(r"(?<![\w.])v?(\d{1,3})", str(written or self.packages.get(package, "")))
         return int(max(majors, key=int)) if majors else None
 
 

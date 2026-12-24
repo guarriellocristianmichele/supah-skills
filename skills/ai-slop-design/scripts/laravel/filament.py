@@ -15,7 +15,7 @@ from laravel.app import DEEPEST, bare
 from laravel.handlers import MOST_FOLLOWED, Body, argument, called, calls, of_method, own_method
 from laravel.php import MEMBER_OF, Expr
 from laravel.returns import returned_exprs
-from laravel.words import plural, plural_studly, singular
+from laravel.words import kebab, plural, plural_studly, singular
 
 # What a page shows. files: of its classes, the one that stands for its surface first. beside: what its code does not
 # name. reason: why its classes are not known, or None.
@@ -343,7 +343,7 @@ class _Panel:
         if found and not parameter:
             model = self.said(found, ("getModel",), "model").text
             parameter = _before(_short(found), "Resource") if model == "" else model and model.rpartition("\\")[2]
-        return Parent(found, parameter and _kebab(singular(parameter), "_"), named.at)
+        return Parent(found, parameter and kebab(singular(parameter), "_"), named.at)
 
     def slug(self, cls):
         """The Said of the last part of an address, written or made from the name of the class."""
@@ -393,13 +393,8 @@ def _before(text, last):
     return text.rpartition(last)[0] if last in text else text
 
 
-def _kebab(name, joint="-"):
-    """OrderLine is order-line, SMS is s-m-s."""
-    return re.sub(r"(?<=.)(?=[A-Z])", joint, name[:1].upper() + name[1:]).lower()
-
-
 def _slug(name):
-    return _kebab(name).replace("_", "-").strip("-")
+    return kebab(name).replace("_", "-").strip("-")
 
 
 def _join(*parts):

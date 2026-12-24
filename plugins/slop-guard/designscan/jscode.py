@@ -52,10 +52,10 @@ TOKEN = re.compile(
 REGEX = re.compile(r"/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\[\n])+/\w*")
 CHUNK = re.compile(r"(?:[^`\\$]|\\.|\$(?!\{))+", re.S)
 TAG = re.compile(r"<\s*(?:(?=>)|(?P<name>[^\W\d][\w$.:-]*|\$[\w$.]*)"  # and not the type parameters of `<T,>(a: T) => a`
-                 r"(?:<[^<>]*(?:<[^<>]*>[^<>]*)*>)?(?!\s*[,=]|\s+extends\s)(?=[\s/>{]))")
+                 r"(?:<[^<>]{0,500}(?:<[^<>]{0,500}>[^<>]{0,500}){0,9}>)?(?!\s*[,=]|\s+extends\s)(?=[\s/>{]))")
 ATTRIBUTE = re.compile(r"""(?P<attribute>[\w$][\w$:.-]*)|(?P<text>"[^"]*"|'[^']*')|(?P<punct>[={])|(?P<ends>/>|>)""")
 TEXT = re.compile(r"[^<{]+")
-CLOSING = re.compile(r"</\s*([\w$.:-]*)[^<>]*>")
+CLOSING = re.compile(r"</\s*([\w$][\w$.:-]*)?")  # its `>` is looked for apart: no two parts here can match one character
 ESCAPE = re.compile(r"\\(?:u\{([0-9a-fA-F]{1,6})\}|u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2})|(\r\n|.))", re.S)
 ESCAPED = {"n": "\n", "t": "\t", "r": "\r", "b": "\b", "f": "\f", "v": "\v", "0": "\0", "\n": "", "\r\n": ""}
 ASSIGNS = re.compile(r"[^=!<>]*=")
@@ -196,7 +196,7 @@ class Module:
         inside = []  # the bracket each token is in
         waiting = {")": 0, "]": 0, "}": 0, "`": 0, "</": 0}
         filled = set()  # the elements whose opening tag has ended: what follows is their children
-        ends = {m.group(1): m.start() for m in CLOSING.finditer(text)} if not self.typed else {}
+        ends = {m.group(1) or "": m.start() for m in CLOSING.finditer(text)} if not self.typed else {}
 
         def add(kind, start, end):
             tokens.append(Token(kind, text[start:end], start, end))
@@ -239,9 +239,13 @@ class Module:
                 continue
             if tag is not None and not (among and text[i] == "{"):
                 m = (CLOSING if among else ATTRIBUTE).match(text, i)
+                end = m.end() if m else i
+                if among and m:
+                    end = text.find(">", end, end + 200) + 1
+                    m = m if end else None
                 if among and m or m and m.group("ends") == "/>":
                     close("</")
-                    add("tag", i, m.end())
+                    add("tag", i, end)
                 elif m and m.group("ends"):
                     if ends.get(tokens[tag + 1].text if tokens[tag + 1:] else "", -1) < i:
                         m = None  # nothing closes it: a type parameter
@@ -254,7 +258,7 @@ class Module:
                         opened.append(len(tokens) - 1)
                         waiting["}"] += 1
                 if m:
-                    i = m.end()
+                    i = end
                     continue
                 if not among:  # no element after all
                     opened.pop()

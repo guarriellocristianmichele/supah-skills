@@ -10,6 +10,7 @@ import blade
 from frontend import pascal
 from inside import below
 from laravel.app import Scope
+from laravel.filament import is_linked
 from laravel.handlers import Body, argument, of_method
 from laravel.php import MEMBER_OF, Expr, Source
 from laravel.returns import returned_exprs
@@ -66,6 +67,9 @@ class Reach:
         render() gives or Laravel's convention gives a view component, what the templates in its strings lead to, and
         the classes it uses."""
         found, seen, family = set(), set(), list(self.app.lineage(cls))
+        scope, drawn = not self.app.method(cls, "render") and self.app.property(cls, "view") or (None, None)
+        if drawn:  # by a class of Filament, which every page, widget and field extends
+            found |= self._views([scope.values(drawn)])
         for name in {name for each in family for name in each.methods}:
             body = of_method(self.app, cls, name)
             if body:
@@ -143,8 +147,8 @@ class Reach:
         return {next((p for p in places if p in self.files), None)} - {None}
 
     def _classes(self, source):
-        """The files of the classes that the code of a file uses. An import alone is no use, and a controller is named
-        to link to its routes."""
+        """The files of the classes that the code of a file uses. An import alone is no use, and a controller and a page
+        or resource of Filament are named to link to them."""
         names, i = set(), 0
         while i < len(source.tokens):
             word, before = source.text(i), source.text(i - 1)
@@ -155,4 +159,5 @@ class Reach:
                     (source.text(i + 1) != "(" or before.lower() == "new"):
                 names.add(source.resolve(word))
             i += 1
-        return set().union(*(self.class_named(name) for name in names if "\\Controllers\\" not in name))
+        return set().union(*(self.class_named(name) for name in names
+                              if "\\Controllers\\" not in name and not is_linked(self.app, name)))

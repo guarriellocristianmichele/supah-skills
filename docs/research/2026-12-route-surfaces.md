@@ -19,7 +19,7 @@ Measured from 2026-12-24 for ADR 0030 and issue #118. Each reader of `designscan
 
 - Unread by reason: none for any reason (`dynamic path`, `dynamic page`, `handler not found`, `page not found`). The three tables are plain, so the forms that end as unread are covered by the tests alone.
 - Before, all three went by directory: 13, 38 and 68 units, none of them a page.
-- What the tables hold: pages behind two or three addresses, children with absolute paths, a parent whose child sits at its own address (Uptime Kuma), a parent that redirects and still draws its children, redirects written as methods, and commented-out components above the live ones (Vikunja). None has an alias or named views; the fixture app and the tests have both.
+- What the tables hold: pages behind two or three addresses, children with absolute paths, a parent whose child sits at its own address (Uptime Kuma), a parent that redirects and still draws its children, redirects written as methods, and commented-out components above the live ones (Vikunja). None has an alias or named views; the tests have both.
 - The time added is mostly reading the imports of every file, which units by directory never needed. Only a file that names `createRouter` or `addRoute`, and what is followed from it, is parsed.
 
 **Limits.** A table that Vue Router 5 makes from files (`vue-router/auto-routes`) has nothing in code to read, so the project keeps its directories. So does one on Vue Router 3, which has no `createRouter`. Pages found with `import.meta.glob` are unread. A component the app's frame (`App.vue`) shares with a single page is in that page's surface, since the frame is no route. A repository with several apps gives one inventory that mixes them; run it per app.
@@ -128,3 +128,22 @@ The same three apps with what a page's template leads to, before (the readers of
 - The machine was doing other work during these runs: another set of five gave solidtime 2.03 s and 2.08 s.
 
 **Limits.** Seven more pages of each app (login, register, password reset and the like) belong to routes of the Fortify package and stay in `shared` as `unreached`. A page name is looked up as the server writes it, so one that `resolve` or `Inertia::transformComponentUsing` changes is found only when a file has the written name; with a `transform` in `pages` every name is a `dynamic page`. The root template is the `$rootView` of `HandleInertiaRequests`, else `app`; a `rootView()` method that chooses one is not followed.
+
+## Filament
+
+| app | Filament | commit | folder | declared | read | unread | wrong | surfaces | before | after |
+|---|---|---|---|---|---|---|---|---|---|---|
+| filamentphp/demo | 5.12.3 | 0ae999b | `.` | 52 | 51 | 1 | 0 | 21 | 1.34 s | 2.26 s |
+| pelican/panel | 5.12.7 | 889c8cb | `.` | 82 | 78 | 4 | 0 | 33 | 9.03 s | 13.67 s |
+| ploi/roadmap | 5.12.7 | c711942 | `.` | 54 | 48 | 6 | 0 | 28 | 4.34 s | 5.12 s |
+
+- Unread by reason: `handler not found` for five Livewire components and package controllers named as the handler of a route (`/form` of the demo, `/installer` of Pelican, three of Roadmap); `dynamic page` for the OAuth callback of Pelican and three sitemaps of Roadmap; `dynamic path` for `ListLogs` and `ViewLogs` of Pelican, whose address the package class they extend takes from the configuration. Of the panels alone, the two last are the only pages without a name.
+- **Checked.** The script compared the pages of the panels: 51, 77 and 31 addresses, each with the class of its resource and its own. The slugs in its table are the hand-read ones, the paths below them those that `getPages()` writes. The rest of the routes are Laravel's own and were not compared here.
+- The slug derivation was read in the source of Filament 5.12.7, 4.17.7 and 3.3.62. No app here is on version 3 or 4, so their rules rest on that reading and on the tests. The plural agrees with all 354 pairs in the English test of doctrine/inflector, and the singular too.
+- Two more apps, whose resources lie in one flat folder, NativePHP/nativephp.com (e137139) and solidtime (b4ee40a), gave 53 of 53 and 44 of 44 addresses. Their slugs were derived by a second implementation of the rules and not by hand.
+- What the apps hold: two and three panels, with tenants and without, a panel at the root, resources in folders of their own and in groups, relation managers, and pages to sign in with a class of the project. None has a cluster or a nested resource; the tests have both.
+- One class is in `shared` that a reader may look for in its resource: `EditItem` of Roadmap, because the page of another resource extends it.
+- Before, all three went by directory: 25, 47 and 29 units, none of them a page. After, 38 of 177, 206 of 375 and 114 of 187 files are in `shared`, 25, 145 and 92 of them `unreached`: in Pelican the scripts that Filament publishes to `public/` and forms that a service picks while the app runs, in Roadmap its Livewire components.
+- The machine was doing other work during these runs, and the times of one command vary by up to 40%.
+
+**Limits.** Pages that a package brings are not looked for: Filament's own login, profile and dashboard when no class of the project extends them, and what a plugin of a package registers. So the widgets of a panel that uses the package's dashboard are `unreached`. A panel is read only in a class that extends `PanelProvider` and is registered in the project. A resource registered with a configuration of its own (`X::make('key')`) is read as the plain resource. An address computed at run time is a `dynamic path`. Another resource or page that a class names is taken for a link, so a form borrowed through the resource that owns it stays with that resource. The theme of a panel (`viteTheme`) leads nowhere.

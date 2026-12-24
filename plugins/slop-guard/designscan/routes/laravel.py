@@ -1,6 +1,7 @@
-"""Laravel: the routes its route files declare, each with the Blade templates or the page of Inertia its handler shows,
-and what those lead to. What the source says is read by the laravel package; here it becomes a Found. Stdlib only."""
-from laravel import routing, views
+"""Laravel: the routes its route files declare and the pages of its Filament panels, each with the Blade templates, the
+page of Inertia or the classes it shows, and what those lead to. What the source says is read by the laravel package;
+here it becomes a Found. Stdlib only."""
+from laravel import filament, routing, views
 from laravel.app import App
 from laravel.inertia import Pages
 from laravel.reach import Reach
@@ -19,10 +20,14 @@ def read(project):
     inertia = Pages(app, project)
     shown, unread = [], []
     named = []  # (Declared, its pages, those beside them, the reasons why some are not read)
-    for route in routing.read(app):
+    declared = routing.read(app)
+    own = {(route.domain, route.path) for route in declared if route.path is not None}
+    declared += [route for route in filament.read(app) if (route.domain, route.path) not in own]  # registered first
+    for route in declared:
         shows = _templates(app, files, inertia, route)
         if shows:
-            named.append((route, *(shows if route.path is not None else ([], [], ["dynamic path"]))))
+            unknown = [], [], [getattr(route.handler, "reason", None) or "dynamic path"]
+            named.append((route, *(shows if route.path is not None else unknown)))
     names = routing.names(route for route, *_ in named)
     for route, pages, beside, reasons in named:
         name = names.get((route.domain, route.path), route.written)
@@ -68,6 +73,11 @@ def _templates(app, files, inertia, route):
     """(the templates and the pages of Inertia a route shows, the templates that its handler puts into them, the reasons
     why some are not read), or None for a route that shows no page."""
     handler = route.handler
+    if handler == routing.LEADS_AWAY:
+        return None
+    if isinstance(handler, filament.Screen):
+        pages = [f for f in dict.fromkeys(handler.files) if f in files]
+        return pages, [f for f in handler.beside if f in files], [] if pages else [handler.reason or "page not found"]
     if isinstance(handler, routing.Shows):
         shown = views.Shown(component([handler.view], handler.scope) if route.verb == "inertia" else
                             handler.scope.values(handler.view), views.NOTHING)

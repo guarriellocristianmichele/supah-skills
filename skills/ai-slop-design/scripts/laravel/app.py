@@ -28,13 +28,13 @@ class App:
         self.root = root
         self._folders, self._sources = {}, {}
         self.constants = {}  # (the class asked, the one that holds it, name) -> the Values it was read as
-        composer = self._composer()
-        self.packages = _object(composer, "require").keys()  # the names of those the project depends on
+        composer = self._json("composer.json")
+        self.packages = _object(composer, "require")  # {name: version} of those the project depends on
         self.psr4 = self._psr4(_object(_object(composer, "autoload"), "psr-4").items())
 
-    def _composer(self):
+    def _json(self, path):
         try:
-            return json.loads(self._read("composer.json"))
+            return json.loads(self._read(path))
         except (ValueError, RecursionError):
             return {}
 
@@ -117,6 +117,30 @@ class App:
     def method(self, cls, name):
         """The Method of a class, its own or inherited, or None."""
         return next((c.methods[name.lower()] for c in self.lineage(cls) if name.lower() in c.methods), None)
+
+    def property(self, cls, name):
+        """(the Scope it is read in, its Expr or None without a value) of a property of a class, its own or inherited, or
+        None."""
+        for owner in self.lineage(cls):
+            if name in owner.properties:
+                default = owner.properties[name]
+                return Scope(self, owner.source, default, cls, owner), default
+        return None
+
+    def base(self, cls):
+        """The full name of the nearest ancestor that is not in the project, or None."""
+        name = None
+        for each in self.lineage(cls):
+            if each.name == cls.name or each.name == name:  # its traits stand between
+                name = each.parent
+        return name
+
+    def version(self, package):
+        """The major version of a package the project depends on, the one it is locked to first, or None."""
+        locked = _object(self._json("composer.lock"), "packages", list)
+        written = next((p.get("version") for p in locked if isinstance(p, dict) and p.get("name") == package), None)
+        majors = re.findall(r"(?<![\w.])v?(\d{1,3})", written or str(self.packages.get(package, "")))
+        return int(max(majors, key=int)) if majors else None
 
 
 class Scope:
@@ -245,12 +269,8 @@ class Scope:
         return self._variables[name]
 
     def _property(self, name, depth):
-        for cls in self.app.lineage(self.cls) if self.cls else ():
-            if name in cls.properties:
-                default = cls.properties[name]
-                scope = default and Scope(self.app, cls.source, default, self.cls, cls)
-                return scope.values(default, depth) if scope else UNKNOWN
-        return UNKNOWN
+        scope, default = self.cls and self.app.property(self.cls, name) or (None, None)
+        return scope.values(default, depth) if default else UNKNOWN
 
     def _constant(self, name, constant, depth):
         name = self.class_named(name)
@@ -287,10 +307,10 @@ class Scope:
         return Values(tuple("%s/%s/%s" % (ROOT, folder, s.lstrip("/")) for s in below.strings), below.whole)
 
 
-def _object(value, key):
-    """The object that JSON holds under key, empty when there is none."""
+def _object(value, key, kind=dict):
+    """The object, or the list, that JSON holds under key, empty when there is none."""
     found = value.get(key) if isinstance(value, dict) else None
-    return found if isinstance(found, dict) else {}
+    return found if isinstance(found, kind) else kind()
 
 
 def union(parts):

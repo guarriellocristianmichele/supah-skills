@@ -139,6 +139,11 @@ class Rules(unittest.TestCase):
                     self.assertRegex(rest, "rests? on judgment|evidence is thin")
         self.assertIn("evidence is thin", usability_rules()["nested-cards"]["Source"])
 
+    def test_the_readings_the_sample_left_open_are_settled_in_the_rules(self):
+        rules = usability_rules()
+        self.assertIn("one control and its label is a field", rules["nested-cards"]["Matches"])
+        self.assertIn("the number of records", rules["missing-pagination"]["Matches"])
+
     def test_the_note_follows_the_rules_with_the_merged_pair_under_flat_hierarchy(self):
         self.assertEqual(re.findall(r"^## \d+\. (.+)$", note(), re.M), list(RULES))
         self.assertEqual(re.findall(r"^\| \d+ ([a-z-]+) \|", note(), re.M), list(RULES))
@@ -159,6 +164,17 @@ class Audit(unittest.TestCase):
             for answer in ANSWERS:
                 with self.subTest(where=where, answer=answer):
                     self.assertIn("`%s`" % answer, text)
+
+    def test_a_rule_broken_at_one_width_is_a_defect_that_names_the_width(self):
+        defect = section(design("USABILITY.md"), "Answers").split("- `defect`: ", 1)[1].split("\n", 1)[0]
+        self.assertIn("one width", defect)
+        self.assertIn("names the width", defect)
+
+    def test_a_run_without_keep_lines_passes_no_keep_file(self):
+        keep = section(design("SKILL.md"), "Ledger").split("\n- `keep.tsv`: ", 1)[1].split("\n", 1)[0]
+        for where, text in (("ledger", keep), ("merge", step(7, "Merge"))):
+            with self.subTest(where):
+                self.assertRegex(text, r"drop `--keep`[^.]* while the file does not exist")
 
     def brief(self):
         """What a worker is told about usability, inside step 5's quoted brief."""
@@ -183,6 +199,7 @@ class Audit(unittest.TestCase):
             self.assertIn("`missing-sort` and `missing-pagination`", text)
             self.assertIn("`API: supports it`", text)
             self.assertIn("`API: needs <change>`", text)
+            self.assertIn("`API: not read, <where the call is>`", text)
 
     def test_the_ledger_holds_one_row_per_surface_and_rule_and_a_defect_is_also_a_finding(self):
         self.assertIn("`%s`" % ROW, self.ledger())
@@ -497,7 +514,8 @@ class Plan(unittest.TestCase):
         fmt = self.format()
         self.assertIn("`behaviour`", fmt.split("- **Heading**", 1)[1].split("\n", 1)[0])
         api = fmt.split("- **API**: ", 1)[1].split("\n", 1)[0]
-        for form in ("behaviour batches only", "`supports it`", "`needs <change>`", "`none needed`"):
+        for form in ("behaviour batches only", "`supports it`", "`needs <change>`", "`not read, <where the call is>`",
+                     "`none needed`"):
             self.assertIn(form, api)
         block = fmt.split(" · behaviour · ", 1)[1].split("\n## ", 1)[0]
         keys = re.findall(r"^([A-Z][A-Za-z-]+):", block, re.M)

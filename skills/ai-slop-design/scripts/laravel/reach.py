@@ -10,11 +10,11 @@ import blade
 from frontend import pascal
 from inside import below
 from laravel.app import Scope
-from laravel.filament import is_linked
+from laravel.filament import is_linked, kind
 from laravel.handlers import Body, argument, of_method
 from laravel.php import MEMBER_OF, Expr, Source
-from laravel.returns import returned_exprs
-from laravel.views import named, shown
+from laravel.returns import returned_exprs, views_of
+from laravel.views import drawn, named, shown
 from laravel.words import kebab
 
 # a directive -> the places of its arguments that name a view
@@ -38,7 +38,7 @@ class Reach:
         self.app, self.files, self.livewire = app, set(files), livewire
         folders = [posixpath.dirname(f) for f in files if VITE_CONFIG.fullmatch(posixpath.basename(f))]
         self._vite_roots = ["", *folders]
-        self._components = next((n for n, folders in app.psr4 if "app" in folders), "App\\") + "View\\Components\\"
+        self._components = app.namespaces[0] + "View\\Components\\"
 
     def edges(self, read):
         """{file: the files it leads to} for each template and PHP file. read(file): its text."""
@@ -76,13 +76,14 @@ class Reach:
         render() gives or Laravel's convention gives a view component, what the templates in its strings lead to, and
         the classes it uses."""
         found, seen, family = set(), set(), list(self.app.lineage(cls))
-        scope, drawn = not self.app.method(cls, "render") and self.app.property(cls, "view") or (None, None)
-        if drawn:  # by a class of Filament, which every page, widget and field extends
-            found |= self._views([scope.values(drawn)])
+        if not self.app.method(cls, "render"):  # by a class of Filament, which every page, widget and field extends
+            found |= self._views([drawn(self.app, cls, "getView", "view")])
+            if kind(self.app, cls):
+                found |= self._views([drawn(self.app, cls, "getLayout", "layout")])
         for name in {name for each in family for name in each.methods}:
             body = of_method(self.app, cls, name)
             if body:
-                found |= self._views(named(self.app, body, seen))
+                found |= self._views(named(self.app, body, self.livewire.view, seen))
                 found |= self._rendered(body) if name == "render" else set()
         if not found and cls.name.startswith(self._components):
             words = cls.name[len(self._components):].split("\\")
@@ -130,7 +131,7 @@ class Reach:
         if classes:
             return set().union(*map(self.of_class, classes))
         code = Expr(source, 0, len(source.tokens))
-        return self._views(named(self.app, Body(Scope(self.app, source, code), code, ())))
+        return self._views(named(self.app, Body(Scope(self.app, source, code), code, ()), self.livewire.view))
 
     def _views(self, values):
         """The templates of several Values."""
@@ -138,7 +139,7 @@ class Reach:
 
     def _rendered(self, body):
         """The templates that a render() gives: a view, or its name as a string."""
-        page = shown(self.app, body, of_error=True)
+        page = shown(self.app, body, self.livewire.view, of_error=True)
         return self._views([*(page or ()), *map(body.scope.values, returned_exprs(body.code))])
 
     def _directive(self, name, code):
@@ -157,8 +158,7 @@ class Reach:
             return set().union(*map(self.embedded, scope.values(given[0]).strings))
         if name == "vite":
             return set().union(*map(self._entry, scope.strings(given[0]).strings))
-        items = scope.items(given[0]) or [(None, given[0])]
-        return next(filter(None, (self._views([scope.values(value)]) for _, value in items)), set())
+        return self._views([views_of(scope, given[0], self.livewire.view)])
 
     def _entry(self, path):
         """The file that @vite names, from the root of Vite: the project, or a folder with a config of its own."""

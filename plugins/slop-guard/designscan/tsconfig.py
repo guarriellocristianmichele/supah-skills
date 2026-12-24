@@ -28,8 +28,8 @@ def aliases(root):
     folder, paths = _option(configs, "paths", dict)
     base_folder, base = _option(configs, "baseUrl", str)
     if base is not None:
-        folder = _below(base_folder, base)
-    return [(pattern, [_below(folder, t) for t in targets if isinstance(t, str)])
+        folder = _from_config(base_folder, base)
+    return [(pattern, [_from_config(folder, t) for t in targets if isinstance(t, str)])
             for pattern, targets in (paths or {}).items() if isinstance(targets, list)]
 
 
@@ -50,7 +50,8 @@ def _option(configs, name, kind):
     return next(((folder, options[name]) for folder, options in configs if isinstance(options.get(name), kind)), ("", None))
 
 
-def _below(folder, path):
+def _from_config(folder, path):
+    """A path that a config in folder writes, from the root, with no check that it stays inside."""
     return path[len(CONFIG_DIR):].lstrip("/") if path.startswith(CONFIG_DIR) else posixpath.join(folder, path)
 
 

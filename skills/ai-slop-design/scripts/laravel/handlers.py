@@ -79,6 +79,14 @@ def _given(app, scope, method, arguments, cls):
     return names
 
 
+def value_of(arguments):
+    """The Expr of the one argument of a call, without the name it may be given by, or None."""
+    for source, a, b in arguments[:1]:
+        named = b - a > 2 and source.tokens[a].kind == "name" and source.text(a + 1) == ":"
+        return arguments[0]._replace(start=a + 2 * named)
+    return None
+
+
 def argument(arguments, place, name):
     """The Expr given for the parameter at place, by its place or by its name, or None."""
     for i, given in enumerate(arguments):

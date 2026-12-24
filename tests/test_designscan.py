@@ -1214,10 +1214,20 @@ def inventory(name):
     root = os.path.join(PLATFORMS, name)
     out = run("surfaces", root)
     data = json.loads(out.stdout)
-    def rel(f):
-        return os.path.relpath(f, root).replace("\\", "/")
-    units = {u["unit"]: (u["kind"], sorted(rel(f) for f in u["files"])) for u in data["units"]}
+    units = {u["unit"]: (u["kind"], sorted(relative(f, root) for f in u["files"])) for u in data["units"]}
     return data, units, out.returncode
+
+
+def relative(f, root):
+    return os.path.relpath(f, root).replace("\\", "/")
+
+
+def left_out(name, data):
+    """(the files no surface reaches, the routes that could not be read) of a platform's inventory."""
+    root = os.path.join(PLATFORMS, name)
+    shared = next(u for u in data["units"] if u["kind"] == "shared")
+    return [relative(f, root) for f in shared["unreached"]], \
+        [dict(r, file=relative(r["file"], root)) for r in data["unread_routes"]]
 
 
 class Surfaces(unittest.TestCase):
@@ -1271,12 +1281,10 @@ class Surfaces(unittest.TestCase):
             "/": ["/", "/home"], "/account": ["/account"], "/account/settings": ["/account/settings"],
             "/help": ["/help"], "/orders": ["/orders", "/orders/archive"], "/orders/:id": ["/orders/:id"],
             "/reports": ["/reports"], "/reports/:year": ["/reports/:year"]})
-        root = os.path.join(PLATFORMS, "vue")
-        shared = [u for u in data["units"] if u["kind"] == "shared"][0]
-        self.assertEqual([os.path.relpath(f, root).replace("\\", "/") for f in shared["unreached"]], [
+        unreached, unread = left_out("vue", data)
+        self.assertEqual(unreached, [
             "index.html", "src/App.vue", "src/components/PartnerLogo.vue", "src/main.ts", "src/pages/Old.vue",
             "src/pages/Partner.vue", "src/styles/app.css"])
-        unread = [dict(r, file=os.path.relpath(r["file"], root).replace("\\", "/")) for r in data["unread_routes"]]
         self.assertEqual(unread, [{"route": "`/partners/${partner}`", "file": "src/router/index.ts", "line": 22,
                                    "reason": "dynamic path"}])
 
@@ -1302,12 +1310,10 @@ class Surfaces(unittest.TestCase):
         })
         self.assertEqual({u["unit"]: u["routes"] for u in data["units"] if len(u.get("routes", ())) > 1},
                          {"/orders": ["/orders", "/orders/archive"]})
-        root = os.path.join(PLATFORMS, "react")
-        shared = [u for u in data["units"] if u["kind"] == "shared"][0]
-        self.assertEqual([os.path.relpath(f, root).replace("\\", "/") for f in shared["unreached"]], [
+        unreached, unread = left_out("react", data)
+        self.assertEqual(unreached, [
             "index.html", "src/components/PartnerLogo.tsx", "src/main.tsx", "src/pages/Old.tsx", "src/pages/Partner.tsx",
             "src/styles/app.css"])
-        unread = [dict(r, file=os.path.relpath(r["file"], root).replace("\\", "/")) for r in data["unread_routes"]]
         self.assertEqual(unread, [{"route": "`/partners/${partner}`", "file": "src/router.tsx", "line": 29,
                                    "reason": "dynamic path"}])
 
@@ -1334,12 +1340,10 @@ class Surfaces(unittest.TestCase):
         })
         self.assertEqual({u["unit"]: u["routes"] for u in data["units"] if len(u.get("routes", ())) > 1},
                          {"/orders": ["/orders", "/orders/archive"]})
-        root = os.path.join(PLATFORMS, "react-config")
-        shared = [u for u in data["units"] if u["kind"] == "shared"][0]
-        self.assertEqual([os.path.relpath(f, root).replace("\\", "/") for f in shared["unreached"]], [
+        unreached, unread = left_out("react-config", data)
+        self.assertEqual(unreached, [
             "app/account/routes.ts", "app/components/logo.tsx", "app/pages/offers.tsx", "app/pages/partner.tsx",
             "app/partner.ts", "app/routes.ts", "app/routes/to-orders.ts", "react-router.config.ts"])
-        unread = [dict(r, file=os.path.relpath(r["file"], root).replace("\\", "/")) for r in data["unread_routes"]]
         self.assertEqual(unread, [{"route": "`partners/${partner()}`", "file": "app/routes.ts", "line": 23,
                                    "reason": "dynamic path"}])
 
@@ -1370,12 +1374,10 @@ class Surfaces(unittest.TestCase):
             "/": ["/", "/home"], "/help": ["/help"], "/orders": ["/orders"], "/orders/:id": ["/orders/:id"],
             "/profile/:username": ["/profile/:username"],
             "/profile/:username/favorites": ["/profile/:username/favorites"]})
-        root = os.path.join(PLATFORMS, "angular")
-        shared = [u for u in data["units"] if u["kind"] == "shared"][0]
-        self.assertEqual([os.path.relpath(f, root).replace("\\", "/") for f in shared["unreached"]], [
+        unreached, unread = left_out("angular", data)
+        self.assertEqual(unreached, [
             "src/app/app.config.ts", "src/app/app.html", "src/app/app.ts", "src/app/old/old.ts",
             "src/app/partners/partner-page.ts", "src/index.html", "src/main.ts", "src/styles.css"])
-        unread = [dict(r, file=os.path.relpath(r["file"], root).replace("\\", "/")) for r in data["unread_routes"]]
         self.assertEqual(unread, [{"route": "`partners/${partner}`", "file": "src/app/app.routes.ts", "line": 13,
                                    "reason": "dynamic path"}])
 
@@ -1432,9 +1434,7 @@ class Surfaces(unittest.TestCase):
             write(d, name, text)
         out = run("surfaces", d)
         data = json.loads(out.stdout)
-        def rel(f):
-            return os.path.relpath(f, d).replace("\\", "/")
-        return data["framework"], {u["unit"]: sorted(rel(f) for f in u["files"]) for u in data["units"]}
+        return data["framework"], {u["unit"]: sorted(relative(f, d) for f in u["files"]) for u in data["units"]}
 
     def test_nuxt_pages_reach_auto_imported_components_by_name(self):
         framework, units = self.tree({

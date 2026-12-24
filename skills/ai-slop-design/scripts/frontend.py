@@ -8,6 +8,7 @@ import blade
 EXTS = {".html", ".htm", ".css", ".scss", ".less", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".vue", ".svelte", ".astro",
         blade.EXT, blade.PHP_EXT}
 PHP_EXTS = {blade.EXT, blade.PHP_EXT}
+STYLE_EXTS = {".css", ".scss", ".less"}
 # the import aliases frameworks and their starters set up: prefix -> the folders it stands for, below the root
 ALIASES = (("~~/", ("",)), ("@@/", ("",)), ("@/", ("src/", "", "resources/js/")), ("~/", ("src/", "app/", "")),
            ("$lib/", ("src/lib/",)))

@@ -380,6 +380,15 @@ class LinearReading(unittest.TestCase):
             for file, value in (("a.html", ":title='%s'"), ("a.blade.php", 'title="{{ $a }} · {{ $b }}"'), ("a.tsx", "title={a}")):
                 self.assertLinear(file, "<%s %s />\n" % (name, value), 20000)
 
+    def test_elements_and_loops_that_never_close(self):
+        for unit in ("<div class='rounded border p-4'>{{ a }}", "<div>{{ a }}</b>", "<li>{{ a }}", "(<b></b>", "/* <b></b>",
+                     "<b></b>'\\'", "<b>\"</b>\" "):
+            self.assertLinear("a.html", unit, 200000)
+        for unit in ("@foreach ($a as $b) <div class='card'>{{ $b }}", "@if ($a) <div> @else <div>", "@else </div>"):
+            self.assertLinear("a.blade.php", unit, 200000)
+        self.assertLinear("a.svelte", "{#each a as b}<div class='card'>{b}", 200000)
+        self.assertLinear("a.tsx", "const a = b.map((c) => (<Card>{c}</Card>\n", 200000)
+
 
 class HitSpan(unittest.TestCase):
     """A hit over several lines carries the last one, so slop-guard knows every line it is on."""
@@ -2314,6 +2323,83 @@ class Calibration(unittest.TestCase):
         self.assertEqual(rows["tracked-caps"], ["not counted: 20/20", "W"])
         self.assertEqual(rows["low-contrast"], ["44/46", "S"])
         self.assertEqual(rows["near-black"], ["none judged", "W"])
+
+
+CARDS = os.path.join(FIX, "cards")
+
+
+class UsabilityCandidates(unittest.TestCase):
+    """The two usability defects source can show, as candidates (ADR 0029)."""
+
+    def fixture(self, name):
+        r, code = scan(os.path.join(CARDS, name))
+        return [(h["line"], h["rule"], h["match"]) for h in r["hits"] if h["category"] == "usability"], code
+
+    def nested(self, name, text):
+        with tempfile.TemporaryDirectory() as d:
+            r, _ = scan(write(d, name, text))
+        return [(h["line"], h["match"]) for h in r["hits"] if h["rule"] == "nested-cards"]
+
+    def test_a_card_inside_a_card_names_both_in_every_syntax(self):
+        for name, expected in (
+                ("nested.tsx", [(9, "<Card> in <Card>"), (10, "<div rounded-md border p-4> in <Card>"),
+                                (16, "<article rounded-lg border py-3> in <section rounded-xl shadow-sm p-6>"),
+                                (20, "<Card.Root> in <section border-radius border padding>")]),
+                ("Nested.vue", [(5, "<div rounded-md border p-4> in <Card>"), (8, "<v-card> in <section .panel>")]),
+                ("Nested.svelte", [(8, "<div rounded-md border p-4> in <Card>")]),
+                ("nested.blade.php", [(3, "<x-ui.card> in <x-card>"),
+                                      (7, "<div rounded-md shadow p-4> in <div rounded-xl border p-6>"),
+                                      (12, "<div .card> in <div .card>")])):
+            with self.subTest(name):
+                hits, code = self.fixture(name)
+                self.assertEqual(hits, [(line, "nested-cards", match) for line, match in expected])
+                self.assertEqual(code, 0)  # tier W: a candidate leaves nothing to resolve
+
+    def test_what_is_no_card_and_cards_side_by_side_give_no_hit(self):
+        for name in ("not-nested.tsx", "NotNested.vue", "NotNested.svelte", "not-nested.blade.php"):
+            with self.subTest(name):
+                self.assertEqual(self.fixture(name)[0], [])
+
+    def test_a_loop_that_repeats_a_card_of_short_values_names_them_in_every_syntax(self):
+        for name, expected in (
+                ("rows.tsx", [(6, "<Card> repeats title, owner, due"),
+                              (17, "<div rounded-lg border p-4> repeats order.number, order.customer, formatMoney(order.total)"),
+                              (28, "<Card> repeats user.name, user.role, user.lastSeen")]),
+                ("Rows.vue", [(3, "<v-card> repeats order.number, order.customer, order.total"),
+                              (9, "<div .user> repeats user.name, user.role, user.lastSeen")]),
+                ("Rows.svelte", [(6, "<div rounded-lg shadow p-4> repeats order.number, order.customer, order.total")]),
+                ("rows.blade.php", [
+                    (3, "<x-card> repeats $order->number, $order->customer->name, number_format($order->total, 2)"),
+                    (14, "<div rounded-lg border p-4> repeats $user->name, $user->role, $user->last_seen")])):
+            with self.subTest(name):
+                hits, code = self.fixture(name)
+                self.assertEqual(hits, [(line, "table-as-cards", match) for line, match in expected])
+                self.assertEqual(code, 0)
+
+    def test_a_card_is_named_as_the_file_writes_it_and_a_description_is_no_short_value(self):
+        card = ("@foreach ($areas as $area)\n<{{ $tag }} class=\"rounded-lg border p-4\">{{ $area['title'] }} <b>{{ $area->kind() }}</b>"
+                " <i>{{ %s }}</i></{{ $tag }}>\n@endforeach\n")
+        with tempfile.TemporaryDirectory() as d:
+            hits = [[h["match"] for h in scan(write(d, "a.blade.php", card % value))[0]["hits"]]
+                    for value in ("$area['count']", "$area['description']", "$area->description()", "$area->excerpt()")]
+        self.assertEqual(hits, [["<{{ $tag }} rounded-lg border p-4> repeats $area['title'], $area->kind(), $area['count']"],
+                                [], [], []])
+
+    def test_images_prose_fixed_lists_inner_loops_and_the_phone_layout_of_a_table_give_no_hit(self):
+        for name in ("not-rows.tsx", "NotRows.vue", "NotRows.svelte", "not-rows.blade.php"):
+            with self.subTest(name):
+                self.assertEqual(self.fixture(name)[0], [])
+
+    def test_a_bad_page_gives_the_two_usability_hits_and_a_good_one_none(self):
+        self.assertEqual(self.fixture("bad-page.tsx")[0], [
+            (17, "nested-cards", "<div rounded-lg border p-4> in <Card>"),
+            (17, "table-as-cards", "<div rounded-lg border p-4> repeats order.number, order.customer, order.placedOn, "
+                                   "order.total, order.status")])
+        self.assertEqual(self.fixture("good-page.tsx")[0], [])
+
+    def test_both_rules_are_listed_at_tier_w_in_the_usability_category(self):
+        listed = [line for line in run("rules").stdout.splitlines() if "| usability |" in line]
+        self.assertEqual(listed, ["| nested-cards | usability | W |", "| table-as-cards | usability | W |"])
 
 
 SYSTEMS = os.path.join(FIX, "systems")

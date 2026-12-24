@@ -58,6 +58,8 @@ The counts leave out the hits that a fix removed after they were judged, so they
 | viewport-width | responsive | W | 19/136 (14.0%) | 3/59 (5.1%) | no label | not counted: 3/3 | W |
 | bypass | system | M | 0/136 (0.0%) | 0/59 (0.0%) | no label | 2/2 | M |
 | role-drift | system | M | 0/136 (0.0%) | 0/59 (0.0%) | no label | none judged | M |
+| nested-cards | usability | W | 0/136 (0.0%) | 5/59 (8.5%) | no label | none judged | W |
+| table-as-cards | usability | W | 0/136 (0.0%) | 0/59 (0.0%) | no label | none judged | W |
 | repeated-class-string | duplication | W | 18/136 (13.2%) | 20/59 (33.9%) | no label | not counted: 44/44 | W |
 | duplicate-css-block | duplication | W | 74/136 (54.4%) | 33/59 (55.9%) | no label | none judged | W |
 | untokened-colour | duplication | W | 77/136 (56.6%) | 21/59 (35.6%) | no label | none judged | W |

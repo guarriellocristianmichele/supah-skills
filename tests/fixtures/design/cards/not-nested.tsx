@@ -1,0 +1,42 @@
+import { Card, CardContent, CardFooter, CardHeader } from "@/components/ui/card";
+
+export function Account({ plan, code, open }: Props) {
+  return (
+    <main>
+      <Card>
+        <CardHeader className="rounded-t-lg border p-4">Plan</CardHeader>
+        <CardContent className="rounded-lg border p-4">
+          <label className="rounded-lg border p-4"><input type="radio" name="plan" /> Yearly</label>
+          <input className="rounded-md border p-3" name="seats" />
+          <SelectTrigger className="rounded-md border p-3">Country</SelectTrigger>
+          <button className="rounded-md border p-3">Change</button>
+          <Link href="/plans" className="rounded-md border px-4 py-2">Compare plans</Link>
+          <a href="/buy" className="rounded-xl px-6 py-4 shadow-lg"><span>Buy</span> <ArrowRight /></a>
+          <Badge className="rounded-md border p-3">Paid</Badge>
+          <CreditCard className="h-5 w-5" />
+          <div role="alert" className="rounded-md border p-4">Card expired</div>
+          <div className="rounded-md border border-red-200 bg-red-50 p-4">Payment failed</div>
+          <Alert className="rounded-md border p-4">Renews soon</Alert>
+          <pre className="rounded-md border p-4">{code}</pre>
+          <div className="rounded-md border p-4 font-mono">{code}</div>
+          <div className="rounded-lg bg-gray-50 p-4">No border and no shadow</div>
+          <div className="border-t p-4">A divider</div>
+          <div className="flex h-12 w-12 items-center rounded-lg border p-3"><PlanIcon /></div>
+          <Dialog>
+            <DialogTrigger>Cancel</DialogTrigger>
+            <DialogContent className="rounded-lg border p-6 shadow-lg">
+              <Card>What you lose</Card>
+            </DialogContent>
+          </Dialog>
+          <ul className="absolute rounded-md border p-3 shadow-lg" hidden={!open}><li>Rename</li></ul>
+        </CardContent>
+        <CardFooter>Next invoice</CardFooter>
+      </Card>
+      <Suspense fallback={<Card>Loading</Card>}>
+        <Card>One</Card>
+      </Suspense>
+      {/* <Card><Card>old</Card></Card> */}
+      {open ? <Card>Two</Card> : <Card>Three</Card>}
+    </main>
+  );
+}

@@ -84,6 +84,13 @@ other condition replaces, and never pairs across strings a colour that a class i
 a condition in every case: a menu link with a background for the current page reads the same.
 A PHP file is markup outside its PHP tags. In its code only strings are read, in every class, by this
 script alone (no php binary); a file in a test or migration folder is skipped (ADR 0028).
+The usability rules are candidates for two rules of USABILITY.md, read within one file (ADR 0029). A card
+is a component named Card (<Card>, <Card.Root>, <x-card>), class="card", or an element whose classes, style
+or page <style> give it rounded corners, a border or shadow, and padding. nested-cards is a card in a
+card; what a dialog or another layer holds is not in the card around it. table-as-cards is a loop (.map,
+v-for, {#each}, @foreach) that repeats a card with at least three short values, a number this project
+chose, and no image; a list written in the file, a card with prose and a list hidden from a breakpoint on
+(a table's phone layout) give no hit.
 missing-viewport gives no hit on a Blade or PHP template whose head has an @include, an <x-...>
 component, an include or a *head() call: the tag can be in there.
 A hit over several lines carries end_line, the last one.
@@ -108,7 +115,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import blade  # noqa: E402  (Blade and PHP templates: their values, directives and PHP)
 import builtstrings  # noqa: E402  (strings that code builds)
+import cards  # noqa: E402  (cards, and which card holds another)
 import learn  # noqa: E402  (a copy of ai-slop-prose's learn.py, kept equal by release.py --sync)
+import outline  # noqa: E402  (the elements of a page as a tree)
 import pieces  # noqa: E402  (the parts of a text)
 import textnodes  # noqa: E402  (text nodes and the values in them)
 from blade import ClassString  # noqa: E402
@@ -267,9 +276,9 @@ class Source:
         self._ends = {}  # a class string's offset -> where the last one of its element ends, when it has several
         self.elements = list(self._elements(strings)) if self.ext == blade.EXT else [Element([c]) for c in strings]
         self.css = list(self._css())
-        self.texts, self.built, unseen = [], [], []
+        self.texts, self.built, unseen, self._page = [], [], [], None
         if self.ext not in STYLE_EXTS:
-            page = textnodes.read(text, self.ext, self.template)
+            page = self._page = textnodes.read(text, self.ext, self.template)
             self.built, unseen = builtstrings.read(text, page.codes)
             self.texts, unseen = page.texts, page.unseen + unseen
         self._shown = {t.pos: t.end for t in self.texts + self.built}
@@ -421,6 +430,12 @@ class Source:
             return self._shown[pos]
         start = self.text.find(match, pos, pos + len(match) + 2000)
         return start + len(match) if start >= 0 else self._ends.get(pos, pos)
+
+    @functools.cached_property
+    def nodes(self):
+        """The elements of the page as outline.Nodes; none in a stylesheet."""
+        constructs = self.template.constructs.values() if self.ext == blade.EXT else ()
+        return outline.read(self._page, self.text, self.classes, constructs) if self._page else []
 
     @functools.cached_property
     def _angles(self):
@@ -1533,6 +1548,20 @@ def r_role_drift(src):
         for prop, decl in css_role_props(selector, body):
             if entry["css"].get(prop) and decl not in entry["css"][prop]:
                 yield pos, "%s %s %s (system: %s)" % (selector.strip(), prop, decl, short(entry["css"][prop]))
+
+
+# --- usability ----------------------------------------------------------------------------
+# Candidates for the two rules of USABILITY.md that one file can show (ADR 0029). Its other rules are judged.
+
+
+@rule("usability", "W")
+def r_nested_cards(src):
+    yield from cards.nested(src.nodes, src.text, css_blocks(src) if src.ext in MARKUP_EXTS else ())
+
+
+@rule("usability", "W")
+def r_table_as_cards(src):
+    yield from cards.rows(src.nodes, src.text, css_blocks(src) if src.ext in MARKUP_EXTS else ())
 
 
 # --- duplication across the files of one run ----------------------------------------------

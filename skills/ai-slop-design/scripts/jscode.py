@@ -110,8 +110,9 @@ class Module:
         self.names = {}  # name -> [(start of its scope, end, what it holds)]: a token index, a node or None
         self.exports, self.stars = {}, []  # name -> a token index or a node; the modules of `export * from`
         self.functions = {}  # the first token of each function's block -> its last
-        self.assigned = {}  # name -> the tokens after it where it is given a value
+        self.assigned = {}  # name -> the places where it is given a value
         self.first = {}  # (name, scope) -> the first value of a variable that is given one again
+        self.remade, self.defaults, self.returns = {}, {}, {}  # what rebuilt(), default() and returned() found
         self._declare()
 
     def line(self, pos):
@@ -247,6 +248,11 @@ class Module:
         """The node a function gives back: its only one, a Choice between several, or None."""
         if not isinstance(function.body, Block):
             return function.body
+        if function.body.first not in self.returns:
+            self.returns[function.body.first] = self._returned(function)
+        return self.returns[function.body.first]
+
+    def _returned(self, function):
         found, i = [], function.body.first + 1
         while i < function.body.last:
             if i in self.functions:  # a function inside this one
@@ -404,11 +410,16 @@ class Module:
         """True when the name at i is given a value there, and not where a variable is declared."""
         return ASSIGNS.fullmatch(self.word(i + 1)) is not None and self.word(i - 1) not in ("const", "let", "var", "type", ".")
 
+    def _assignments(self, name):
+        """The tokens that are this name where it is given a value."""
+        if name not in self.assigned:
+            self.assigned[name] = [i for i in self._places(name) if self._assigns(i)]
+        return self.assigned[name]
+
     def kept(self, param):
         """True for a parameter that nothing in the file gives another value."""
-        if param.name not in self.assigned:
-            self.assigned[param.name] = [i + 1 for i in self._places(param.name) if self._assigns(i)]
-        return self.assigned[param.name] in ([], [param.after])
+        places = self._assignments(param.name)
+        return not places or len(places) == 1 and places[0] + 1 == param.after
 
     def is_parameter(self, node):
         """True for a name that a function gets when it is called: what it stands for is not in the function."""
@@ -491,23 +502,27 @@ class Module:
 
     def default(self, param):
         """The value a parameter has when its argument is left out, or None."""
-        if param.after is None:
-            return None
-        i = param.after + (self.word(param.after) == "?")
-        if self.word(i) == ":":
-            i = self._type(i + 1, len(self.tokens))
-        return self._node(i + 1) if self.word(i) == "=" else None
+        if param.after is not None and param.after not in self.defaults:
+            i = param.after + (self.word(param.after) == "?")
+            if self.word(i) == ":":
+                i = self._type(i + 1, len(self.tokens))
+            self.defaults[param.after] = self._node(i + 1) if self.word(i) == "=" else None
+        return self.defaults.get(param.after)
 
     def rebuilt(self, name, pos):
-        """(start of its scope, [its values]) of a variable at pos that is given one again, or None: its first value and
-        those written after, as in `x = x.concat(y)`."""
+        """(start of its scope, [its values]) of a variable at pos that is given one again: its first value and those
+        written after, as in `x = x.concat(y)`. None for any other, and for one given more than MAX_REBUILT."""
         scope = self._bound(name, pos)
-        first = scope and self.first.get((name, scope[:2]))
-        if first is None:
+        key = scope and (name, scope[:2])
+        if self.first.get(key) is None:
             return None
-        after = [i + 2 for i in self._places(name) if self._assigns(i) and self.word(i + 1) == "="
-                 and self._bound(name, self._at(i)) == scope]
-        return scope[0], [self._node(i) for i in (first, *after)]
+        if key not in self.remade:
+            places = self._assignments(name)
+            first, last = (bisect.bisect_left(places, edge, key=self._at) for edge in scope[:2])
+            self.remade[key] = None if last - first > MAX_REBUILT else (scope[0], [self._node(i) for i in (
+                self.first[key], *(i + 2 for i in places[first:last] if self.word(i + 1) == "="
+                                   and self._bound(name, self._at(i)) == scope))])
+        return self.remade[key]
 
     def _pattern(self, first, depth=0):
         """(name, key or None) of each name in the pattern at first: `{ a, b: c }`; nested ones have no key."""
@@ -1061,7 +1076,7 @@ class Sources:
         self.modules, self.steps, self.limit, self.asked = {}, 0, MAX_STEPS, []
         self.results = {}  # id of a call -> (the call, what it gives back)
         self.barrels, self.holders = {}, {}  # file -> what _starred() found, (file, export) -> what _holder() found
-        self.pushes = {}  # file -> [(what a push in it adds to, the values it adds)]
+        self.pushes, self.pushers = {}, set()  # the _variable() a push adds to -> the values it adds; the files read for it
         self.crossed = set()  # (file, the file an import of it led to) for each import followed
 
     def fresh(self):
@@ -1169,26 +1184,23 @@ class Sources:
         function = self.follow(At(at.path, callee))
         if not isinstance(function.node, Function):
             return None
-        module = self.module(function.path)
+        module, params, given = self.module(function.path), function.node.params, {}
         value = module.returned(function.node)
-        given = {}
-        for param in function.node.params if value and self.steps <= self.limit else ():
-            arg = self._argument(at, param)
-            if not arg and param.place is not None and param.place >= len(args) and not any(isinstance(a, Spread) for a in args):
+        spread = next((i for i, arg in enumerate(args) if isinstance(arg, Spread)), None)  # what follows has no known place
+        self.steps += len(params)
+        for param in params if value and self.steps <= self.limit else ():
+            if param.place is None or spread is not None and param.place >= spread:
+                continue
+            if param.place < len(args):
+                arg = args[param.place]
+                arg = At(at.path, arg if param.key is None else Member(arg.start, arg.end, arg, param.key))
+            else:
                 arg = At(function.path, module.default(param))
-            if arg and arg.node and module.kept(param):
+            if arg.node and module.kept(param):
                 given[param.name] = arg
         value = value and At(function.path, self._fill(module, value, function.node.scope, given) if given else value)
         self.results[id(at.node)] = at.node, value
         return value
-
-    def _argument(self, call, param):
-        """The At of what a call gives a parameter, or None."""
-        args = call.node.args
-        if param.place is None or param.place >= len(args) or any(isinstance(a, Spread) for a in args[:param.place + 1]):
-            return None
-        arg = args[param.place]
-        return At(call.path, arg if param.key is None else Member(arg.start, arg.end, arg, param.key))
 
     def _fill(self, module, node, scope, given, inside=(), depth=0):
         """node with a Given for each name in given that is bound in scope, where the body of a function starts, and with
@@ -1324,8 +1336,6 @@ class Sources:
         else. Every line that does so counts, one under a condition too."""
         module = self.module(at.path)
         scope, values = module.rebuilt(at.node.name, at.node.start) or (None, [None])
-        if len(values) > MAX_REBUILT:
-            return None
         made = values[0]
         for value in values[1:]:
             filled = self._fill(module, value, scope, {at.node.name: At(at.path, made)}, None)
@@ -1340,18 +1350,19 @@ class Sources:
     def _pushed(self, array):
         """What `x.push(…)` and `x.unshift(…)` add to an array, in the files read so far."""
         for path, module in list(self.modules.items()):
-            if path not in self.pushes:
-                calls = module.calls("push") + module.calls("unshift") if module else []
-                self.pushes[path] = [(self.follow(At(path, c.callee.object)), [At(path, arg) for arg in c.args])
-                                     for c in calls if isinstance(c.callee, Member)]
-        return [arg for pushes in self.pushes.values() for to, args in pushes if self._same(to, array) for arg in args]
+            if path not in self.pushers:
+                self.pushers.add(path)
+                for call in module.calls("push") + module.calls("unshift") if module else ():
+                    if isinstance(call.callee, Member):
+                        to = self._variable(self.follow(At(path, call.callee.object)))
+                        self.pushes.setdefault(to, []).extend(At(path, arg) for arg in call.args)
+        return self.pushes.get(self._variable(array), [])
 
-    def _same(self, a, b):
-        """True for one node, and for two uses of one variable."""
-        if a[:2] == b[:2] or a.path != b.path or not isinstance(a.node, Name) or not isinstance(b.node, Name):
-            return a[:2] == b[:2]
-        bound = [self.module(a.path)._bound(node.name, node.start) for node in (a.node, b.node)]
-        return a.node.name == b.node.name and bound[0] is not None and bound[0] == bound[1]
+    def _variable(self, at):
+        """What two uses of one variable have in common when it was not followed to a value, and any other node's place."""
+        node = at.node
+        bound = self.module(at.path)._bound(node.name, node.start) if isinstance(node, Name) else None
+        return (at.path, node.name, bound[:2]) if bound else (at.path, node and node[:2])
 
     @bounded
     def options(self, at):

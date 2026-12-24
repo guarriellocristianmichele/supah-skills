@@ -371,9 +371,11 @@ export const App = () => <BrowserRouter><Routes>
         doubled = "".join("const f%d = () => [{ path: 'a', children: f%d() }, { path: 'b', children: f%d() }]\n" % (i, i + 1, i + 1)
                           for i in range(20)) + "const f20 = () => [{ index: true, element: <Home /> }]\n"
         long = "const s0 = ''\n" + "".join("const s%d = s%d + s%d\n" % (i + 1, i, i) for i in range(20))
+        again = "let x = []\n" + "x = [...x, { path: 'a', element: <Home /> }]\n" * 6000
         late, real = "{ path: 'late', element: <Late /> }", "{ path: '/real', element: <Real /> }"
         for name, text, loop in (("routes", doubled, "{ path: '/loop', children: [...f0(), %s] }" % late),
-                                 ("steps", long, "{ path: '/loop', children: [{ path: s20, element: <Home /> }, %s] }" % late)):
+                                 ("steps", long, "{ path: '/loop', children: [{ path: s20, element: <Home /> }, %s] }" % late),
+                                 ("values", again, "{ path: '/loop', children: [%s%s] }" % ("...x, " * 6000, late))):
             with self.subTest(name):
                 data = self.inventory(app(text + objects(loop + ", " + real), "Home", "Late", "Real"))
                 self.assertIn(("/real", ["src/Real.tsx"]), [(u["unit"], u["files"]) for u in data["units"]])

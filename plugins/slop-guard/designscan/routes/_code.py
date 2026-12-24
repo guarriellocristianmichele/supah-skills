@@ -9,6 +9,7 @@ from routes import Found, Route, Unread
 # where a table is a test's or a story's, not the app's
 HELPER = re.compile(r"(?:^|/)(?:__)?(?:tests?|testing|test[-_]?(?:utils?|helpers?|support)|mocks?|fixtures|stories|e2e|cypress"
                     r"|playwright)(?:__)?/|\.(?:test|spec|stories|story|e2e|cy)\.\w+$|(?:^|/)tests?[-_.]?utils?\.\w+$", re.I)
+MAX_SOURCE = 2000  # characters of the source that are looked at for it
 WRITTEN = 100  # characters of a route's own text in the inventory
 # of a project, read and unread: functions that call one another can make a table without end. Past it each record of a
 # table's first level has LATE_ROUTES of its own, up to twice the limit, so that the plain ones after such a table are read
@@ -95,8 +96,8 @@ class Tables:
 
     def written(self, at):
         text = at.node.value if isinstance(at.node, String) else self.sources.module(at.path).source(at.node)
-        text = " ".join(text.split())
-        return text if len(text) <= WRITTEN else text[:WRITTEN - 1] + "…"
+        short = " ".join(text[:MAX_SOURCE].split())
+        return short if len(short) <= WRITTEN and len(text) <= MAX_SOURCE else short[:WRITTEN - 1] + "…"
 
     def imported(self, file):
         """The files of the project that a script imports, those a table in it lists too."""

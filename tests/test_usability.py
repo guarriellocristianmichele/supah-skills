@@ -361,6 +361,85 @@ class Sweep(unittest.TestCase):
         self.assertIn("category `usability`", judge)
 
 
+class Craft(unittest.TestCase):
+    """A new page starts from its users' tasks and ends without a defect; a restyle leaves behaviour alone."""
+
+    def step(self, n, title):
+        steps = design("CRAFT.md").split("\n## Steps\n", 1)[1]
+        return steps.split("\n%d. **%s**" % (n, title), 1)[1].split("\n%d. " % (n + 1), 1)[0]
+
+    def restyle(self, name):
+        return section(design("CRAFT.md"), "Restyle").split("\n- **%s**" % name, 1)[1].split("\n- **", 1)[0]
+
+    def test_the_tasks_step_comes_before_the_reflex_answer_and_the_direction(self):
+        titles = re.findall(r"^\d+\. \*\*(.+?)\*\*", design("CRAFT.md").split("\n## Steps\n", 1)[1], re.M)
+        self.assertLess(titles.index("Tasks"), titles.index("Reflex answer"))
+        self.assertLess(titles.index("Reflex answer"), titles.index("Direction"))
+
+    def test_the_tasks_step_settles_every_list_of_a_product_page(self):
+        tasks = self.step(4, "Tasks")
+        for verb in ("find", "compare", "edit", "act"):
+            self.assertRegex(tasks, r"\b%s\b" % verb)
+        self.assertEqual(re.findall(r"^   - ([a-z ]+): ", tasks, re.M),
+                         ["columns", "initial order", "pages", "filters", "states", "phone"])
+        for state in ("empty", "no results", "loading", "error"):
+            self.assertIn(state, tasks)
+        self.assertIn("SaaS product UI", tasks)
+        self.assertIn("\n## SaaS product UI\n", design("CATEGORIES.md"))
+
+    def test_what_an_existing_api_cannot_serve_is_asked_about_and_never_written(self):
+        tasks = self.step(4, "Tasks")
+        self.assertIn("Changing an existing API is development work outside this skill", tasks)
+        self.assertIn("explicit line in the brief", tasks)
+
+    def test_the_tasks_step_is_skipped_only_with_a_reason(self):
+        skip = next(x for x in self.step(4, "Tasks").split(". ") if "skips" in x)
+        self.assertIn("reason", skip)
+
+    def test_tasks_is_exempt_by_name_from_differing_from_the_reflex_answer(self):
+        self.assertIn("exempt", self.step(4, "Tasks"))
+        for where, text in (("opening", design("CRAFT.md").split("\n## ", 1)[0]),
+                            ("check", self.step(7, "Check the direction")),
+                            ("completion", design("CRAFT.md").rsplit("**Completion.**", 1)[1])):
+            with self.subTest(where):
+                self.assertRegex(text, r"Tasks[^.]*exempt")
+
+    def test_the_build_follows_the_tasks_notes(self):
+        self.assertIn("Tasks notes", self.step(8, "Build"))
+        self.assertIn("Tasks notes", design("CRAFT.md").rsplit("**Completion.**", 1)[1])
+
+    def test_the_finished_page_answers_every_rule_and_only_the_brief_excuses_a_defect(self):
+        look = self.step(10, "Look")
+        self.assertIn("eleven rules of `USABILITY.md`", look)
+        self.assertIn("every `defect` is fixed", look)
+        self.assertIn("whatever the rule's `Status:`", look)
+        self.assertIn("only when an explicit line in the brief", look)
+
+    def test_a_restyle_fixes_presentation_and_lists_behaviour(self):
+        rule = self.restyle("Usability")
+        self.assertIn("`presentation:`", rule)
+        self.assertIn("`behaviour:`", rule)
+        self.assertIn("listed", rule)
+        self.assertIn("content check again", rule)
+        check = self.restyle("Content check")
+        for kept in ("strings", "handlers", "props", "data calls"):
+            self.assertIn(kept, check)
+        self.assertIn("nothing is added", self.restyle("Tasks"))
+
+    def test_a_restyle_stops_while_a_batch_its_handoff_waits_for_is_unfinished(self):
+        rule = self.restyle("Batch")
+        self.assertIn("`Depends-on:`", rule)
+        self.assertIn("`done`", rule)
+        self.assertIn("behaviour batch", rule)
+        self.assertIn("ask with options", rule)
+        names = re.findall(r"^- \*\*(.+?)\*\*", section(design("CRAFT.md"), "Restyle"), re.M)
+        self.assertEqual(names[0], "Batch")
+
+    def test_the_steps_other_files_point_at_are_the_ones_craft_has(self):
+        self.assertIn("orchestrate", self.step(7, "Check the direction"))
+        self.assertIn("CRAFT.md step 7", design("SKILL.md"))
+
+
 class Pointers(unittest.TestCase):
     def test_reflexes_names_the_usability_rules_in_one_line(self):
         lines = [line for line in design("REFLEXES.md").splitlines() if "USABILITY.md" in line]

@@ -1704,7 +1704,7 @@ class Docs(unittest.TestCase):
         self.assertIn("content and behaviour unchanged", craft.split("**Completion.**", 1)[1])
 
     def test_restyle_direction_check_names_the_handoffs_lane(self):
-        check = doc("skills", "ai-slop-design", "CRAFT.md").split("6. **Check the direction**", 1)[1].split("\n7. ", 1)[0]
+        check = doc("skills", "ai-slop-design", "CRAFT.md").split("7. **Check the direction**", 1)[1].split("\n8. ", 1)[0]
         self.assertIn("the handoff's lane", check)
 
     def test_handoffs_point_at_craft_surface(self):

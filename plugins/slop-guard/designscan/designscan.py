@@ -52,7 +52,9 @@
       fixed (its hit is gone), open (still there) or resolved (kept since), with the status it
       takes; hits no finding or keep line covers are new. Exit 1 while any is open or new; exit 2,
       nothing reconciled, when HITS read no file.
-      --write rewrites FINDINGS in place: each status, the line of a single-file Where:, and
+      A finding belongs to the unit that now holds its file: the summary lists those whose Surface:
+      changes (from a directory to a route, say) and the open ones whose files no unit holds.
+      --write rewrites FINDINGS in place: each status, Surface:, the line of a single-file Where:, and
       Scanned: set to the fresh commit (<sha>-dirty for a finding in an uncommitted file; a
       duplication group over several files names the uncommitted ones: <sha>-dirty (a.tsx)).
   designscan.py verdict ORIG FILE [ORIG FILE...] [--keep FILE] [--source model|human]
@@ -2122,8 +2124,8 @@ def parse_findings(text):
             match = match[1:-1]
         where = []
         for part in field.get("where", "").split(","):
-            path, _, line = part.strip().rpartition(":")
-            where.append((ledger_path(path), int(line)) if path and line.isdigit() else (ledger_path(part), 0))
+            at = re.match(r"(.+):(\d+)(?:-\d+)?$", part.strip())  # a judged finding may name a range of lines
+            where.append((ledger_path(at[1]), int(at[2])) if at else (ledger_path(part), 0))
         found.append({"id": m.group(1), "category": m.group(2).strip(), "was": m.group(3), "rule": rule.strip(),
                       "match": match, "surface": field.get("surface", ""), "scanned": field.get("scanned", ""),
                       "where": [w for w in where if w[0] not in ("", ".")]})
@@ -2150,12 +2152,34 @@ def next_status(was, state):
     return "open" if was in ("fixed", "stale") else was
 
 
+def surface_now(finding, names, holder):
+    """The unit a finding belongs to in the fresh inventory, or None when no unit holds a file it names. That is the unit
+    of the first of its files, unless the finding still stands where it was: one read by judgment stays on a surface that
+    shows a shared component. A duplication group is of no single file, so over several units it is on `shared`."""
+    was = finding["surface"]
+    here = names.get(was)
+    held = [holder[path] for path, _ in finding["where"] if path in holder]
+    if not held or here in [u["unit"] for u in held]:
+        return here if held else None
+    if finding["rule"] not in RULES:
+        return here if here and held[0]["kind"] == "shared" else held[0]["unit"]
+    if RULES[finding["rule"]][0] == "duplication":
+        if here or was == "shared":
+            return here or was
+        if len({u["unit"] for u in held}) > 1:
+            return "shared"
+    return held[0]["unit"]
+
+
 def reconcile(findings, data, keep):
     dirty = {ledger_path(p) for p in data.get("dirty") or []}
     fresh = []  # (unit, file, hit), unclaimed until a finding takes it
     for u in data["units"]:
         for r in u["files"]:
             fresh += [(u["unit"], r["file"], h) for h in r["hits"]]
+    names = {route: u["unit"] for u in data["units"] for route in u.get("routes", ())}
+    names.update((u["unit"], u["unit"]) for u in data["units"])
+    holder = {ledger_path(r["file"]): u for u in data["units"] for r in u["files"]}
     taken = set()
 
     def claim(i):
@@ -2188,6 +2212,7 @@ def reconcile(findings, data, keep):
             else:
                 entry["state"] = "fixed"
         entry["status"] = next_status(f["was"], entry["state"])
+        entry["surface_now"] = surface_now(f, names, holder) if f["surface"] else None
         files = {path for path, _ in f["where"]} | set(entry.get("files", ()))
         # a group over several files names the uncommitted ones, so the others keep their permalinks
         entry["dirty_files"] = sorted(p for p in files if p in dirty)
@@ -2210,7 +2235,7 @@ def reconcile(findings, data, keep):
 
 
 def write_findings(text, result):
-    """findings.md with each block's status, its Where line and its Scanned commit taken from the reconcile;
+    """findings.md with each block's status, its Surface, its Where line and its Scanned commit from the reconcile;
     a finding read in a file with uncommitted changes gets `<sha>-dirty`, never a commit that does not hold it."""
     by_id = {f["id"]: f for f in result["findings"]}
     heads = list(FINDING.finditer(text))
@@ -2219,6 +2244,8 @@ def write_findings(text, result):
         end = heads[i + 1].start() if i + 1 < len(heads) else len(text)
         f, body = by_id[m.group(1)], text[m.end():end]
         parts += [text[at:m.start()], m.group(0).replace("status: " + m.group(3), "status: " + f["status"])]
+        if f["surface_now"]:
+            body = re.sub(r"^(Surface:[ \t]*).*?[ \t]*$", lambda s: s.group(1) + f["surface_now"], body, count=1, flags=re.M)
         if f["state"] != "unchecked" and result["commit"]:
             commit = result["commit"] + ("-dirty" if f["dirty"] else "")
             if f["dirty"] and not f["all_dirty"]:
@@ -2243,6 +2270,18 @@ def reconcile_summary(result, path):
                  len(changed), len(result["new"]), len(result["resolved"]), result["files"],
                  result["commit"] or "no commit")]
     lines += ["  %s  %s -> %s  (%s)" % (f["id"], f["was"], f["status"], f["state"]) for f in changed]
+    moved, lost = {}, []
+    for f in result["findings"]:
+        if f["surface_now"] not in (None, f["surface"]):
+            moved.setdefault((f["surface"], f["surface_now"]), []).append(f["id"])
+        elif f["surface_now"] is None and f["status"] in ("open", "planned") and f["surface"] \
+                and not f["surface"].startswith("unread:"):
+            lost.append("%s (%s)" % (f["id"], f["surface"]))
+    if moved:
+        lines.append("surface now, the unit that holds the finding's file:")
+        lines += ["  %s -> %s  %s" % (was, now, ", ".join(ids)) for (was, now), ids in sorted(moved.items())]
+    if lost:
+        lines.append("no unit holds a file of: " + ", ".join(lost))
     if result["new"]:
         lines.append("new hits, to judge:")
         lines += ["  %s  %s:%d  %s %s  %s%s" % (n["unit"], n["file"], n["line"], n["tier"], n["rule"], n["match"],
@@ -2258,7 +2297,7 @@ def cmd_reconcile(argv):
     p.add_argument("--keep", help="the ledger's keep file")
     p.add_argument("--json", action="store_true", help="print every finding and hit as JSON")
     p.add_argument("--write", action="store_true",
-                   help="update findings.md in place: statuses, lines and the commit the fresh scan confirmed")
+                   help="update findings.md in place: statuses, surfaces, lines and the commit the fresh scan confirmed")
     a = p.parse_args(argv)
     text = read(a.findings)
     findings = parse_findings(text)

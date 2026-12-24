@@ -3,7 +3,7 @@ import json
 import os
 import unittest
 
-from surfaces_project import SurfacesProject
+from surfaces_project import SurfacesProject, link, outside
 
 NEXT = {
     "package.json": '{"dependencies": {"next": "15.0.0"}}',
@@ -133,13 +133,30 @@ class ConfigAliases(SurfacesProject):
                     self.assertEqual(self.units(project), NOT_FOUND)
 
     def test_a_link_out_of_the_root_is_not_followed(self):
-        outside = self.folder({"base.json": '{"compilerOptions": {"paths": {"@app/*": ["./src/*"]}}}'})
-        project = self.folder({**NEXT, "tsconfig.json": '{"extends": "./base.json"}'})
-        try:
-            os.symlink(os.path.join(outside, "base.json"), os.path.join(project, "base.json"))
-        except OSError:
-            self.skipTest("no right to make a link")
+        target = self.folder({"base.json": '{"compilerOptions": {"paths": {"@app/*": ["../src/*"]}}}'})
+        project = self.folder({**NEXT, "tsconfig.json": '{"extends": "./outside/base.json"}'})
+        link(target, os.path.join(project, "outside"))
+        self.addCleanup(os.unlink, os.path.join(project, "outside"))
         self.assertEqual(self.units(project), NOT_FOUND)
+        self.assertEqual([a for a in self.asked_outside(project) if "base.json" in a], [])
+
+    def test_a_path_that_is_no_file_name_on_windows_is_no_config(self):
+        # a stream of a file, a dot or a space that Windows takes off, a device: the same on every system
+        config = '{"compilerOptions": {"paths": {"@app/*": ["./src/*"]}}}'
+        for name in ("base.json:more", "base.json.", "base.json ", "CON", "nul.json"):
+            with self.subTest(name):
+                files = {**NEXT, "base.json": config, "tsconfig.json": json.dumps({"extends": "./" + name})}
+                if name.startswith("base.json"):
+                    files[name] = config  # on Windows a stream, or the file itself
+                self.assertEqual(self.units(files), NOT_FOUND)
+
+    def test_the_root_itself_may_be_a_link(self):
+        project = self.folder({**NEXT, "tsconfig.json": '{"extends": "./base.json"}',
+                               "base.json": '{"compilerOptions": {"paths": {"@app/*": ["./src/*"]}}}'})
+        place = os.path.join(self.folder({}), "linked")
+        link(project, place)
+        self.addCleanup(os.unlink, place)
+        self.assertEqual(self.units(place), FOUND)
 
     def test_a_config_that_an_install_writes_is_not_read(self):
         # .nuxt/ and node_modules/ are there on one machine and not on another, and the inventory is the same on both
@@ -148,6 +165,17 @@ class ConfigAliases(SurfacesProject):
             up = "../" * base.count("/")
             self.assertEqual(self.units({**NEXT, "tsconfig.json": '{"extends": "./%s"}' % base,
                                          base: '{"compilerOptions": {"paths": {"@app/*": ["%ssrc/*"]}}}' % up}), NOT_FOUND)
+
+    def test_a_config_outside_the_project_is_not_read(self):
+        # nor asked about: on Windows a path like //host/share contacts that host
+        outer = self.folder({"outside/base.json": '{"compilerOptions": {"paths": {"@app/*": ["../project/src/*"]}}}'})
+        for form in outside(outer):
+            for extends in (form, "./" + form):
+                base = extends + "/base.json"
+                for config in ({"extends": base}, {"references": [{"path": base}]}):
+                    with self.subTest(config=config):
+                        project = self.folder({**NEXT, "tsconfig.json": json.dumps(config)})
+                        self.assertEqual((self.units(project), self.asked_outside(project)), (NOT_FOUND, []))
 
 
 if __name__ == "__main__":

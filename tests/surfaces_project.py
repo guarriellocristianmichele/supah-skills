@@ -12,6 +12,49 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCAN = os.path.join(ROOT, "skills", "ai-slop-design", "scripts", "designscan.py")
 
 
+# runs `surfaces` and prints, in place of the inventory, each path with "outside" in it that Python asks the disk about.
+# To look at a link in the current folder without going where it leads (lstat, islink) is no such question
+WATCHED = """
+import builtins, contextlib, io, os, runpy, sys
+asked, home, place = [], os.getcwd() + os.sep, os.path.abspath
+def watch(module, name):
+    real = getattr(module, name)
+    def call(path=".", *a, **k):
+        if "outside" in str(path) and not (name in ("lstat", "islink") and place(path).startswith(home)):
+            asked.append("%s %s" % (name, path))
+        return real(path, *a, **k)
+    setattr(module, name, call)
+for name in ("listdir", "scandir", "stat", "lstat", "open"):
+    watch(os, name)
+for name in ("exists", "isfile", "isdir", "islink", "realpath"):
+    watch(os.path, name)
+watch(builtins, "open")
+sys.argv = sys.argv[1:]
+sys.path.insert(0, os.path.dirname(sys.argv[0]))
+with contextlib.redirect_stdout(io.StringIO()), contextlib.suppress(SystemExit):
+    runpy.run_path(sys.argv[0], run_name="__main__")
+print("\\n".join(sorted(set(asked))))
+"""
+
+
+def outside(folder):
+    """The ways a project in folder/project can write the path of folder/outside: it must read nothing there."""
+    full = os.path.join(os.path.realpath(folder), "outside").replace("\\", "/")
+    drive, rest = os.path.splitdrive(full)
+    host = "//localhost/%s$%s" % (drive[0], rest) if drive else "/" + full
+    back = [form.replace("/", "\\") for form in ("../outside", host, "//?/" + full, "//./" + full)]
+    return ["../outside", "app/../../outside", full, "./" + full, "/" + full, "app/" + full, host, *back]
+
+
+def link(target, place):
+    """Make place a link to the folder target: a junction on Windows, where a symlink takes a right."""
+    if os.name == "nt":
+        import _winapi
+        _winapi.CreateJunction(target, place)
+    else:
+        os.symlink(target, place)
+
+
 class SurfacesProject(unittest.TestCase):
     def folder(self, files):
         """A temporary folder that holds files: {path: text}."""
@@ -35,6 +78,13 @@ class SurfacesProject(unittest.TestCase):
         placed = [f for u in data["units"] for f in u["files"]]
         self.assertEqual((len(placed), len(set(placed))), (data["files"], data["files"]), "a file in no unit or in two")
         return data
+
+    def asked_outside(self, project):
+        """The paths of a folder "outside", or through a link of that name, that the inventory asks the disk about."""
+        out = subprocess.run([sys.executable, "-c", WATCHED, SCAN, "surfaces"], capture_output=True, text=True,
+                             encoding="utf-8", cwd=project, timeout=60)
+        self.assertEqual((out.returncode, out.stderr), (0, ""))
+        return out.stdout.split("\n")[:-1] if out.stdout.strip() else []
 
     def units(self, project, root="."):
         """{unit: files} of a project."""

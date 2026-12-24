@@ -6,6 +6,7 @@ import re
 
 import tsconfig
 from frontend import ALIASES, EXTS, PHP_EXTS, read, split_ext
+from inside import inside
 
 # `import a, { b } from`, up to the quote, as one run: nothing after it can make a hostile file be read again and again
 STATEMENT = re.compile(r"\b(?:import|export)[\w*{}\s,$]*")
@@ -43,7 +44,7 @@ class Project:
     def _package(self):
         """The project's package.json, or {}."""
         try:
-            with open(os.path.join(self.root, "package.json"), encoding="utf-8") as f:
+            with open(inside(self.root, "package.json") or "", encoding="utf-8") as f:
                 package = json.load(f)
         except (OSError, ValueError, RecursionError):
             return {}

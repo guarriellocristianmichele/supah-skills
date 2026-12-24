@@ -10,6 +10,8 @@ import os
 import posixpath
 import re
 
+from inside import below, inside
+
 STRING = r'"(?:[^"\\]|\\.)*(?:"|\\?\Z)'
 COMMENT = re.compile(r"(%s)|//[^\n]*|/\*(?:.*?\*/|.*)" % STRING, re.S)
 TRAILING_COMMA = re.compile(r"(%s)|,(?=\s*[}\]])" % STRING, re.S)
@@ -18,7 +20,7 @@ CONFIG_DIR = "${configDir}"  # the folder of the config a project is built with,
 
 def aliases(root):
     """[(pattern, targets)] of the project in root, a target relative to root. `*` stands for the rest of a path."""
-    name = next((n for n in ("tsconfig.json", "jsconfig.json") if os.path.isfile(os.path.join(root, n))), None)
+    name = next((n for n in ("tsconfig.json", "jsconfig.json") if _is_file_in(root, n)), None)
     configs = list(_configs(root, name)) if name else []
     if name and _option(configs, "paths", dict)[1] is None:
         referred = (list(_configs(root, file)) for file in _references(root, name))
@@ -85,21 +87,15 @@ def _extended(root, folder, extends):
     """The config that extends names, relative to root, or None when it is not one of the project's own files."""
     if not isinstance(extends, str) or not extends.startswith(("./", "../")):
         return None
-    file = posixpath.normpath(posixpath.join(folder, extends.replace("\\", "/")))
-    if file.startswith("/") or ":" in file:  # a host or a drive: refused before the disk is asked, which could call the host
+    file = below(posixpath.join(folder, extends))
+    if file is None or any(part.startswith(".") or part == "node_modules" for part in file.split("/")[:-1]):
         return None
-    if any(part.startswith(".") or part == "node_modules" for part in file.split("/")[:-1]):  # `..` too: out of the root
-        return None
-    return next((f for f in (file, file + ".json") if _is_file_in(root, os.path.join(root, f))), None)
+    return next((f for f in (file, file + ".json") if _is_file_in(root, f)), None)
 
 
-def _is_file_in(root, path):
-    """True for a file whose real place is in root: a link can lead out of it."""
-    try:
-        top = os.path.realpath(root)
-        return os.path.isfile(path) and os.path.commonpath([top, os.path.realpath(path)]) == top
-    except (OSError, ValueError):  # ValueError: another drive
-        return False
+def _is_file_in(root, file):
+    path = inside(root, file)
+    return path is not None and os.path.isfile(path)
 
 
 def _read(path):

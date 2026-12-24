@@ -11,13 +11,13 @@ SPLIT_UNIT_ABOVE = 40  # files; a unit above this splits by directory, so one wo
 
 
 def build(root, files):
-    """(framework, units, unread routes) for the frontend files under root, both relative to it. framework is None when no
-    reader knows the project; the units are directories when not one route could be read."""
+    """(framework, units, unread routes) for the frontend files under root, both relative to it. framework names each one
+    that is read, "laravel, vue-router", and is None when no reader knows the project; the units are directories when not
+    one route could be read."""
     project = Project(root, files)
-    reader = routes.reader_for(project)
-    found = reader.read(project) if reader else routes.Found()
+    names, found = routes.read(project)
     units = by_route(project, found) if found.routes else by_directory(files)
-    return reader and reader.NAME, units, [u._asdict() for u in found.unread]
+    return ", ".join(names) or None, units, [u._asdict() for u in found.unread]
 
 
 class Surface:

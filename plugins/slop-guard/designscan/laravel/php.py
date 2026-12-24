@@ -1,0 +1,272 @@
+"""One PHP file: its tokens, the names it imports, and its classes. Stdlib only."""
+import bisect
+import re
+from collections import namedtuple
+
+import phpcode
+from pieces import VALUE
+
+# kind: "name", "var", "string", "number" or "op". pieces: of a string, its (text, is a value) parts; None for one
+# whose text is not read, a heredoc or a command. pos: its place in the file.
+Token = namedtuple("Token", "kind text pos pieces", defaults=(None,))
+# A stretch of tokens, from start up to end, in one file.
+Expr = namedtuple("Expr", "source start end")
+# name: without its $. default: an Expr, or None. types: as of a Method.
+Param = namedtuple("Param", "name default types")
+# params: its Params. body: its Expr, None for an abstract one. owner: the Class it is written in. types: what it
+# returns, [the full name of a class, or a built-in type in lower case].
+Method = namedtuple("Method", "name params body owner types")
+
+OPEN_TAG = re.compile(r"<\?(?:php\b|=)", re.I)
+TOKEN = re.compile(r"\$\w+|\\?[^\W\d]\w*(?:\\[^\W\d]\w*)*|\d\w*(?:\.\d\w*)?|\?->|->|::|=>|\?\?=?|\.{3}|\.=|"
+                   r"[=!]==?|<=>|[<>]=|&&|\|\||[-+*/%]=|\S")
+PAIRS = {"(": ")", "[": "]", "{": "}"}
+ESCAPE = re.compile(r"\\([\\'])")
+ESCAPE_DOUBLE = re.compile(r'\\([\\"$])')
+KINDS = ("class", "trait", "interface", "enum")
+MEMBER_OF = ("->", "?->", "::")
+MODIFIERS = ("public", "protected", "private", "readonly", "var", "final", "abstract")
+BUILT_IN = ("void", "never", "null", "bool", "false", "true", "int", "float", "string", "array", "iterable", "callable",
+            "object", "mixed", "self", "static", "parent")
+
+
+class Class:
+    """A class, trait, interface or enum. name: in full. parent: the class it extends, in full, or None. traits: in
+    full. constants, properties: {name: its Expr, None without a value}, enum cases with the constants. types: {the
+    name of a property: what it holds, as the types of a Method}. methods: {name in lower case: Method}."""
+
+    def __init__(self, name, source, parent):
+        self.name, self.source, self.parent = name, source, parent
+        self.traits, self.constants, self.properties, self.types, self.methods = [], {}, {}, {}, {}
+
+
+class Source:
+    """path: the file, relative to the project. tokens: of its code, without comments. closer: {the index of an opening
+    bracket: that of the one that closes it}, opener the other way round. classes: {short name in lower case: Class}."""
+
+    def __init__(self, text, path):
+        self.path, self.tokens, self._text = path, _tokens(text), text
+        self._lines = [m.start() for m in re.finditer("\n", text)]
+        self.closer, self.opener = _pairs(self.tokens)
+        self.namespace, self.imports, self.classes = "", {}, {}
+        self._read()
+
+    def line(self, index):
+        """The line of a token."""
+        return bisect.bisect_left(self._lines, self.tokens[index].pos) + 1
+
+    def written(self, start, end):
+        """The code between two tokens as the file has it, on one line."""
+        return " ".join(self._text[self.tokens[start].pos:self.tokens[end - 1].pos + len(self.text(end - 1))].split())
+
+    def text(self, index):
+        """What the token at index reads, "" outside the file."""
+        return self.tokens[index].text if 0 <= index < len(self.tokens) else ""
+
+    def skip(self, index):
+        """The index after the token, or after the brackets it opens."""
+        return self.closer.get(index, index) + 1
+
+    def is_closure(self, index):
+        """True when a function or an arrow function starts at index."""
+        return self.text(index + (self.text(index).lower() == "static")).lower() in ("fn", "function")
+
+    def find(self, start, end, *texts):
+        """The first token between start and end, outside brackets, that reads one of texts; end without one."""
+        while start < end:
+            if self.tokens[start].kind != "string" and self.tokens[start].text in texts:
+                return start
+            start = self.skip(start)
+        return end
+
+    def expression(self, start, end):
+        """The expression that starts at start and ends before end, a comma or a bracket opened before it."""
+        stop = self.find(start, end, ";", ",")
+        return Expr(self, start, next((i for i in range(start, stop) if self.opener.get(i, start) < start), stop))
+
+    def split(self, start, end, separator=","):
+        """The stretches between start and end that the separator divides, outside brackets; none that is empty."""
+        out = []
+        while start < end:
+            stop = self.find(start, end, separator)
+            if stop > start:
+                out.append(Expr(self, start, stop))
+            start = stop + 1
+        return out
+
+    def arguments(self, index):
+        """The arguments between the parenthesis at index and the one that closes it."""
+        return self.split(index + 1, self.closer[index])
+
+    def resolve(self, name):
+        """The full name of a class as this file writes it, without the first backslash."""
+        if name.startswith("\\"):
+            return name[1:]
+        first, _, rest = name.partition("\\")
+        if first.lower() == "namespace":
+            return self._inside(rest)
+        known = self.imports.get(first.lower())
+        return known + name[len(first):] if known else self._inside(name)
+
+    def _inside(self, name):
+        return self.namespace + "\\" + name if self.namespace else name
+
+    def _read(self):
+        i, tokens = 0, self.tokens
+        while i < len(tokens):
+            word = tokens[i].text.lower() if tokens[i].kind == "name" and self.text(i - 1) not in MEMBER_OF else ""
+            named = i + 1 < len(tokens) and tokens[i + 1].kind == "name"
+            if word == "namespace" and named:
+                self.namespace = tokens[i + 1].text
+            elif word == "use" and self.text(i + 1) != "(":
+                i = self._imports(i + 1)
+            elif word in KINDS and named and self.text(i - 1).lower() != "new":
+                i = self._class(i + 1)
+            i += 1
+
+    def _imports(self, i):
+        """Read a `use`, which starts at i: the index of its end."""
+        end = self.find(i, len(self.tokens), ";")
+        if self.text(i).lower() in ("function", "const"):
+            return end
+        for a, b in ((e.start, e.end) for e in self.split(i, end)):
+            brace = next((k for k in range(a, b) if self.text(k) == "{"), None)
+            if brace is None:
+                self._import("", a, b)
+            else:
+                prefix = self.text(a) + "\\"
+                for part in self.arguments(brace):
+                    self._import(prefix, part.start, part.end)
+        return end
+
+    def _import(self, prefix, a, b):
+        name = (prefix + self.text(a)).lstrip("\\")
+        alias = self.text(b - 1) if b - a == 3 and self.text(a + 1).lower() == "as" else name.rpartition("\\")[2]
+        self.imports[alias.lower()] = name
+
+    def _class(self, i):
+        """Read the class whose name is at i: the index of its closing brace."""
+        body = self.find(i, len(self.tokens), "{")
+        extends = next((k for k in range(i, body) if self.text(k).lower() == "extends"), None)
+        cls = Class(self._inside(self.text(i)), self, self.resolve(self.text(extends + 1)) if extends else None)
+        self.classes[self.text(i).lower()] = cls
+        end = self.closer.get(body, len(self.tokens))
+        j = body + 1
+        while j < end:
+            j = self._member(cls, j, end)
+        return end
+
+    def _member(self, cls, j, end):
+        """Read what starts at j in the body of a class: where to go on."""
+        token, word = self.tokens[j], self.text(j).lower()
+        if token.kind == "var":
+            valued = self.text(j + 1) == "="
+            stop = self.find(j, end, ";", ",", "{")
+            before = next((k for k in range(j - 1, -1, -1) if self.tokens[k].kind != "name"
+                           and self.text(k) not in "?|&"), -1)
+            types = [t for t in self._types(before + 1, j) if t != "static"]
+            if types:
+                cls.types[token.text[1:]] = types
+            cls.properties[token.text[1:]] = Expr(self, j + 2, stop) if valued else None
+            return stop if self.text(stop) == "{" else stop + 1
+        if token.kind != "name":
+            return self.skip(j)
+        if word == "function":
+            return self._method(cls, j + 1, end)
+        if word not in ("use", "const", "case"):
+            return j + 1
+        stop = self.find(j, end, ";", "{")
+        if word == "use":
+            cls.traits += [self.resolve(self.text(e.start)) for e in self.split(j + 1, stop)]
+            return self.skip(stop)
+        for part in self.split(j + 1, stop):
+            equals = self.find(part.start, part.end, "=")
+            cls.constants[self.text(equals - 1)] = Expr(self, equals + 1, part.end) if equals < part.end else None
+        return stop + 1
+
+    def _method(self, cls, j, end):
+        j += self.text(j) == "&"
+        name, params = self.text(j), j + 1
+        after = self.skip(params)
+        body = self.find(after, end, "{", ";")
+        found = self.text(body) == "{"
+        method = Method(name, self.parameters(params), Expr(self, body + 1, self.closer[body]) if found else None, cls,
+                        self._types(after, body))
+        cls.methods[name.lower()] = method
+        if name.lower() == "__construct":  # which gives a property without a type the parameter of its name
+            for param in method.params:
+                cls.types.setdefault(param.name, param.types)
+        return self.skip(body)
+
+    def parameters(self, index):
+        """The Params of the parenthesis at index."""
+        out = []
+        for part in self.arguments(index) if index in self.closer else ():
+            equals = self.find(part.start, part.end, "=")
+            at = next((i for i in range(part.start, equals) if self.tokens[i].kind == "var"), None)
+            if at is not None:
+                out.append(Param(self.text(at)[1:], Expr(self, equals + 1, part.end) if equals < part.end else None,
+                                 self._types(part.start, at)))
+        return tuple(out)
+
+    def _types(self, start, end):
+        """The types written between two tokens, modifiers and attributes left out."""
+        out = []
+        while start < end:
+            word = self.text(start).lower()
+            if self.tokens[start].kind == "name" and word not in MODIFIERS:
+                out.append(word if word in BUILT_IN else self.resolve(self.text(start)))
+            start = self.skip(start)
+        return out
+
+
+def _tokens(text):
+    tokens, at = [], 0
+    while True:
+        tag = OPEN_TAG.search(text, at)
+        if not tag:
+            return tokens
+        php = phpcode.read(text, tag.end(), len(text))
+        code, at = php.codes[-1], php.end
+        i, heredoc = code.start, False
+        for atom in code.atoms:
+            tokens += _plain(text, i, atom.start)
+            i, opening = atom.end, text[atom.start]
+            if heredoc:  # its lines, up to the atom of its closing name, which shows nothing
+                heredoc = bool(atom.pieces)
+            elif opening == "<":
+                tokens.append(Token("string", "<<<", atom.start))
+                heredoc = not atom.pieces
+            elif opening == "`":
+                tokens.append(Token("string", "`", atom.start))
+            elif opening in "'\"":
+                escape = ESCAPE if opening == "'" else ESCAPE_DOUBLE
+                parts = [(text[p.start:p.end], True) if p.shows == VALUE else
+                         (escape.sub(r"\1", text[p.start:p.end]), False) for p in atom.pieces if p.end > p.start]
+                tokens.append(Token("string", text[atom.start:atom.end], atom.start, parts))
+        tokens += _plain(text, i, code.end)
+
+
+def _plain(text, start, end):
+    """The tokens of code without strings and comments."""
+    for m in TOKEN.finditer(text, start, end):
+        word = m.group(0)
+        kind = "var" if word[0] == "$" and len(word) > 1 else "number" if word[0].isdigit() else \
+            "name" if word[-1].isalnum() or word[-1] == "_" else "op"
+        yield Token(kind, word, m.start())
+
+
+def _pairs(tokens):
+    """{opening bracket: closing one} and the reverse, by index. One that never closes goes on to the end."""
+    closer, opener, stack = {}, {}, []
+    for i, token in enumerate(tokens):
+        if token.kind != "op":
+            continue
+        if token.text in PAIRS:
+            stack.append(i)
+        elif stack and token.text == PAIRS[tokens[stack[-1]].text]:
+            opener[i] = stack.pop()
+            closer[opener[i]] = i
+    for i in stack:
+        closer[i] = len(tokens)
+    return closer, opener

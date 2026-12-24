@@ -5,7 +5,7 @@ import os
 import shutil
 import unittest
 
-from surfaces_project import ROOT, SurfacesProject, outside
+from surfaces_project import ROOT, SurfacesProject, link, outside
 
 APP = os.path.join(ROOT, "tests", "fixtures", "design", "platforms", "laravel-routes")
 VIEWS = "resources/views/"
@@ -253,6 +253,22 @@ Route::get('half', fn () => $a ? view('y') : view($b));"""
                 self.assertEqual([(u["unit"], u["files"]) for u in data["units"]], [("/", [VIEWS + "x.blade.php"])])
                 self.assertEqual([(r["route"], r["reason"]) for r in data["unread_routes"]],
                                  [("/view", "page not found"), ("/class", "handler not found")])
+
+    def test_a_link_in_a_project_is_not_followed(self):
+        # in a hidden folder, where only the reader of the routes would go
+        target = self.folder({"Page.php": "<?php\nnamespace Linked;\nclass Page { function show() { return view('x'); } }\n",
+                              "routes.php": USES + "Route::view('linked', 'x');"})
+        project = self.folder(app("""Route::view('/', 'x');
+            require __DIR__.'/../.linked/outside/routes.php';
+            Route::get('class', [\\Linked\\Page::class, 'show']);""", "x", **{".linked/a.php": "<?php\n", "composer.json":
+                COMPOSER.replace('"App', '"Linked\\\\": ".linked/outside/", "App')}))
+        place = os.path.join(project, ".linked", "outside")
+        link(target, place)
+        self.addCleanup(os.unlink, place)
+        data = self.inventory(project)
+        self.assertEqual([u["unit"] for u in data["units"]], ["/"])
+        self.assertEqual([(r["route"], r["reason"]) for r in data["unread_routes"]], [("/class", "handler not found")])
+        self.assertEqual(self.asked_outside(project), [])
 
 
 if __name__ == "__main__":

@@ -12,15 +12,15 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCAN = os.path.join(ROOT, "skills", "ai-slop-design", "scripts", "designscan.py")
 
 
-# runs `surfaces` and prints, in place of the inventory, each path out of the current folder that Python asks the disk
-# about, when it has "outside" in it
+# runs `surfaces` and prints, in place of the inventory, each path with "outside" in it that Python asks the disk about.
+# To look at a link in the current folder without going where it leads (lstat, islink) is no such question
 WATCHED = """
 import builtins, contextlib, io, os, runpy, sys
 asked, home, place = [], os.getcwd() + os.sep, os.path.abspath
 def watch(module, name):
     real = getattr(module, name)
     def call(path=".", *a, **k):
-        if "outside" in str(path) and not place(path).startswith(home):
+        if "outside" in str(path) and not (name in ("lstat", "islink") and place(path).startswith(home)):
             asked.append("%s %s" % (name, path))
         return real(path, *a, **k)
     setattr(module, name, call)
@@ -44,6 +44,15 @@ def outside(folder):
     host = "//localhost/%s$%s" % (drive[0], rest) if drive else "/" + full
     return ["../outside", "..\\\\outside", "app/../../outside", full, "./" + full, "/" + full, host,
             host.replace("/", "\\\\")]
+
+
+def link(target, place):
+    """Make place a link to the folder target: a junction on Windows, where a symlink takes a right."""
+    if os.name == "nt":
+        import _winapi
+        _winapi.CreateJunction(target, place)
+    else:
+        os.symlink(target, place)
 
 
 class SurfacesProject(unittest.TestCase):
@@ -71,7 +80,7 @@ class SurfacesProject(unittest.TestCase):
         return data
 
     def asked_outside(self, project):
-        """The paths of a folder "outside" that the inventory of a project asks the disk about."""
+        """The paths of a folder "outside", or through a link of that name, that the inventory asks the disk about."""
         out = subprocess.run([sys.executable, "-c", WATCHED, SCAN, "surfaces"], capture_output=True, text=True,
                              encoding="utf-8", cwd=project, timeout=60)
         self.assertEqual((out.returncode, out.stderr), (0, ""))

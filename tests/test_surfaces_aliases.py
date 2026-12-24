@@ -3,7 +3,7 @@ import json
 import os
 import unittest
 
-from surfaces_project import SurfacesProject, outside
+from surfaces_project import SurfacesProject, link, outside
 
 NEXT = {
     "package.json": '{"dependencies": {"next": "15.0.0"}}',
@@ -87,13 +87,20 @@ class ConfigAliases(SurfacesProject):
         self.assertEqual(self.units({**web, **outside, "web/tsconfig.json": config % own}, "web"), below(FOUND))
 
     def test_a_link_out_of_the_root_is_not_followed(self):
-        outside = self.folder({"base.json": '{"compilerOptions": {"paths": {"@app/*": ["./src/*"]}}}'})
-        project = self.folder({**NEXT, "tsconfig.json": '{"extends": "./base.json"}'})
-        try:
-            os.symlink(os.path.join(outside, "base.json"), os.path.join(project, "base.json"))
-        except OSError:
-            self.skipTest("no right to make a link")
+        target = self.folder({"base.json": '{"compilerOptions": {"paths": {"@app/*": ["../src/*"]}}}'})
+        project = self.folder({**NEXT, "tsconfig.json": '{"extends": "./outside/base.json"}'})
+        link(target, os.path.join(project, "outside"))
+        self.addCleanup(os.unlink, os.path.join(project, "outside"))
         self.assertEqual(self.units(project), NOT_FOUND)
+        self.assertEqual([a for a in self.asked_outside(project) if "base.json" in a], [])
+
+    def test_the_root_itself_may_be_a_link(self):
+        project = self.folder({**NEXT, "tsconfig.json": '{"extends": "./base.json"}',
+                               "base.json": '{"compilerOptions": {"paths": {"@app/*": ["./src/*"]}}}'})
+        place = os.path.join(self.folder({}), "linked")
+        link(project, place)
+        self.addCleanup(os.unlink, place)
+        self.assertEqual(self.units(place), FOUND)
 
     def test_a_config_that_an_install_writes_is_not_read(self):
         # .nuxt/ and node_modules/ are there on one machine and not on another, and the inventory is the same on both

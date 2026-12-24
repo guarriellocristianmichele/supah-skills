@@ -4,7 +4,11 @@ refused by its text first, and the disk is asked after. Stdlib only."""
 import os
 import posixpath
 import re
+import stat
 
+# The bit of a Windows reparse tag that says the entry stands for another name, as a symlink and a junction do. A file
+# that OneDrive keeps in the cloud has a tag without it, and is read.
+ELSEWHERE = 0x20000000
 DRIVE = re.compile(r"[A-Za-z]:")
 
 
@@ -19,13 +23,23 @@ def below(path):
 
 
 def inside(root, path):
-    """Where a path relative to root is on the disk, or None when it leaves the root, by its text or through a link."""
+    """Where a path relative to root is on the disk, or None when there is nothing or it leaves the root, by its text or
+    through a link. No link below the root is followed, not to find out where it leads either. So a project that links
+    inside itself loses those files from the readers of routes and configs, not from the inventory."""
     inner = below(path)
     if inner is None:
         return None
-    full = os.path.join(root, inner)
+    full = root
     try:
-        top = os.path.realpath(root)
-        return full if os.path.commonpath([top, os.path.realpath(full)]) == top else None
-    except (OSError, ValueError):  # ValueError: another drive
+        for part in inner.split("/"):
+            full = os.path.join(full, part)
+            if _is_link(os.lstat(full)) and part != ".":
+                return None
+    except (OSError, ValueError):  # ValueError: a name that the disk cannot hold
         return None
+    return full
+
+
+def _is_link(status):
+    """True for a symlink, and on Windows for a junction and the like."""
+    return stat.S_ISLNK(status.st_mode) or bool(getattr(status, "st_reparse_tag", 0) & ELSEWHERE)

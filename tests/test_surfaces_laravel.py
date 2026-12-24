@@ -1,9 +1,11 @@
 """Laravel's route files lead to Blade templates: the whole inventory of a fixture app, then the forms a route, a group
 and a handler take, and what becomes of the routes that cannot be read. Run: python -m unittest discover -s tests"""
+import json
 import os
+import shutil
 import unittest
 
-from surfaces_project import ROOT, SurfacesProject
+from surfaces_project import ROOT, SurfacesProject, outside
 
 APP = os.path.join(ROOT, "tests", "fixtures", "design", "platforms", "laravel-routes")
 VIEWS = "resources/views/"
@@ -224,6 +226,33 @@ Route::get('half', fn () => $a ? view('y') : view($b));"""
         self.assertEqual({u["unit"]: u["files"] for u in data["units"]}, {  # one address, one surface
             "/": ["resources/js/Home.vue", VIEWS + "app.blade.php"], "/login": [VIEWS + "login.blade.php"],
             "/orders": ["resources/js/Orders.vue"], "shared": ["resources/js/router.js"]})
+
+    def test_no_path_a_project_names_leads_out_of_it(self):
+        # a page, a class and a route file that can be read lie next to the project; it names them in each form.
+        # Not even asking is right: on Windows a path like //host/share contacts that host
+        folder = self.folder({
+            "outside/Page.php": "<?php\nnamespace Out;\nclass Page { function show() { return view('x'); } }\n",
+            "outside/routes.php": USES + "Route::view('outside', 'x');", "outside/page.blade.php": "<h1>Out</h1>\n"})
+        project = os.path.join(folder, "project")
+        for form in outside(folder):
+            with self.subTest(form):
+                routes = """Route::view('/', 'x');
+                    require '%(at)s/routes.php';
+                    require base_path('%(at)s/routes.php');
+                    Route::prefix('a')->group(__DIR__.'/../%(at)s/routes.php');
+                    Route::view('view', '%(at)s/page');
+                    Route::get('class', [\\Out\\Page::class, 'show']);""" % {"at": form}
+                files = app(routes, "x")
+                files["composer.json"] = json.dumps({"require": {"laravel/framework": "^12.0"}, "autoload": {"psr-4": {
+                    "App\\": "app/", "Out\\": [form, form + "/"]}}})
+                shutil.copytree(self.folder(files), project)
+                self.addCleanup(shutil.rmtree, project, ignore_errors=True)
+                data, asked = self.inventory(project), self.asked_outside(project)
+                shutil.rmtree(project)
+                self.assertEqual(asked, [])
+                self.assertEqual([(u["unit"], u["files"]) for u in data["units"]], [("/", [VIEWS + "x.blade.php"])])
+                self.assertEqual([(r["route"], r["reason"]) for r in data["unread_routes"]],
+                                 [("/view", "page not found"), ("/class", "handler not found")])
 
 
 if __name__ == "__main__":

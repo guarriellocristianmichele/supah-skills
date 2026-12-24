@@ -4,7 +4,6 @@ read() goes through the files that Laravel loads, in its order: the bootstrap fi
 files of routes/ that none of them names. Each registration of a route that answers GET gives a Declared, whatever its
 handler does; what a handler shows is a question for handlers.py and views.py.
 """
-import posixpath
 import re
 from collections import namedtuple
 
@@ -289,7 +288,7 @@ class _Place(namedtuple("_Place", "scope group routers")):
         plain = name.strip("\\")
         inside = [namespace + "\\" + plain] if namespace and name[0] != "\\" and not name.startswith(namespace) else []
         usual = [prefix + "Http\\Controllers\\" + plain for prefix, folders in self.scope.app.psr4
-                 if any(f.strip("./") == "app" for f in folders)]
+                 if any(f == "app" for f in folders)]
         return tuple(inside + [plain] + usual)
 
     def handler(self, action, page=None):
@@ -400,7 +399,7 @@ def _providers(app):
     """The Sources of the service providers the application registers. When its configuration names none of those there
     are, it keeps that elsewhere, and all of them count."""
     files = sorted({f for _, folders in app.psr4 for folder in folders
-                    for f in app.files(posixpath.normpath(folder).strip("."), "Provider.php")})
+                    for f in app.files(folder, "Provider.php")})
     sources = {cls.name: s for s in map(app.source, files) if s for cls in s.classes.values()}
     todo = [s for s in map(app.source, ("bootstrap/app.php", "bootstrap/providers.php", "config/app.php")) if s]
     named = {}

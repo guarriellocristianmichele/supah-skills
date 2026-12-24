@@ -5,6 +5,7 @@ import posixpath
 import re
 from collections import namedtuple
 
+from inside import below, inside
 from laravel.php import MEMBER_OF, Expr, Source
 
 # strings: what an expression can be, in the order written. whole: False when it can be something else too.
@@ -20,7 +21,7 @@ CASTS = ("string", "int", "array", "bool")
 
 
 class App:
-    """The classes come from Composer's PSR-4 map, so a class of a package is not found."""
+    """root: its folder. Every path is relative to it, and one that leads out of it is of nothing (inside.py). The classes come from Composer's PSR-4 map, so a class of a package is not found."""
 
     def __init__(self, root):
         self.root = root
@@ -31,22 +32,33 @@ class App:
 
     def _composer(self):
         try:
-            with open(os.path.join(self.root, "composer.json"), encoding="utf-8-sig") as f:
-                return json.load(f)
-        except (OSError, ValueError):
+            return json.loads(self._read("composer.json"))
+        except (ValueError, RecursionError):
             return {}
+
+    def _read(self, path):
+        """The text of a file, "" when there is none."""
+        try:
+            full = inside(self.root, path)
+            if full:
+                with open(full, encoding="utf-8-sig", errors="replace") as f:
+                    return f.read()
+        except OSError:
+            pass
+        return ""
 
     def _psr4(self, declared):
         """[(namespace, its folders)], the longest namespace first."""
-        found = [(name, [folder] if isinstance(folder, str) else [f for f in folder or () if isinstance(f, str)])
-                 for name, folder in declared]
+        found = [(name, [below(f) for f in (folders if isinstance(folders, list) else [folders])
+                         if isinstance(f, str) and below(f)]) for name, folders in declared]
         return sorted(found, key=lambda item: -len(item[0]))
 
     def listing(self, folder):
         """The names in a folder, none when there is no such folder."""
         if folder not in self._folders:
+            full = inside(self.root, folder)
             try:
-                self._folders[folder] = set(os.listdir(os.path.join(self.root, folder)))
+                self._folders[folder] = set(os.listdir(full) if full else ())
             except OSError:
                 self._folders[folder] = set()
         return self._folders[folder]
@@ -62,20 +74,15 @@ class App:
     def source(self, path):
         """The Source of a PHP file, or None when there is none."""
         if path not in self._sources:
-            self._sources[path] = None
-            if self.has(path):
-                try:
-                    with open(os.path.join(self.root, path), encoding="utf-8-sig", errors="replace") as f:
-                        self._sources[path] = Source(f.read(), path)
-                except OSError:
-                    pass
+            text = self._read(path) if self.has(path) else ""
+            self._sources[path] = Source(text, path) if text else None
         return self._sources[path]
 
     def files(self, folder, ending):
         """The files below a folder whose name ends so, hidden folders and packages left out, in order."""
         out = []
         for name in sorted(self.listing(folder)):
-            path = posixpath.join(folder, name)
+            path = posixpath.join("" if folder == "." else folder, name)
             if name.endswith(ending):
                 out.append(path)
             elif "." not in name and name not in ("vendor", "node_modules"):
@@ -88,8 +95,8 @@ class App:
             if not name.startswith(namespace):
                 continue
             for folder in folders:
-                source = self.source(posixpath.normpath(posixpath.join(
-                    folder, name[len(namespace):].replace("\\", "/") + ".php")))
+                path = below(posixpath.join(folder, name[len(namespace):].replace("\\", "/") + ".php"))
+                source = path and self.source(path)
                 cls = source and source.classes.get(name.rpartition("\\")[2].lower())
                 if cls and cls.name == name:
                     return cls
@@ -139,8 +146,7 @@ class Scope:
         value = self.one(expr)
         if value is None or not value.startswith(ROOT):
             return None
-        path = posixpath.normpath(value[len(ROOT):].replace("\\", "/").lstrip("/") or ".")
-        return None if path.startswith("..") else path
+        return below(value[len(ROOT):].replace("\\", "/").lstrip("/"))
 
     def held(self, expr):
         """What a variable holds when it is given one value, else the expression itself."""

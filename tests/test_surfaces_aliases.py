@@ -1,8 +1,9 @@
 """The inventory follows the path aliases of a project's tsconfig or jsconfig. Run: python -m unittest discover -s tests"""
+import json
 import os
 import unittest
 
-from surfaces_project import SurfacesProject
+from surfaces_project import SurfacesProject, outside
 
 NEXT = {
     "package.json": '{"dependencies": {"next": "15.0.0"}}',
@@ -101,6 +102,15 @@ class ConfigAliases(SurfacesProject):
             up = "../" * base.count("/")
             self.assertEqual(self.units({**NEXT, "tsconfig.json": '{"extends": "./%s"}' % base,
                                          base: '{"compilerOptions": {"paths": {"@app/*": ["%ssrc/*"]}}}' % up}), NOT_FOUND)
+
+    def test_a_config_outside_the_project_is_not_read(self):
+        # nor asked about: on Windows a path like //host/share contacts that host
+        outer = self.folder({"outside/base.json": '{"compilerOptions": {"paths": {"@app/*": ["../project/src/*"]}}}'})
+        for form in outside(outer):
+            for extends in (form, "./" + form):
+                with self.subTest(extends):
+                    project = self.folder({**NEXT, "tsconfig.json": json.dumps({"extends": extends + "/base.json"})})
+                    self.assertEqual((self.units(project), self.asked_outside(project)), (NOT_FOUND, []))
 
 
 if __name__ == "__main__":

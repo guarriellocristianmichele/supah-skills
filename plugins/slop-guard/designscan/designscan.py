@@ -84,6 +84,17 @@ other condition replaces, and never pairs across strings a colour that a class i
 a condition in every case: a menu link with a background for the current page reads the same.
 A PHP file is markup outside its PHP tags. In its code only strings are read, in every class, by this
 script alone (no php binary); a file in a test or migration folder is skipped (ADR 0028).
+The usability rules are candidates for two rules of USABILITY.md, read within one file (ADR 0029). A card
+is a component named Card (<Card>, <Card.Root>, <x-card>), class="card", or an element whose classes, style
+or page <style> give it rounded corners, a border or shadow, and padding. nested-cards is a card in a
+card; what a dialog or another layer holds is not in the card around it. table-as-cards is a loop (.map,
+v-for, {#each}, @foreach) that repeats a card with at least three short values, a number this project
+chose, and no image; a list written in the file, a card with prose and a list hidden from a breakpoint on
+(a table's phone layout) give no hit. Only values in text count: those passed as props (<Card title={o.number}>,
+<Row value={o.number}/>) and those of a card component written in the same file (<OrderCard />)
+are left to the reader.
+A keep line is rule, match and reason, separated by tabs. For these two rules the match is only the look of
+the boxes, so a fourth field can name a file, and the line then keeps that file's hits alone.
 missing-viewport gives no hit on a Blade or PHP template whose head has an @include, an <x-...>
 component, an include or a *head() call: the tag can be in there.
 A hit over several lines carries end_line, the last one.
@@ -108,7 +119,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import blade  # noqa: E402  (Blade and PHP templates: their values, directives and PHP)
 import builtstrings  # noqa: E402  (strings that code builds)
+import cards  # noqa: E402  (cards, and which card holds another)
 import learn  # noqa: E402  (a copy of ai-slop-prose's learn.py, kept equal by release.py --sync)
+import outline  # noqa: E402  (the elements of a page as a tree)
 import pieces  # noqa: E402  (the parts of a text)
 import textnodes  # noqa: E402  (text nodes and the values in them)
 from blade import ClassString  # noqa: E402
@@ -267,9 +280,9 @@ class Source:
         self._ends = {}  # a class string's offset -> where the last one of its element ends, when it has several
         self.elements = list(self._elements(strings)) if self.ext == blade.EXT else [Element([c]) for c in strings]
         self.css = list(self._css())
-        self.texts, self.built, unseen = [], [], []
+        self.texts, self.built, unseen, self._page = [], [], [], None
         if self.ext not in STYLE_EXTS:
-            page = textnodes.read(text, self.ext, self.template)
+            page = self._page = textnodes.read(text, self.ext, self.template)
             self.built, unseen = builtstrings.read(text, page.codes)
             self.texts, unseen = page.texts, page.unseen + unseen
         self._shown = {t.pos: t.end for t in self.texts + self.built}
@@ -421,6 +434,17 @@ class Source:
             return self._shown[pos]
         start = self.text.find(match, pos, pos + len(match) + 2000)
         return start + len(match) if start >= 0 else self._ends.get(pos, pos)
+
+    @functools.cached_property
+    def nodes(self):
+        """The elements of the page as outline.Nodes; none in a stylesheet."""
+        constructs = self.template.constructs.values() if self.ext == blade.EXT else ()
+        return outline.read(self._page, self.text, self.classes, constructs) if self._page else []
+
+    @functools.cached_property
+    def cards(self):
+        """The cards.Judge of the page's elements."""
+        return cards.Judge(self.nodes, self.text, css_blocks(self) if self.ext in MARKUP_EXTS else ())
 
     @functools.cached_property
     def _angles(self):
@@ -1535,6 +1559,20 @@ def r_role_drift(src):
                 yield pos, "%s %s %s (system: %s)" % (selector.strip(), prop, decl, short(entry["css"][prop]))
 
 
+# --- usability ----------------------------------------------------------------------------
+# Candidates for the two rules of USABILITY.md that one file can show (ADR 0029). Its other rules are judged.
+
+
+@rule("usability", "W")
+def r_nested_cards(src):
+    yield from cards.nested(src.cards)
+
+
+@rule("usability", "W")
+def r_table_as_cards(src):
+    yield from cards.rows(src.cards)
+
+
 # --- duplication across the files of one run ----------------------------------------------
 # Styles repeated where a shared component, class or token would hold them once.
 
@@ -1661,7 +1699,7 @@ def scan_many(files, keep=None, model=None):
                 continue
             seen.add((rule, line, match))
             hit = {"line": line, "rule": rule, "category": RULES[rule][0], "tier": tier_of(rule),
-                   "match": match, "context": src.context(line), "kept": keep.get((rule, match))}
+                   "match": match, "context": src.context(line), "kept": kept_by(keep, rule, match, result["file"])}
             if detail:
                 hit["detail"] = detail
             if end > line:
@@ -1678,14 +1716,28 @@ def scan_text(text, path, keep=None):
 
 
 def load_keep(path):
+    """{(rule, match): reason}, and for a usability line that ends with the file it is about {(rule, match, file): reason}:
+    those matches say what the boxes look like, so the same one is kept in one file and a defect in another."""
     keep = {}
     if path:
         with open(path, encoding="utf-8") as f:
             for line in f:
                 parts = line.rstrip("\n").split("\t")
                 if len(parts) >= 3 and not line.startswith("#"):
-                    keep[(parts[0], parts[1])] = parts[2]
+                    rule, match, reason = parts[:3]
+                    file = parts[3].strip() if len(parts) > 3 and RULES.get(rule, ("",))[0] == "usability" else ""
+                    keep[(rule, match, ledger_path(file)) if file else (rule, match)] = reason
     return keep
+
+
+def kept_by(keep, rule, match, path):
+    """The reason of the keep line that names the file at path, else of the one for every file, or None."""
+    if os.path.isabs(path) and any(len(key) == 3 for key in keep):
+        try:
+            path = os.path.relpath(path)
+        except ValueError:  # on another drive
+            pass
+    return keep.get((rule, match, ledger_path(path))) or keep.get((rule, match))
 
 
 def open_hits(result):
@@ -2305,9 +2357,9 @@ def same_hit(hit, finding):
     return (hit["rule"], hit["match"]) == (finding["rule"], finding["match"])
 
 
-def keep_reason(hit, keep):
+def keep_reason(hit, keep, path):
     """Why a hit is kept: a keep line for it, or the keep file the scan itself read."""
-    return keep.get((hit["rule"], hit["match"])) or hit.get("kept")
+    return kept_by(keep, hit["rule"], hit["match"], path) or hit.get("kept")
 
 
 def next_status(was, state):
@@ -2352,7 +2404,7 @@ def reconcile(findings, data, keep):
                 line = f["where"][0][1] if f["where"] else 0
                 i = min(candidates, key=lambda i: (abs(fresh[i][2]["line"] - line), i))
                 _, path, h = claim(i)
-                reason = keep_reason(h, keep)
+                reason = keep_reason(h, keep, path)
                 entry.update(state="resolved" if reason else "open", line=h["line"])
                 if reason:
                     entry["reason"] = reason
@@ -2371,7 +2423,7 @@ def reconcile(findings, data, keep):
             continue
         item = {"unit": unit, "file": path, "line": h["line"], "rule": h["rule"], "category": h["category"],
                 "tier": h["tier"], "match": h["match"], "dirty": ledger_path(path) in dirty}
-        reason = keep_reason(h, keep)
+        reason = keep_reason(h, keep, path)
         if reason:
             resolved.append(dict(item, reason=reason))
         else:
@@ -2460,7 +2512,7 @@ def judge(before, after, keep):
     """(hit, label, reason) for every hit in before that was resolved; unresolved hits get label None."""
     remaining = {(h["rule"], h["match"]) for h in after["hits"]}
     for h in before["hits"]:
-        reason = keep.get((h["rule"], h["match"]))
+        reason = kept_by(keep, h["rule"], h["match"], before["file"])
         if reason == "fp":
             yield h, "fp", "fp"
         elif reason == "handoff":
@@ -2487,11 +2539,12 @@ def judged(findings_path, keep):
             continue
         rows.append({"rule": hit.group(1), "label": "reflex", "reason": "judged:%s:%s" % (repo, m.group(1)),
                      "file": where.group(1) if where else "", "match": hit.group(2).strip("`")})
-    for (rule, match), reason in keep.items():
+    for (rule, match, *file), reason in keep.items():
         if rule in RULES:
             # a handoff is a reflex handed to craft, as judge() records it after a sweep
             rows.append({"rule": rule, "label": "fp" if reason == "fp" else "reflex" if reason == "handoff" else "chosen",
-                         "reason": "judged:%s:keep %s" % (repo, reason), "file": "", "match": match})
+                         "reason": "judged:%s:keep %s" % (repo, " ".join([reason, *file])), "file": "".join(file),
+                         "match": match})
     for r in rows:
         r.update(category=RULES[r["rule"]][0], tier=tier_of(r["rule"]), source="model", context="")
     return rows

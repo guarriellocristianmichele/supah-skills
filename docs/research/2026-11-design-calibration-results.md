@@ -8,6 +8,8 @@ The shipped tier comes from judged precision (ADR 0011): S needs 90% of at least
 
 An archived page has its values already printed. For the rules that also read values and strings built by code (`emoji-icon`, `glued-arrow`, `middot-meta`, `word-dash-label`), the precision adds hits judged by reading them in public Laravel and frontend repositories, pinned by commit (ADR 0028); the comments above `PRECISION` in `scripts/calibrate_design.py` name each repository, its commit, the counts and every false positive. The same holds for the classes a Blade component gives its attribute bag, with `merge` or `class`, which a page has already printed: hits of `low-contrast`, `purple-gradient`, `transition-all` and `bypass` judged there are in the counts.
 
+The archived pages hardly hit the two usability rules, `nested-cards` and `table-as-cards`, so their precision comes from the source of public applications: the last of three scans, nearly all of it on repositories no fix had been fitted to (docs/research/2026-12-usability-precision.md).
+
 *Not counted* marks a rule whose only judged hits come from those Blade components. They are one framework and the rule reads every one, so they set no tier: it ships as if none were judged, until hits from elsewhere are (ADR 0028).
 
 The counts leave out the hits that a fix removed after they were judged, so they flatter the rule. For `middot-meta`, the rule fixed most often, the hits drawn after the last fix give the fairer rate: JavaScript frameworks and Blade, 45 of 48; PHP classes, 10 of 12; attributes and conditional text (issue #95), 38 of 40.
@@ -58,6 +60,8 @@ The counts leave out the hits that a fix removed after they were judged, so they
 | viewport-width | responsive | W | 19/136 (14.0%) | 3/59 (5.1%) | no label | not counted: 3/3 | W |
 | bypass | system | M | 0/136 (0.0%) | 0/59 (0.0%) | no label | 2/2 | M |
 | role-drift | system | M | 0/136 (0.0%) | 0/59 (0.0%) | no label | none judged | M |
+| nested-cards | usability | W | 0/136 (0.0%) | 5/59 (8.5%) | no label | 12/18 | W |
+| table-as-cards | usability | W | 0/136 (0.0%) | 0/59 (0.0%) | no label | 11/16 | W |
 | repeated-class-string | duplication | W | 18/136 (13.2%) | 20/59 (33.9%) | no label | not counted: 44/44 | W |
 | duplicate-css-block | duplication | W | 74/136 (54.4%) | 33/59 (55.9%) | no label | none judged | W |
 | untokened-colour | duplication | W | 77/136 (56.6%) | 21/59 (35.6%) | no label | none judged | W |

@@ -380,6 +380,18 @@ class LinearReading(unittest.TestCase):
             for file, value in (("a.html", ":title='%s'"), ("a.blade.php", 'title="{{ $a }} · {{ $b }}"'), ("a.tsx", "title={a}")):
                 self.assertLinear(file, "<%s %s />\n" % (name, value), 20000)
 
+    def test_elements_and_loops_that_never_close(self):
+        for unit in ("<div class='rounded border p-4'>{{ a }}", "<div>{{ a }}</b>", "<li>{{ a }}", "(<b></b>", "/* <b></b>",
+                     "<b></b>'\\'", "<b>\"</b>\" "):
+            self.assertLinear("a.html", unit, 200000)
+        for unit in ("@foreach ($a as $b) <div class='card'>{{ $b }}", "@if ($a) <div> @else <div>", "@else </div>"):
+            self.assertLinear("a.blade.php", unit, 200000)
+        self.assertLinear("a.svelte", "{#each a as b}<div class='card'>{b}", 200000)
+        # links in links and boxes in boxes that close: what each holds is read to a limit
+        for name in ("a", "div"):
+            self.assertLinear("a.html", "<%s class='rounded border p-4'>{{ a.b }}<input>" % name, 100000, "</%s>" % name * 3000)
+        self.assertLinear("a.tsx", "const a = b.map((c) => (<Card>{c}</Card>\n", 200000)
+
 
 class HitSpan(unittest.TestCase):
     """A hit over several lines carries the last one, so slop-guard knows every line it is on."""
@@ -1644,6 +1656,53 @@ class Reconcile(unittest.TestCase):
         self.assertEqual(self.states(data), {"DS-001": ("fixed", "fixed"), "DS-002": ("fixed", "fixed"),
                                              "DS-004": ("unchecked", "open")})
 
+    def test_a_usability_finding_is_left_as_it_was_whatever_rule_it_names(self):
+        # `gradient-text` stands for any rule the scanner knows: under the bare name its missing hit would close it
+        named = ("missing-sort", "missing-pagination", "nested-cards", "table-as-cards", "gradient-text")
+        for status in ("open", "planned", "fixed", "rejected:brief"):
+            ledger = "# Findings\n" + "".join(
+                "\n### DS-%03d · usability · status: %s\nSurface: pages\n"
+                "Hit: usability · %s · what was seen\nWhere: pages/Home.tsx:1\nScanned: a3f8d70\n"
+                "Fix: behaviour: a cure.\n" % (n, status, rule) for n, rule in enumerate(named, 1))
+            with self.subTest(status=status):
+                data, _ = self.reconcile({"pages/Home.tsx": "<h1>Hi</h1>\n"}, ledger, "", "--write", commit=True)
+                self.assertEqual({f["state"] for f in data["findings"]}, {"unchecked"})
+                self.assertEqual(self.ledger, ledger)
+
+    NESTED = "export default function P() { return <Card><Card>Plan</Card></Card> }\n"
+
+    def test_a_usability_keep_line_that_names_its_file_leaves_the_same_nesting_open_elsewhere(self):
+        now = {"pages/a.tsx": self.NESTED, "pages/b.tsx": self.NESTED, "pages/c.tsx": self.NESTED}
+        ledger = ("\n### DS-001 · usability · status: open\nSurface: pages\nHit: nested-cards · `<Card> in <Card>`\n"
+                  "Where: pages/b.tsx:1\nScanned: a3f8d70\nFix: presentation: drop the inner card.\n")
+        keep = "nested-cards\t<Card> in <Card>\tcontent"
+        data, code = self.reconcile(now, ledger, keep + "\tpages/a.tsx\n", "--write")
+        self.assertEqual(self.states(data), {"DS-001": ("open", "open")})
+        self.assertEqual(self.ledger, ledger)
+        self.assertEqual([h["file"] for h in data["resolved"]], ["pages/a.tsx"])
+        self.assertEqual([h["file"] for h in data["new"]], ["pages/c.tsx"])
+        self.assertEqual(code, 1)
+        data, _ = self.reconcile(now, ledger, keep + "\n")  # without a file, as a line of any other rule: everywhere
+        self.assertEqual(self.states(data), {"DS-001": ("resolved", "rejected:kept")})
+        self.assertEqual(len(data["resolved"]), 2)
+
+    def test_a_scan_takes_a_usability_keep_line_for_its_file_alone_and_other_rules_ignore_a_fourth_column(self):
+        page = self.NESTED.replace("Plan", '<b className="transition-all">Plan</b>')
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "app"))
+            for name in ("app/a.tsx", "app/b.tsx"):
+                write(d, name, page)
+            write(d, "keep.tsv", "nested-cards\t<Card> in <Card>\tcontent\tapp/a.tsx\n"
+                                 "nested-cards\t<Card> in <Card>\tfp\tapp/c.tsx\n"
+                                 "transition-all\ttransition-all\tbrand\tapp/a.tsx\n")
+            for paths in (("app/a.tsx", "app/b.tsx"), ("./app/a.tsx", os.path.join(d, "app", "b.tsx")),
+                          (os.path.join(d, "app", "a.tsx"), "app/b.tsx")):
+                with self.subTest(paths):
+                    out = json.loads(run("--json", "--keep", "keep.tsv", *paths, cwd=d).stdout)
+                    self.assertEqual([[(h["rule"], h["kept"]) for h in r["hits"]] for r in out],
+                                     [[("nested-cards", "content"), ("transition-all", "brand")],
+                                      [("nested-cards", None), ("transition-all", "brand")]])
+
     def test_a_replan_keeps_planned_findings_planned_and_leaves_lanes_to_the_reader(self):
         ledger = LEDGER.replace("motion · status: open", "motion · status: planned") + (
             "\n### DS-005 · lane · status: planned\nSurface: pages\n"
@@ -1691,7 +1750,7 @@ class Docs(unittest.TestCase):
         self.assertIn("content and behaviour unchanged", craft.split("**Completion.**", 1)[1])
 
     def test_restyle_direction_check_names_the_handoffs_lane(self):
-        check = doc("skills", "ai-slop-design", "CRAFT.md").split("6. **Check the direction**", 1)[1].split("\n7. ", 1)[0]
+        check = doc("skills", "ai-slop-design", "CRAFT.md").split("7. **Check the direction**", 1)[1].split("\n8. ", 1)[0]
         self.assertIn("the handoff's lane", check)
 
     def test_handoffs_point_at_craft_surface(self):
@@ -2016,7 +2075,7 @@ class PlatformFlow(unittest.TestCase):
 
     def test_craft_surface_closes_its_handoff_batch_without_the_tracker(self):
         craft = doc("skills", "ai-slop-design", "CRAFT.md")
-        record = craft.split("## Restyle", 1)[1].split("- **Record** (step 10)", 1)[1].split("\n\n", 1)[0]
+        record = craft.split("## Restyle", 1)[1].split("- **Record** (step 11)", 1)[1].split("\n\n", 1)[0]
         self.assertIn("handoff batch in `.slop-design/plan.md`", record)
         self.assertIn("every ID in its `Findings:` to `fixed`", record)
         self.assertIn("`Status: done`", record)
@@ -2199,6 +2258,18 @@ class Learning(unittest.TestCase):
         self.assertIn("recorded 0 verdicts", second.stdout)
         self.assertIn("purple-gradient/-: 1/30 verdicts", first.stdout)
 
+    def test_usability_keep_lines_for_two_files_are_two_judgments(self):
+        line = "nested-cards\t<Card> in <Card>\tcontent\t%s\n"
+        with tempfile.TemporaryDirectory() as d:
+            findings = write(d, "findings.md", "# Findings\n")
+            keep = write(d, "keep.tsv", line % "app/a.tsx" + line % "app/b.tsx" + line % "app/b.tsx")
+            for _ in range(2):
+                run("verdict", "--judged", findings, "--keep", keep, env={"SUPAH_DESIGN_HOME": d})
+            with open(os.path.join(d, "verdicts.tsv"), encoding="utf-8") as f:
+                rows = [line.rstrip("\n").split("\t") for line in f][1:]
+        self.assertEqual([(r[1], r[4], r[7]) for r in rows],
+                         [("nested-cards", "chosen", "app/a.tsx"), ("nested-cards", "chosen", "app/b.tsx")])
+
     def test_a_status_with_spaces_does_not_swallow_the_next_finding(self):
         text = FINDINGS.replace("status: rejected:kept", "status: rejected:wontfix (#12)") + (
             "\n### DS-004 · motion · status: open\nHit: transition-all · `transition: all 0.3s ease`\nWhere: page.css:1\n")
@@ -2301,6 +2372,105 @@ class Calibration(unittest.TestCase):
         self.assertEqual(rows["tracked-caps"], ["not counted: 20/20", "W"])
         self.assertEqual(rows["low-contrast"], ["44/46", "S"])
         self.assertEqual(rows["near-black"], ["none judged", "W"])
+
+
+CARDS = os.path.join(FIX, "cards")
+
+
+class UsabilityCandidates(unittest.TestCase):
+    """The two usability defects source can show, as candidates (ADR 0029)."""
+
+    def fixture(self, name):
+        r, code = scan(os.path.join(CARDS, name))
+        return [(h["line"], h["rule"], h["match"]) for h in r["hits"] if h["category"] == "usability"], code
+
+    def nested(self, name, text):
+        with tempfile.TemporaryDirectory() as d:
+            r, _ = scan(write(d, name, text))
+        return [(h["line"], h["match"]) for h in r["hits"] if h["rule"] == "nested-cards"]
+
+    def test_a_card_inside_a_card_names_both_in_every_syntax(self):
+        for name, expected in (
+                ("nested.tsx", [(9, "<Card> in <Card>"), (10, "<div rounded-md border p-4> in <Card>"),
+                                (16, "<article rounded-lg border py-3> in <section rounded-xl shadow-sm p-6>"),
+                                (20, "<Card.Root> in <section border-radius border padding>")] +
+                               [(line, "<div rounded-lg border p-4> in <Card>") for line in (23, 26, 29)]),
+                ("Nested.vue", [(5, "<div rounded-md border p-4> in <Card>"), (8, "<v-card> in <section .panel>"),
+                                (11, "<div rounded-lg border p-4> in <Card>")]),
+                ("Nested.svelte", [(8, "<div rounded-md border p-4> in <Card>")]),
+                ("nested.blade.php", [(3, "<x-ui.card> in <x-card>"),
+                                      (7, "<div rounded-md shadow p-4> in <div rounded-xl border p-6>"),
+                                      (12, "<div .card> in <div .card>"),
+                                      (16, "<div rounded-lg border p-4> in <x-card>")])):
+            with self.subTest(name):
+                hits, code = self.fixture(name)
+                self.assertEqual(hits, [(line, "nested-cards", match) for line, match in expected])
+                self.assertEqual(code, 0)  # tier W: a candidate leaves nothing to resolve
+
+    def test_what_is_no_card_and_cards_side_by_side_give_no_hit(self):
+        for name in ("not-nested.tsx", "NotNested.vue", "NotNested.svelte", "not-nested.blade.php"):
+            with self.subTest(name):
+                self.assertEqual(self.fixture(name)[0], [])
+
+    def test_a_loop_that_repeats_a_card_of_short_values_names_them_in_every_syntax(self):
+        for name, expected in (
+                ("rows.tsx", [(6, "<Card> repeats title, owner, due"),
+                              (17, "<div rounded-lg border p-4> repeats order.number, order.customer, formatMoney(order.total)"),
+                              (28, "<Card> repeats user.name, user.role, user.lastSeen"),
+                              (38, "<a rounded-lg border p-4> repeats invoice.number, invoice.date, invoice.total"),
+                              (43, "<Link rounded-lg border p-4> repeats invoice.number, invoice.date, invoice.total"),
+                              (48, "<Card> repeats o.number, o.status.label, o.total.value, o.date"),
+                              (51, "<Card> repeats s.customer, s.plan.name, s.renewsOn, s.amount"),
+                              (54, "<Card> repeats o.number, o.state.label, o.state.value, o.date, o.customer")]),
+                ("Rows.vue", [(3, "<v-card> repeats order.number, order.customer, order.total"),
+                              (9, "<div .user> repeats user.name, user.role, user.lastSeen"),
+                              (13, "<router-link rounded-lg border p-4> repeats order.number, order.customer, order.total")]),
+                ("Rows.svelte", [(6, "<div rounded-lg shadow p-4> repeats order.number, order.customer, order.total"),
+                                 (16, "<a rounded-lg border p-4> repeats order.number, order.customer, order.total")]),
+                ("rows.blade.php", [
+                    (3, "<x-card> repeats $order->number, $order->customer->name, number_format($order->total, 2)"),
+                    (14, "<div rounded-lg border p-4> repeats $user->name, $user->role, $user->last_seen"),
+                    (22, "<a rounded-lg border p-4> repeats $order->number, $order->customer, $order->total")])):
+            with self.subTest(name):
+                hits, code = self.fixture(name)
+                self.assertEqual(hits, [(line, "table-as-cards", match) for line, match in expected])
+                self.assertEqual(code, 0)
+
+    def test_a_record_with_badges_of_its_own_is_still_a_row_and_a_box_of_several_fields_still_a_card(self):
+        with tempfile.TemporaryDirectory() as d:
+            rows = scan(write(d, "a.tsx", "{users.map((u) => <Card key={u.id}>{u.name} {u.role} {u.team} "
+                                          "{u.tags.map((tag) => <Badge key={tag}>{tag}</Badge>)}</Card>)}\n"))[0]["hits"]
+        self.assertEqual([h["match"] for h in rows if h["rule"] == "table-as-cards"], ["<Card> repeats u.name, u.role, u.team"])
+        for inside in ('<Input name="a" /> <Input name="b" />', '<h4>Step 1</h4> <Switch name="a" />',
+                       '<input name="a" /> <button>Copy</button>', "<Button><Loader /> Save</Button> <p>Or later</p>"):
+            with self.subTest(inside):
+                self.assertEqual(self.nested("b.tsx", '<Card><div className="rounded-lg border p-4">%s</div></Card>\n' % inside),
+                                 [(1, "<div rounded-lg border p-4> in <Card>")])
+
+    def test_a_card_is_named_as_the_file_writes_it_and_a_description_is_no_short_value(self):
+        card = ("@foreach ($areas as $area)\n<{{ $tag }} class=\"rounded-lg border p-4\">{{ $area['title'] }} <b>{{ $area->kind() }}</b>"
+                " <i>{{ %s }}</i></{{ $tag }}>\n@endforeach\n")
+        with tempfile.TemporaryDirectory() as d:
+            hits = [[h["match"] for h in scan(write(d, "a.blade.php", card % value))[0]["hits"]]
+                    for value in ("$area['count']", "$area['description']", "$area->description()", "$area->excerpt()")]
+        self.assertEqual(hits, [["<{{ $tag }} rounded-lg border p-4> repeats $area['title'], $area->kind(), $area['count']"],
+                                [], [], []])
+
+    def test_images_prose_fixed_lists_inner_loops_and_the_phone_layout_of_a_table_give_no_hit(self):
+        for name in ("not-rows.tsx", "NotRows.vue", "NotRows.svelte", "not-rows.blade.php"):
+            with self.subTest(name):
+                self.assertEqual(self.fixture(name)[0], [])
+
+    def test_a_bad_page_gives_the_two_usability_hits_and_a_good_one_none(self):
+        self.assertEqual(self.fixture("bad-page.tsx")[0], [
+            (17, "nested-cards", "<div rounded-lg border p-4> in <Card>"),
+            (17, "table-as-cards", "<div rounded-lg border p-4> repeats order.number, order.customer, order.placedOn, "
+                                   "order.total, order.status")])
+        self.assertEqual(self.fixture("good-page.tsx")[0], [])
+
+    def test_both_rules_are_listed_at_tier_w_in_the_usability_category(self):
+        listed = [line for line in run("rules").stdout.splitlines() if "| usability |" in line]
+        self.assertEqual(listed, ["| nested-cards | usability | W |", "| table-as-cards | usability | W |"])
 
 
 SYSTEMS = os.path.join(FIX, "systems")

@@ -638,6 +638,30 @@
    "ai_rate": 0.0,
    "labels": {}
   },
+  "nested-cards": {
+   "tier": "W",
+   "designed": "W",
+   "precision": [
+    12,
+    18
+   ],
+   "human_rate": 0.0,
+   "human_upper": 0.0275,
+   "ai_rate": 0.0847,
+   "labels": {}
+  },
+  "table-as-cards": {
+   "tier": "W",
+   "designed": "W",
+   "precision": [
+    11,
+    16
+   ],
+   "human_rate": 0.0,
+   "human_upper": 0.0275,
+   "ai_rate": 0.0,
+   "labels": {}
+  },
   "repeated-class-string": {
    "tier": "W",
    "designed": "W",

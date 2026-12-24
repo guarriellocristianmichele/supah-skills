@@ -20,8 +20,8 @@ Declared = namedtuple("Declared", "key kind options")
 TEST = re.compile(r"\.(?:spec|test|stories|story|cy|e2e)\.\w+$")
 COMMENT = re.compile(r"<!--.*?(?:-->|\Z)", re.S)
 TAG = re.compile(r"<([A-Za-z][\w:.-]*)")
-ATTRIBUTE = re.compile(r"""[\s/]*([^\s=>/"'][^\s=>/]*)(?:\s*=\s*("[^"]*(?:"|\Z)|'[^']*(?:'|\Z)|[^\s>"']+))?""")
-SELECTOR = re.compile(r"""\s*(?:(?P<comma>,)|:not\((?P<no>[^()]*)\)|\[\s*(?P<attr>[^\]=\s]+)\s*(?:=\s*(?P<value>[^\]]*))?\]"""
+ATTRIBUTE = re.compile(r"""[\s/]*([^\s=<>/"'][^\s=<>/]*)(?:\s*=\s*("[^"]*(?:"|\Z)|'[^']*(?:'|\Z)|[^\s<>"']+))?""")
+SELECTOR = re.compile(r"""\s*(?:(?P<comma>,)|:not\((?P<no>[^()]*)\)|\[\s*(?P<attr>[^\]=\s]+)\s*(?:=(?P<value>[^\]]*))?\]"""
                       r"""|\.(?P<cls>[\w-]+)|(?P<tag>\*|[\w-]+))""")
 
 
@@ -65,8 +65,8 @@ def selectors(text):
 def elements(template):
     """[(tag, {attribute: value}, its classes)] of a template, each kind once. A bound attribute has its plain name:
     `[item]`, `(saved)`, `[(open)]`, `*appIf`."""
-    template, found = COMMENT.sub(" ", template), {}
-    for m in TAG.finditer(template):
+    template, found, pos = COMMENT.sub(" ", template), {}, 0
+    while m := TAG.search(template, pos):
         attributes, pos = {}, m.end()
         while a := ATTRIBUTE.match(template, pos):
             pos = a.end()
@@ -79,7 +79,7 @@ def elements(template):
 class Classes:
     def __init__(self, project, sources):
         self.project, self.sources = project, sources
-        self._files, self._exported = {}, {}
+        self._files, self._listed, self._brought = {}, {}, {}
 
     def of(self, file):
         """{start: Declared} of the classes a file declares."""
@@ -116,7 +116,11 @@ class Classes:
 
     def listed(self, declared, key):
         """The classes in a list of a decorator, `imports` for one."""
-        return [d for _, value in self.parts(self.option(declared, key)) if (d := self.declared(self._inner(value)))]
+        asked = declared.key, key
+        if asked not in self._listed:
+            self._listed[asked] = [d for _, value in self.parts(self.option(declared, key))
+                                   if (d := self.declared(self._inner(value)))]
+        return self._listed[asked]
 
     def _inner(self, at):
         """The class in `UiModule.forRoot()` or `forwardRef(() => Card)`."""
@@ -137,31 +141,33 @@ class Classes:
                 return At(at.path, node.args[0])
         return None
 
-    def tables(self, module, seen=None):
+    def tables(self, module):
         """The route tables a module brings: its own and those of the modules it imports, in order."""
-        seen = set() if seen is None else seen
-        if module.key in seen:
-            return []
-        seen.add(module.key)
-        found = []
-        for _, value in self.parts(self.option(module, "imports")):
-            table, inner = self.router_call(value), self.declared(self._inner(value))
-            if table:
-                found.append(table)
-            elif inner and inner.kind == "NgModule":
-                found += self.tables(inner, seen)
+        found, seen, todo = [], set(), [module]
+        while todo:
+            item = todo.pop()
+            if isinstance(item, At):
+                found.append(item)
+            elif item.key not in seen:
+                seen.add(item.key)
+                if item.key not in self._brought:
+                    parts = [self.router_call(value) or self.declared(self._inner(value))
+                             for _, value in self.parts(self.option(item, "imports"))]
+                    self._brought[item.key] = [p for p in parts if isinstance(p, At) or p and p.kind == "NgModule"]
+                todo += reversed(self._brought[item.key])
         return found
 
-    def exported(self, module):
-        """{key} of the components and directives a module gives to those that import it."""
-        if module.key not in self._exported:
-            self._exported[module.key] = set()  # for modules that export one another
-            self._exported[module.key] = self._visible(self.listed(module, "exports"))
-        return self._exported[module.key]
-
     def _visible(self, listed):
-        """{key} of the components and directives in a list, those that the modules in it export included."""
-        return {key for d in listed for key in (self.exported(d) if d.kind == "NgModule" else [d.key])}
+        """{key} of the components and directives in a list, with those that the modules in it export."""
+        found, seen, todo = set(), set(), list(listed)
+        while todo:
+            item = todo.pop()
+            if item.kind != "NgModule":
+                found.add(item.key)
+            elif item.key not in seen:
+                seen.add(item.key)
+                todo += self.listed(item, "exports")
+        return found
 
     def edges(self):
         """{file: {files}} from each component to its template, its styles, and the components its template uses."""

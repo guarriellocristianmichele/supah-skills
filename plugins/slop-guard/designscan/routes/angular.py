@@ -11,9 +11,10 @@ from routes._code import Tables
 NAME = "angular"
 IMPORTED = re.compile(r"""\bfrom\s*["']%s["']""" % ROUTER)
 # what the children of a route are drawn in. base: the route's full path, or None when it cannot be told. layouts: the
-# files of the components around them
-Above = namedtuple("Above", "base layouts")
-TOP = Above("/", [])
+# files of the components around them. path: the path as written, to name a child at the same address when base is None
+Above = namedtuple("Above", "base layouts path")
+TOP = Above("/", [], None)
+UNKNOWN = Above(None, [], None)  # around a table that nothing read mounts
 MAX_NESTED = 40  # routes in one another
 
 
@@ -53,11 +54,11 @@ class _Reader:
             for call in module.calls("forChild"):
                 table = self.classes.router_call(At(f, call))
                 if table:
-                    self.unseen(table, Above(None, []))
+                    self.unseen(table, UNKNOWN)
             for node in module.of_type("Routes") + module.of_type("Route"):
                 for record in self.sources.items(At(f, node)):
                     if isinstance(record.node, Object):
-                        self.unseen(record, Above(None, []), alone=True)
+                        self.unseen(record, UNKNOWN, alone=True)
         found = self.tables.found()
         return found._replace(edges=self.classes.edges(), tables={**found.tables, **self.modules(found.tables)})
 
@@ -145,12 +146,14 @@ class _Reader:
             path = name and "(%s:%s)" % (name, path)
         name = None if path is None or above.base is None else _join(above.base, path)
         own = own or self.known(at, "matcher") or at
+        if path == "" and name is None:
+            own = above.path or at
         answer = {name} if name or path == "" else set()
         if self.known(at, "redirectTo"):
             return answer
         pages, reasons = self.tables.listed(self.pages, at)
         index = len(self.tables.routes)
-        inner = Above(None if aside else name, above.layouts + pages)
+        inner = Above(None if aside else name, above.layouts + pages, own)
         below = self.children(at, own, name, inner, (*inside, (at.path, at.node.start)))
         if below is not None:
             if path == "":  # a group or a layout, with no address of its own

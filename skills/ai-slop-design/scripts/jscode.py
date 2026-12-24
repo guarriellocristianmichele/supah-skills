@@ -79,7 +79,7 @@ class Module:
     def __init__(self, text, typed=False):
         self.text, self.typed = text, typed  # typed: `<T>` opens a type here, not an element
         self.tokens, self.pair, self.block = [], {}, []
-        self.depth, self.parsed, self.called = 0, {}, {}
+        self.depth, self.parsed, self.called, self.placed = 0, {}, {}, {}
         self._lex()
         self.newlines = [m.start() for m in re.finditer("\n", text)]
         self.names = {}  # name -> [(start of its scope, end, what it holds)]: a token index, a node or None
@@ -96,9 +96,17 @@ class Module:
     def calls(self, name):
         """The calls to a function or a method of this name, in order: `name(…)` and `x.name(…)`."""
         if name not in self.called:
-            self.called[name] = [node for i in range(len(self.tokens)) if self.word(i) == name
-                                 and self.word(i - 1) != "function" for node in self._called(i)]
+            self.called[name] = [node for i in self._places(name) if self.word(i - 1) != "function"
+                                 for node in self._called(i)]
         return self.called[name]
+
+    def _places(self, name):
+        """The tokens that are this name."""
+        if not self.placed:
+            for i, token in enumerate(self.tokens):
+                if token.kind == "name":
+                    self.placed.setdefault(token.text, []).append(i)
+        return self.placed.get(name, ())
 
     def _called(self, i):
         """The Call whose function is named by token i, in a list, or an empty one."""
@@ -150,7 +158,7 @@ class Module:
     def of_type(self, name):
         """The values this file declares with the type name or an array of it, or gives it with `as` or `satisfies`."""
         found = []
-        for i in (i for i in range(len(self.tokens)) if self.word(i) == name):
+        for i in self._places(name):
             before, after = i - 1, i + 1
             while self.word(before) in ("<", "Array", "ReadonlyArray", "readonly"):
                 before -= 1
@@ -842,6 +850,7 @@ class Sources:
     def __init__(self, read, resolve):
         self.read, self.resolve = read, resolve
         self.modules, self.steps, self.asked = {}, 0, []
+        self.barrels = {}  # file -> what _starred() found
         self.pushes = {}  # file -> [(what a push in it adds to, the values it adds)]
         self.crossed = set()  # (file, the file an import of it led to) for each import followed
 
@@ -878,26 +887,39 @@ class Sources:
             at = found
         return at
 
-    def _exported(self, at, seen=()):
+    def _exported(self, at):
         """The At an import leads to: the export's node, or the whole file."""
         node = at.node
-        missing = At(at.path, Missing(node.start, node.end, node.source))
         path = self.resolve(node.source, at.path) if node.source else None
-        if path is None:
-            return missing
-        module = self.module(path)
-        value = module and module.export(node.name)
-        if value or module is None or not module.exports and not module.stars:
+        module = path and self.module(path)
+        if path and (module is None or not module.exports and not module.stars):
             self.crossed.add((at.path, path))
-            return At(path, value)
-        self.steps += 1
-        if node.name != "default" and path not in seen and len(seen) < MAX_DEPTH and self.steps < MAX_STEPS:
-            for star in module.stars:
-                found = self._exported(At(path, star._replace(name=node.name)), (*seen, path))
-                if not isinstance(found.node, Missing):
-                    self.crossed.add((at.path, path))
-                    return found
-        return missing
+            return At(path, None)
+        starred = self._starred(path) if path and node.name != "default" else {path: at.path} if path else {}
+        for file in starred:
+            its = self.module(file)
+            value = its and its.export(node.name)
+            if value:
+                found = At(file, value)
+                while file != path:
+                    self.crossed.add((starred[file], file))
+                    file = starred[file]
+                self.crossed.add((at.path, path))
+                return found
+        return At(at.path, Missing(node.start, node.end, node.source))
+
+    def _starred(self, path):
+        """{file: the one that gives on its exports with `export *`} of a barrel and all it gives on, itself first."""
+        if path not in self.barrels:
+            found, todo = {}, [(path, None)]
+            while todo:
+                file, by = todo.pop()
+                if file not in found:
+                    found[file], module = by, self.module(file)
+                    targets = [self.resolve(star.source, file) for star in module.stars] if module else []
+                    todo += [(target, file) for target in reversed(targets) if target]
+            self.barrels[path] = found
+        return self.barrels[path]
 
     def _result(self, at):
         """What a call gives back, when the source of the function says so."""

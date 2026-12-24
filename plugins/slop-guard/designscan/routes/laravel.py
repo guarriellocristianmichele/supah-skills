@@ -1,7 +1,8 @@
-"""Laravel: the routes its route files declare, each with the Blade templates its handler shows. What the source says is
-read by the laravel package; here it becomes a Found. Stdlib only."""
+"""Laravel: the routes its route files declare, each with the Blade templates its handler shows, and what
+those lead to. What the source says is read by the laravel package; here it becomes a Found. Stdlib only."""
 from laravel import routing, views
 from laravel.app import App
+from laravel.reach import Reach
 from routes import Found, Route, Unread
 
 NAME = "laravel"
@@ -13,22 +14,42 @@ def uses(project):
 
 def read(project):
     app, files = App(project.root), set(project.files)
-    found, unread, edges = [], [], {}
+    shown, unread = [], []
     named = []  # (Declared, its pages, those beside them, the reasons why some are not read)
     for route in routing.read(app):
         if route.path is None:
             named.append((route, [], [], ["dynamic path"]))
         else:
-            named += [(route, *shown) for shown in [_templates(app, files, route)] if shown]
+            named += [(route, *shows) for shows in [_templates(app, files, route)] if shows]
     names = routing.names(route for route, *_ in named)
     for route, pages, beside, reasons in named:
         name = names.get((route.domain, route.path), route.written)
         if pages:
-            found.append(Route(name, pages, route.file, route.line))
-            if beside:
-                edges.setdefault(pages[0], set()).update(beside)
+            shown.append((Route(name, pages, route.file, route.line), beside))
         unread += [Unread(name, route.file, route.line, reason) for reason in reasons]
+    edges = Reach(app, project.files).edges(project.read) if shown else {}
+    found = [route._replace(pages=_whole_first(route.pages, edges)) for route, _ in shown]
+    for route, (_, beside) in zip(found, shown):
+        edges.setdefault(route.pages[0], set()).update(beside)
     return Found(found, edges=edges, unread=unread)
+
+
+def _whole_first(pages, edges):
+    """The pages of a route, those that are a part of another one last: a handler may send a part alone to a script."""
+    if len(pages) < 2:
+        return pages
+    held = {page: _held(page, edges) for page in pages}
+    return sorted(pages, key=lambda page: any(page in held[p] and p not in held[page] for p in pages if p != page))
+
+
+def _held(page, edges):
+    """Every file that a template leads to, over the edges."""
+    seen, todo = set(), [page]
+    while todo:
+        new = edges.get(todo.pop(), set()) - seen
+        seen |= new
+        todo += new
+    return seen
 
 
 def _templates(app, files, route):

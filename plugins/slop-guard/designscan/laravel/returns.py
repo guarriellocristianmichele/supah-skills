@@ -66,7 +66,7 @@ class _Returns:
 
     def body(self, frame):
         out = []
-        for expr in _returned(frame.body.code):
+        for expr in returned_exprs(frame.body.code):
             out += self.finished(self.results(expr, frame))
         return out
 
@@ -297,7 +297,7 @@ class _Returns:
             name.rpartition("\\")[2] in PLAIN_CLASSES and not self.app.find(name)
 
 
-def _returned(code):
+def returned_exprs(code):
     """The Exprs that a body returns, those of the functions in it left out."""
     source, i, end = code.source, code.start, min(code.end, len(code.source.tokens))
     if source.text(i - 1) == "=>":  # of an arrow function

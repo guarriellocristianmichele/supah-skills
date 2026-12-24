@@ -45,7 +45,8 @@ class Source:
     bracket: that of the one that closes it}, opener the other way round. classes: {short name in lower case: Class}."""
 
     def __init__(self, text, path):
-        self.path, self.tokens, self._text = path, _tokens(text), text
+        self.path, self._text = path, text
+        self.tokens, self._heredocs = _tokens(text)
         self._lines = [m.start() for m in re.finditer("\n", text)]
         self.closer, self.opener = _pairs(self.tokens)
         self.namespace, self.imports, self.classes = "", {}, {}
@@ -62,6 +63,10 @@ class Source:
     def text(self, index):
         """What the token at index reads, "" outside the file."""
         return self.tokens[index].text if 0 <= index < len(self.tokens) else ""
+
+    def strings(self):
+        """The text of every string, a value in it as the code writes it."""
+        return ["".join(text for text, _ in t.pieces) for t in self.tokens if t.pieces] + self._heredocs
 
     def skip(self, index):
         """The index after the token, or after the brackets it opens."""
@@ -221,11 +226,12 @@ class Source:
 
 
 def _tokens(text):
-    tokens, at = [], 0
+    """The Tokens of the code in a file, and the text of its heredocs with their first and last line."""
+    tokens, heredocs, at = [], [], 0
     while True:
         tag = OPEN_TAG.search(text, at)
         if not tag:
-            return tokens
+            return tokens, heredocs
         php = phpcode.read(text, tag.end(), len(text))
         code, at = php.codes[-1], php.end
         i, heredoc = code.start, False
@@ -234,8 +240,10 @@ def _tokens(text):
             i, opening = atom.end, text[atom.start]
             if heredoc:  # its lines, up to the atom of its closing name, which shows nothing
                 heredoc = bool(atom.pieces)
+                heredocs[-1] += text[atom.start:atom.end]
             elif opening == "<":
                 tokens.append(Token("string", "<<<", atom.start))
+                heredocs.append(text[atom.start:atom.end])
                 heredoc = not atom.pieces
             elif opening == "`":
                 tokens.append(Token("string", "`", atom.start))

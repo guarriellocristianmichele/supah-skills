@@ -28,11 +28,11 @@ def shown(app, body, of_error=False):
     pages = [view for view in result.views if counts(view)]
     if not pages and result.settled:
         return None
-    named = [view for each in [body] + result.bodies for view in _named(app, each) if counts(view)]
+    beside = [view for each in [body] + result.bodies for view in named(app, each) if counts(view)]
     if not pages:  # what it returns is not followed: the views that it names tell
-        return Shown(union(named) if named else UNKNOWN, NOTHING)
+        return Shown(union(beside) if beside else UNKNOWN, NOTHING)
     pages = union(pages)
-    parts = tuple(name for name in union(named).strings if name not in pages.strings)
+    parts = tuple(name for name in union(beside).strings if name not in pages.strings)
     return Shown(pages, Values(parts, True))
 
 
@@ -40,9 +40,9 @@ def _of_error(name):
     return name.replace("/", ".").split(".")[0] == ERRORS
 
 
-def _named(app, body):
-    """The Values of every view that the code of a Body names."""
-    for call in calls(app, body):
+def named(app, body, seen=None):
+    """The Values of every view that the code of a Body names. seen: as of calls()."""
+    for call in calls(app, body, seen):
         name, after = call.name.lower(), call.after
         helper = after.name.lower() if after and after.on is None and not after.arguments else FACADES.get(call.on)
         if name == "view" and (call.on is None or helper == "response") or \

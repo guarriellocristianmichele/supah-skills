@@ -233,7 +233,7 @@ class Sample(unittest.TestCase):
                     self.assertIn(reason, REASONS)
 
     def test_a_list_with_too_little_data_leaves_its_rules_not_judged_and_no_record_is_written(self):
-        data = section(design("MEASURE.md"), "Too little data")
+        data = section(design("USABILITY.md"), "Too little data")
         self.assertIn("`not judged` with `too little data`", data)
         for case in ("**Empty**", "**Nearly empty**"):
             self.assertIn(case, data)

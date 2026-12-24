@@ -8,6 +8,7 @@ What to measure on a page the audit opened, so that two runs on the same page wr
 2. **Name the records.** When the surface has a list, write a CSS selector that matches its records and nothing else, from the line that renders them: `tbody tr`, `#orders > .card`.
 3. **Measure** at 1440x900, then at 390x844, before any scroll, filter or click. Run the snippet once after each load, then `slopMeasure('<selector>')` at each size, or `slopMeasure()` on a page without a list; a resize keeps the function. When `view` is not the size you set, write the one it gives. When `records` is 0 while the screenshot shows some, that width draws the list with other elements: name those and measure again.
 4. **Go back**, when the surface has a list that opens records: scroll one screen past the first result, open a record there through its link, go back with the browser, and note whether that record is in view and what became of the filters, the order and the page. It settles the page's part of `lost-state`.
+5. **Check the data**: an empty or nearly empty list goes by `USABILITY.md`, Too little data.
 
 Follow links, scroll, filter, order and turn pages; leave alone every control that saves, sends or deletes.
 
@@ -28,17 +29,6 @@ Follow links, scroll, filter, order and turn pages; leave alone every control th
 - The snippet does not enter an iframe or a shadow root. A page whose list or text lives in one leaves the rules it hides `not judged` with `page did not show it`.
 
 The result holds no text of the page, only sizes and element paths, so no customer's data reaches the ledger. Keep it so in the evidence you write.
-
-## Too little data
-
-A list in a development environment is often empty, and a page without records cannot show how it works with them. No source gives the number of records a judgment needs, so the cut is this project's choice and only withholds answers:
-
-- **Empty** (`records` is 0 and the screenshot shows none): every rule whose **Render** line is `yes` or `part` is `not judged` with `too little data`.
-- **Nearly empty** (`endsInFirstScreen` is true at 1440x900 and there is no further page): `lost-state`, `missing-state` and `unclear-page` are `not judged` with `too little data`, since the place to return to, the time and what needs attention only show with more. The other rules are answered from the records there are.
-
-A defect that the page or the source already shows stands in both cases. The short list is no ground for `n/a` or for a `content` keep reason: those rest on a limit the source shows.
-
-When the sample has been opened, ask once with options about every such list together: the address of an environment with realistic data; the user fills this one and says when; or go on without. With one of the first two, open those pages again and measure them. The data is the user's to make: create, edit or delete no record, and run no seeder.
 
 ## Snippet
 

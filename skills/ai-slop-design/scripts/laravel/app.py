@@ -108,13 +108,14 @@ class App:
 
 class Scope:
     """Where an expression stands: in a file, maybe in a method of the class cls written in owner, among variables
-    whose values are known. names: {variable: Values}, the parameters a caller has filled."""
+    whose values are known. names: {variable: Values}, the parameters a caller has filled. assigned: {variable: the
+    Expr of each value it is given, None for one that is not read}."""
 
     def __init__(self, app, source, body=None, cls=None, owner=None, names=None):
         self.app, self.source, self.cls, self.owner = app, source, cls, owner or cls
         body = body or Expr(source, 0, len(source.tokens))
-        self._assigned = _assignments(source, body.start, body.end)
-        self._names, self._open = dict(names or {}), set()
+        self.assigned = _assignments(source, body.start, body.end)
+        self.names, self._open = dict(names or {}), set()
 
     def class_named(self, name):
         """The full name of a class as the code names it, self, static and parent included."""
@@ -140,8 +141,8 @@ class Scope:
     def held(self, expr):
         """What a variable holds when it is given one value, else the expression itself."""
         for _ in range(DEEPEST):
-            source, a, b = _bare(expr)
-            values = self._assigned.get(source.text(a), ()) if b - a == 1 else ()
+            source, a, b = bare(expr)
+            values = self.assigned.get(source.text(a), ()) if b - a == 1 else ()
             if len(values) != 1 or not values[0]:
                 break
             expr = values[0]
@@ -149,7 +150,7 @@ class Scope:
 
     def items(self, expr):
         """[(key Expr or None, value Expr)] of an array literal or of a variable that holds one, else None."""
-        source, a, b = _bare(self.held(expr))
+        source, a, b = bare(self.held(expr))
         a += source.text(a).lower() == "array" and source.text(a + 1) == "("
         if source.text(a) not in ("[", "(") or source.closer.get(a) != b - 1:
             return None
@@ -173,22 +174,12 @@ class Scope:
 
     def values(self, expr, depth=0):
         """The Values an expression can be: a string, or null as "", and each branch of a condition."""
-        source, a, b = _bare(expr)
+        source, a, b = bare(expr)
         if a >= b or depth > DEEPEST or source.is_closure(a) or source.text(a).lower() == "new":
             return UNKNOWN
-        question = source.find(a, b, "?")
-        if question < b:
-            colon = _colon(source, question + 1, b)
-            return self._union(source, depth, (a if colon == question + 1 else question + 1,
-                                               question if colon == question + 1 else colon), (colon + 1, b))
-        other = source.find(a, b, "??")
-        if other < b:
-            return self._union(source, depth, (a, other), (other + 1, b))
-        if source.text(a).lower() == "match" and source.text(a + 1) == "(":
-            arms = source.closer[a + 1] + 1
-            if source.closer.get(arms) == b - 1:
-                arrows = [(source.find(arm.start, arm.end, "=>") + 1, arm.end) for arm in source.arguments(arms)]
-                return self._union(source, depth, *(span for span in arrows if span[0] < span[1]))
+        either = branches(expr)
+        if either:
+            return union(self.values(each, depth + 1) for each in either)
         out = Values(("",), True)
         for part in source.split(a, b, "."):
             more = self._operand(part, depth + 1)
@@ -197,12 +188,9 @@ class Scope:
                 return UNKNOWN
         return out
 
-    def _union(self, source, depth, *spans):
-        return union(self.values(Expr(source, *span), depth + 1) for span in spans)
-
     def _operand(self, expr, depth):
         """The Values of a part of an expression that no operator joins."""
-        source, a, b = _bare(expr)
+        source, a, b = bare(expr)
         if a >= b:
             return UNKNOWN
         token = source.tokens[a]
@@ -243,8 +231,8 @@ class Scope:
             return UNKNOWN
         self._open.add(name)
         try:
-            known = [self._names[name]] if name in self._names else []
-            return union(known + [self.values(e, 1) if e else UNKNOWN for e in self._assigned.get(name, ())])
+            known = [self.names[name]] if name in self.names else []
+            return union(known + [self.values(e, 1) if e else UNKNOWN for e in self.assigned.get(name, ())])
         finally:
             self._open.discard(name)
 
@@ -298,7 +286,26 @@ def union(parts):
     return Values(tuple(strings), whole and some)
 
 
-def _bare(expr):
+def branches(expr):
+    """The Exprs of which a condition gives one: `a ? b : c`, `a ?: b`, `a ?? b`, `match`. None for the rest."""
+    source, a, b = bare(expr)
+    question = source.find(a, b, "?")
+    if question < b:
+        colon = _colon(source, question + 1, b)
+        first = Expr(source, a, question) if colon == question + 1 else Expr(source, question + 1, colon)
+        return [first, Expr(source, colon + 1, b)]
+    other = source.find(a, b, "??")
+    if other < b:
+        return [Expr(source, a, other), Expr(source, other + 1, b)]
+    if source.text(a).lower() == "match" and source.text(a + 1) == "(":
+        arms = source.closer[a + 1] + 1
+        if source.closer.get(arms) == b - 1:
+            arrows = [(source.find(arm.start, arm.end, "=>") + 1, arm.end) for arm in source.arguments(arms)]
+            return [Expr(source, start, end) for start, end in arrows if start < end]
+    return None
+
+
+def bare(expr):
     """An expression without the parentheses around it and the cast before it."""
     source, a, b = expr
     while a < b and source.text(a) == "(":

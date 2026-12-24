@@ -4,7 +4,8 @@
   app.py       the project: a class by its name (Composer's PSR-4 map), its methods, and what an expression says
   routing.py   route files -> the declared routes that answer GET, each with its path, handler and place
   handlers.py  a handler -> the calls its method makes, those of its own class followed
-  views.py     calls -> view names -> template files
+  returns.py   a handler -> what it returns: a view, an answer that is no page, or neither for sure
+  views.py     both -> the views a route shows -> template files
   words.py     the singular Laravel gives a resource's parameter
 
 Nothing of the project runs and no `php` binary is needed (ADR 0028); phpcode.py finds the strings and comments.

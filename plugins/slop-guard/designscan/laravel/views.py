@@ -1,54 +1,55 @@
 """The views a handler names, and their template files. Stdlib only."""
 from collections import namedtuple
 
-from laravel.app import Values, union
-from laravel.handlers import argument
+from laravel.app import UNKNOWN, Values, union
+from laravel.handlers import argument, calls
+from laravel.returns import returned
 
-# The Values of the views a handler shows. parts: those it renders to a string while it shows another one.
+# The Values of the views a route shows. parts: those its handler puts into them.
 Shown = namedtuple("Shown", "pages parts")
 
 FOLDER = "resources/views/"
 ENDINGS = (".blade.php", ".php", ".css", ".html")  # what Laravel looks for, in its order
+NOTHING = Values((), True)
 ERRORS = "errors"  # Laravel's folder for the pages of errors
 # a class whose static methods are those of the helper
 FACADES = {prefix + name: name.lower() for prefix in ("", "Illuminate\\Support\\Facades\\")
            for name in ("View", "Response")}
 
 
-def shown(calls, of_error=False):
-    """The Shown of a handler from its Calls, or None when it renders nothing. The page of an error that a handler
-    names on its way to a page or a download is not what its route shows; of_error keeps it, for a fallback route."""
-    views, to_string = [], set()
-    for call in calls:
-        expr = _view(call)
-        if expr:
-            views.append((call, call.scope.strings(expr)))
-        if call.to_string:
-            to_string.add(id(call))
-        if call.name.lower() in ("render", "tohtml"):
-            while call.after:
-                call = call.after
-                to_string.add(id(call))
-    if not of_error:
-        views = [v for v in views if not v[1].strings or not all(map(_of_error, v[1].strings))]
-    pages = [values for call, values in views if id(call) not in to_string]
-    parts = [values for call, values in views if id(call) in to_string]
-    if not views:
+def shown(app, body, of_error=False):
+    """The Shown of a handler's Body, or None when what it returns is no page: JSON, a redirect, a file, plain text.
+    Its pages are UNKNOWN when it returns something that cannot be followed. The page of an error that a handler names
+    on its way to a page or a download is not what its route shows; of_error keeps it, for a fallback route."""
+    def counts(values):
+        return of_error or not values.strings or not all(map(_of_error, values.strings))
+
+    result = returned(app, body)
+    pages = [view for view in result.views if counts(view)]
+    if not pages and result.settled:
         return None
-    return Shown(union(pages), union(parts)) if pages else Shown(union(parts), Values((), True))
+    named = [view for each in [body] + result.bodies for view in _named(app, each) if counts(view)]
+    if not pages:  # what it returns is not followed: the views that it names tell
+        return Shown(union(named) if named else UNKNOWN, NOTHING)
+    pages = union(pages)
+    parts = tuple(name for name in union(named).strings if name not in pages.strings)
+    return Shown(pages, Values(parts, True))
 
 
 def _of_error(name):
     return name.replace("/", ".").split(".")[0] == ERRORS
 
 
-def _view(call):
-    """The Expr that names the view a Call renders, or None."""
-    name, after = call.name.lower(), call.after
-    helper = after.name.lower() if after and after.on is None and not after.arguments else FACADES.get(call.on)
-    if name == "view" and (call.on is None or helper == "response") or name in ("make", "first") and helper == "view":
-        return argument(call.arguments, 0, "views" if name == "first" else "view")
-    return None
+def _named(app, body):
+    """The Values of every view that the code of a Body names."""
+    for call in calls(app, body):
+        name, after = call.name.lower(), call.after
+        helper = after.name.lower() if after and after.on is None and not after.arguments else FACADES.get(call.on)
+        if name == "view" and (call.on is None or helper == "response") or \
+                name in ("make", "first") and helper == "view":
+            expr = argument(call.arguments, 0, "views" if name == "first" else "view")
+            if expr:
+                yield call.scope.strings(expr)
 
 
 def template(name, files):

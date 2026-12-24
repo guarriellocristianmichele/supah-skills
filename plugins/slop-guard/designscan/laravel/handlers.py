@@ -5,11 +5,11 @@ from laravel.app import Scope
 from laravel.php import MEMBER_OF
 
 # name: of the function or method. on: None for a function, the full name of the class for a static call, "" for a call
-# on an object. after: the Call whose result that object is, or None. arguments: [Expr], read in scope. to_string: True
-# after a `(string)`.
-Call = namedtuple("Call", "name on after arguments scope to_string")
-# A handler that was found: the code body, read in scope.
-Body = namedtuple("Body", "scope code")
+# on an object. after: the Call whose result that object is, or None. arguments: [Expr], read in scope.
+Call = namedtuple("Call", "name on after arguments scope")
+# A handler that was found: the code body, read in scope. params, types: as of a
+# Method, types empty for a closure.
+Body = namedtuple("Body", "scope code params types", defaults=((),))
 
 NO_CALL = ("function", "fn", "new")
 
@@ -17,11 +17,14 @@ NO_CALL = ("function", "fn", "new")
 def of_method(app, cls, name):
     """The Body of a class's method, inherited ones included, or None."""
     method = app.method(cls, name)
-    return _body(app, cls, method, {}) if method and method.body else None
+    return called(app, cls, method, None, ()) if method and method.body else None
 
 
-def _body(app, cls, method, names):
-    return Body(Scope(app, method.owner.source, method.body, cls, method.owner, names), method.body)
+def called(app, cls, method, scope, arguments):
+    """The Body of a Method that has one, called on the class cls with arguments, read in scope."""
+    names = _given(app, scope, method, arguments, cls) if scope else {}
+    return Body(Scope(app, method.owner.source, method.body, cls, method.owner, names), method.body, method.params,
+                method.types)
 
 
 def calls(app, body, _seen=None):
@@ -37,41 +40,40 @@ def calls(app, body, _seen=None):
             on, holder = "", source.text(i - 2)
             if source.text(i - 1) == "::":
                 on = scope.class_named(holder) if source.tokens[i - 2].kind == "name" else ""
-                own = holder.lower() if holder.lower() in ("self", "static", "parent") else None
+                own = holder.lower()
             elif holder == ")":
                 after = made.get(i - 2)
             elif holder == "$this":
                 own = "static"
-        cast = i - (3 if on else 1)  # before `view` and before `View::make`
-        to_string = source.text(cast) == ")" and source.text(cast - 1).lower() == "string"
-        call = Call(name.lstrip("\\"), on, after, source.arguments(i + 1), scope, to_string)
+        call = Call(name.lstrip("\\"), on, after, source.arguments(i + 1), scope)
         made[source.closer[i + 1]] = call
         yield call
-        method = _own_method(app, scope, own, name) if own else None
+        method = own_method(app, scope, own, name)
         if method and method.body:
-            names = _given(app, scope, method, call.arguments)
-            key = (method.owner.name, method.name, tuple(sorted(names.items())))
+            inner = called(app, scope.cls, method, scope, call.arguments)
+            key = (method.owner.name, method.name, tuple(sorted(inner.scope.names.items())))
             if key not in _seen:
                 _seen.add(key)
-                yield from calls(app, _body(app, scope.cls, method, names), _seen)
+                yield from calls(app, inner, _seen)
 
 
-def _own_method(app, scope, own, name):
-    start = scope.cls if own == "static" else scope.owner
-    if own == "parent":
+def own_method(app, scope, on, name):
+    """The Method that `static::name()`, `self::` or `parent::` calls in a scope, or None. on: the word before `::`."""
+    start = {"static": scope.cls, "self": scope.owner, "parent": scope.owner}.get(on)
+    if on == "parent":
         start = start and start.parent and app.find(start.parent)
     return app.method(start, name) if start else None
 
 
-def _given(app, scope, method, arguments):
+def _given(app, scope, method, arguments, cls):
     """{variable: Values} for the parameters of a method that is called with these arguments."""
     names = {}
-    for place, (name, default) in enumerate(method.params):
+    for place, (name, default, _) in enumerate(method.params):
         given = argument(arguments, place, name)
         if given:
             names["$" + name] = scope.values(given)
         elif default:
-            names["$" + name] = Scope(app, method.owner.source, default, scope.cls, method.owner).values(default)
+            names["$" + name] = Scope(app, method.owner.source, default, cls, method.owner).values(default)
     return names
 
 

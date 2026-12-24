@@ -11,8 +11,11 @@ from pieces import VALUE
 Token = namedtuple("Token", "kind text pos pieces", defaults=(None,))
 # A stretch of tokens, from start up to end, in one file.
 Expr = namedtuple("Expr", "source start end")
-# params: [(name, default Expr or None)]. body: its Expr, None for an abstract one. owner: the Class it is written in.
-Method = namedtuple("Method", "name params body owner")
+# name: without its $. default: an Expr, or None. types: as of a Method.
+Param = namedtuple("Param", "name default types")
+# params: its Params. body: its Expr, None for an abstract one. owner: the Class it is written in. types: what it
+# returns, [the full name of a class, or a built-in type in lower case].
+Method = namedtuple("Method", "name params body owner types")
 
 OPEN_TAG = re.compile(r"<\?(?:php\b|=)", re.I)
 TOKEN = re.compile(r"\$\w+|\\?[^\W\d]\w*(?:\\[^\W\d]\w*)*|\d\w*(?:\.\d\w*)?|\?->|->|::|=>|\?\?=?|\.{3}|\.=|"
@@ -22,16 +25,19 @@ ESCAPE = re.compile(r"\\([\\'])")
 ESCAPE_DOUBLE = re.compile(r'\\([\\"$])')
 KINDS = ("class", "trait", "interface", "enum")
 MEMBER_OF = ("->", "?->", "::")
+MODIFIERS = ("public", "protected", "private", "readonly", "var", "final", "abstract")
+BUILT_IN = ("void", "never", "null", "bool", "false", "true", "int", "float", "string", "array", "iterable", "callable",
+            "object", "mixed", "self", "static", "parent")
 
 
 class Class:
     """A class, trait, interface or enum. name: in full. parent: the class it extends, in full, or None. traits: in
-    full. constants, properties: {name: its Expr, None without a value}, enum cases with the constants. methods: {name
-    in lower case: Method}."""
+    full. constants, properties: {name: its Expr, None without a value}, enum cases with the constants. types: {the
+    name of a property: what it holds, as the types of a Method}. methods: {name in lower case: Method}."""
 
     def __init__(self, name, source, parent):
         self.name, self.source, self.parent = name, source, parent
-        self.traits, self.constants, self.properties, self.methods = [], {}, {}, {}
+        self.traits, self.constants, self.properties, self.types, self.methods = [], {}, {}, {}, {}
 
 
 class Source:
@@ -156,6 +162,11 @@ class Source:
         if token.kind == "var":
             valued = self.text(j + 1) == "="
             stop = self.find(j, end, ";", ",", "{")
+            before = next((k for k in range(j - 1, -1, -1) if self.tokens[k].kind != "name"
+                           and self.text(k) not in "?|&"), -1)
+            types = [t for t in self._types(before + 1, j) if t != "static"]
+            if types:
+                cls.types[token.text[1:]] = types
             cls.properties[token.text[1:]] = Expr(self, j + 2, stop) if valued else None
             return stop if self.text(stop) == "{" else stop + 1
         if token.kind != "name":
@@ -179,17 +190,33 @@ class Source:
         after = self.skip(params)
         body = self.find(after, end, "{", ";")
         found = self.text(body) == "{"
-        cls.methods[name.lower()] = Method(name, self.parameters(params),
-                                           Expr(self, body + 1, self.closer[body]) if found else None, cls)
+        method = Method(name, self.parameters(params), Expr(self, body + 1, self.closer[body]) if found else None, cls,
+                        self._types(after, body))
+        cls.methods[name.lower()] = method
+        if name.lower() == "__construct":  # which gives a property without a type the parameter of its name
+            for param in method.params:
+                cls.types.setdefault(param.name, param.types)
         return self.skip(body)
 
     def parameters(self, index):
-        """[(name without its $, default Expr or None)] of the parenthesis at index."""
+        """The Params of the parenthesis at index."""
         out = []
         for part in self.arguments(index) if index in self.closer else ():
             equals = self.find(part.start, part.end, "=")
-            name = next((t.text[1:] for t in self.tokens[part.start:equals] if t.kind == "var"), "")
-            out.append((name, Expr(self, equals + 1, part.end) if equals < part.end else None))
+            at = next((i for i in range(part.start, equals) if self.tokens[i].kind == "var"), None)
+            if at is not None:
+                out.append(Param(self.text(at)[1:], Expr(self, equals + 1, part.end) if equals < part.end else None,
+                                 self._types(part.start, at)))
+        return tuple(out)
+
+    def _types(self, start, end):
+        """The types written between two tokens, modifiers and attributes left out."""
+        out = []
+        while start < end:
+            word = self.text(start).lower()
+            if self.tokens[start].kind == "name" and word not in MODIFIERS:
+                out.append(word if word in BUILT_IN else self.resolve(self.text(start)))
+            start = self.skip(start)
         return out
 
 

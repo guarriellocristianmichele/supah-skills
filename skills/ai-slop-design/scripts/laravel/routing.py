@@ -44,6 +44,16 @@ def read(app):
     return _Reader(app).read()
 
 
+def named(routes):
+    """[(name, Declared)] of routes with a path. The domain stands in front of the path of one that another domain
+    answers too."""
+    domains = {}
+    for route in routes:
+        domains.setdefault(route.path, set()).add(route.domain)
+    return [((route.domain or "") + route.path if len(domains[route.path]) > 1 else route.path, route)
+            for route in routes]
+
+
 class _Reader:
     def __init__(self, app):
         self.app = app
@@ -66,7 +76,8 @@ class _Reader:
         last = {}
         for alone, route in self.found:  # a file that another loads later was not on its own
             if alone not in self.loaded:
-                last[route if route.path is None else (route.domain, route.path)] = route
+                key = (route.file, route.line, route.written) if route.path is None else (route.domain, route.path)
+                last[key] = route
         return list(last.values())
 
     def load(self, file, group):
@@ -157,7 +168,7 @@ class _Reader:
             closure = _closure(place.scope.held(each))
             if closure:
                 params, body = closure
-                routers = place.routers + tuple("$" + name for name, _ in params[:1])
+                routers = place.routers + tuple("$" + param.name for param in params[:1])
                 self.walk(around._replace(routers=routers), body.start, body.end)
             else:
                 self.load_path(place, each, around.group)
@@ -286,7 +297,7 @@ class _Place(namedtuple("_Place", "scope group routers")):
             return None
         closure = _closure(self.scope.held(action))
         if closure:
-            return Closure(handlers.Body(self.scope, closure[1]))
+            return Closure(handlers.Body(self.scope, closure[1], closure[0]))
         items = self.scope.items(action)
         if items is None:
             name = self.scope.one(action)

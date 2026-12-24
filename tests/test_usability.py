@@ -270,6 +270,100 @@ class Sample(unittest.TestCase):
         self.assertIn("an `unread:` row counts as a surface in this line", report)
 
 
+class Rerun(unittest.TestCase):
+    """A re-run audit answers again only what a trigger names, and closes the findings whose defect is gone (issue #112)."""
+
+    def rerun(self):
+        return section(design("AUDIT.md"), "Usability on a re-run")
+
+    def part(self, name):
+        return self.rerun().split("**%s.**" % name, 1)[1].split("\n\n**", 1)[0]
+
+    def rows(self, text):
+        cells = [[c.strip() for c in line.strip("|").split("|")] for line in text.splitlines() if line.startswith("|")]
+        return {row[0].strip("`"): row[1:] for row in cells[2:]}
+
+    def test_three_triggers_and_no_other_make_a_surface_answered_again(self):
+        triggers = self.rows(self.part("Triggers"))
+        self.assertEqual(list(triggers), ["changed", "missing", "browser"])
+        self.assertIn("since", triggers["changed"][0])
+        self.assertEqual(triggers["changed"][1], "all eleven rules")
+        self.assertIn("a ledger older than the usability rules", triggers["missing"][0])
+        self.assertIn("`worker failed`", triggers["missing"][0])
+        for name in ("missing", "browser"):
+            self.assertIn("those rules", triggers[name][1])
+        self.assertIn("keeps its rows as they are", self.part("Triggers"))
+
+    def test_every_reason_for_not_judged_says_whether_a_trigger_takes_it_up(self):
+        triggers = self.part("Triggers")
+        for reason in REASONS:
+            with self.subTest(reason):
+                self.assertIn("`%s`" % reason, triggers)
+        waits = next(s for s in re.split(r"(?<=\.) ", triggers) if "`source did not show it`" in s)
+        self.assertIn("`page did not show it`", waits)
+        self.assertIn("wait", waits)
+        data = next(s for s in re.split(r"(?<=\.) ", triggers) if "`too little data`" in s)
+        self.assertIn("environment with realistic data", data)
+
+    def test_a_scanned_surface_gets_its_answers_without_its_reflexes_judged_again(self):
+        judge = self.part("Judge")
+        self.assertIn("Usability paragraph of the unit brief alone", judge)
+        self.assertIn("`<rules>`", judge)
+        self.assertIn("no reflex", judge)
+        self.assertRegex(judge, "`pending` row that already has usability findings")
+        self.assertIn("reflexes are not judged again", step(1, "Ledger"))
+        for n, title in ((1, "Ledger"), (4, "Scan once"), (5, "Judge by surface"), (7, "Merge"), (8, "Render a sample")):
+            with self.subTest(step=n):
+                self.assertIn("Usability on a re-run", step(n, title))
+
+    def test_a_finding_whose_defect_is_gone_closes_and_one_still_there_keeps_its_id(self):
+        findings = self.part("Findings")
+        moves = self.rows(findings)
+        self.assertEqual({was: tuple(to) for was, to in moves.items()},
+                         {"open`, `planned": ("as it was", "`fixed`"), "fixed`, `stale": ("`open`", "`fixed`"),
+                          "rejected:<reason>": ("as it was", "as it was")})
+        kept = findings.split("- **Still there**", 1)[1].split("\n- **", 1)[0]
+        self.assertIn("keeps its ID", kept)
+        self.assertIn("`Scanned:` takes the commit of this run", kept)
+        self.assertIn("no second finding", kept)
+
+    def test_a_finding_nobody_could_check_is_not_closed(self):
+        unsettled = self.part("Findings").split("- **Not settled**", 1)[1].split("\n- **", 1)[0]
+        self.assertIn("`not judged`", unsettled)
+        self.assertIn("status and `Scanned:` as they were", unsettled)
+        self.assertIn("names its ID", unsettled)
+
+    def test_the_reconcile_stays_the_judge_of_scanner_hits(self):
+        self.assertIn("the reconcile has settled", self.part("Findings"))
+
+    def test_the_page_is_opened_only_for_rows_it_can_settle(self):
+        page = self.part("Page")
+        self.assertIn("Ask only when", page)
+        self.assertIn("same draws", page)
+        self.assertIn("`too little data`", page)
+        self.assertIn("no earlier run opened", page)
+
+    def test_answers_read_in_uncommitted_files_are_marked_and_read_again(self):
+        self.assertIn("`<sha>-dirty`", step(7, "Merge").split("Write the usability answers", 1)[1])
+        self.assertIn("any file of the surface has uncommitted changes", step(7, "Merge"))
+        self.assertIn("a row written `<sha>-dirty`", self.part("Triggers"))
+
+    def test_the_rerun_line_counts_the_usability_answers_that_changed(self):
+        report = step(9, "Report")
+        line = report.split("On a re-run, the line after it", 1)[1].split("Then one line per usability rule", 1)[0]
+        self.assertRegex(line, r"`usability answers: \d+ changed \(.*defect to pass.*\), \d+ added`")
+        self.assertIn("the copy of `usability.md`", line)
+
+    def test_every_scanned_surface_ends_with_its_eleven_rows(self):
+        completion = design("AUDIT.md").split("**Completion.**", 1)[1].split("\n## ", 1)[0]
+        self.assertIn("every row of `inventory.md` that is `scanned@<sha>` has its eleven rows in `usability.md`", completion)
+        self.assertIn("no row still meets `changed` or `missing`", completion)
+
+    def test_the_ledger_and_the_unread_rows_name_the_same_way_to_close(self):
+        self.assertIn("Usability on a re-run", section(design("SKILL.md"), "Ledger"))
+        self.assertIn("Usability on a re-run", section(design("UNREAD.md"), "In an audit"))
+
+
 class ScannerHits(unittest.TestCase):
     """The scanner gives candidates for two of the rules; the audit judges them once (issue #110)."""
 

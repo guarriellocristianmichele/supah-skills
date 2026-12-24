@@ -102,7 +102,7 @@ A saturated aesthetic family a page can fall into even when it avoids every cata
 _Avoid_: trend, aesthetic, vibe
 
 **Surface**:
-A route or page plus the components only it reaches; components reached by several surfaces, or by none a static read can find, form the `shared` unit, so every frontend file belongs to exactly one unit. The unit an audit judges and counts coverage by.
+A route or page plus the components only it reaches. Routes that render the same page are one surface, named by the first one declared, and so is a Filament resource with all its pages. Components reached by several surfaces, or by none a static read can find, form the `shared` unit, so every frontend file belongs to exactly one unit. The unit an audit judges and counts coverage by.
 _Avoid_: page (one surface may render several), screen, view
 
 **Planned**:
@@ -111,6 +111,10 @@ Three things carry this value in the design ledger, so name the one that has it:
 - a _finding_ (`status: planned` in `findings.md`): it is in a batch that nobody has worked yet; it moves to `fixed`.
 - a _batch_ (`Status: planned` in `plan.md`): it is written and waits to be worked; it moves to `done`.
 _Avoid_: "planned" alone in a sentence that speaks of two of them
+
+**Unread route**:
+A route a project declares in code that a static read cannot follow to its address or its page. The inventory lists it as written, with its place and one reason (`dynamic path`, `dynamic page`, `handler not found`, `page not found`); its files stay in the `shared` unit and are judged there, so it never makes a report PARTIAL as an **unread format** does.
+_Avoid_: skipped route, missing route, unsupported route
 
 **Unread format**:
 A view format present in a project that the design scanner has no reader for (Twig, ERB, Razor, Handlebars, EJS, Pug, Liquid, Jinja). Its files belong to no surface unit; the inventory counts them by extension, and one of them is enough to make the audit's report PARTIAL. Reported, not supported.

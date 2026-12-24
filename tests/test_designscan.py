@@ -1248,6 +1248,38 @@ class Surfaces(unittest.TestCase):
                                   "svelte.config.js"]),
         })
 
+    def test_vue_router_pages_are_surfaces(self):
+        # the whole inventory: a page behind two routes, a lazy one, named views, a layout with and without a page at
+        # its own path, paths from an object, an enum and an imported table, and pages that import the router
+        data, units, code = inventory("vue")
+        self.assertEqual((code, data["framework"], data["fallback"]), (0, "vue-router", None))
+        self.assertEqual(units, {
+            "/": ("route", ["src/components/Hero.vue", "src/pages/Home.vue"]),
+            "/account": ("route", ["src/pages/Profile.vue"]),
+            "/account/settings": ("route", ["src/pages/Settings.vue", "src/pages/SettingsSidebar.vue"]),
+            "/help": ("route", ["src/pages/Help.vue"]),
+            "/orders": ("route", ["src/components/OrderFilters.vue", "src/pages/Orders.vue"]),
+            "/orders/:id": ("route", ["src/pages/Order.vue"]),
+            "/reports": ("route", ["src/pages/Reports.vue"]),
+            "/reports/:year": ("route", ["src/pages/ReportYear.vue"]),
+            "shared": ("shared", ["index.html", "src/App.vue", "src/components/Badge.vue",
+                                  "src/components/PartnerLogo.vue", "src/layouts/AccountLayout.vue", "src/main.ts",
+                                  "src/pages/Old.vue", "src/pages/Partner.vue", "src/router/account.ts",
+                                  "src/router/index.ts", "src/router/paths.ts", "src/styles/app.css"]),
+        })
+        self.assertEqual({u["unit"]: u["routes"] for u in data["units"] if u["kind"] == "route"}, {
+            "/": ["/", "/home"], "/account": ["/account"], "/account/settings": ["/account/settings"],
+            "/help": ["/help"], "/orders": ["/orders", "/orders/archive"], "/orders/:id": ["/orders/:id"],
+            "/reports": ["/reports"], "/reports/:year": ["/reports/:year"]})
+        root = os.path.join(PLATFORMS, "vue")
+        shared = [u for u in data["units"] if u["kind"] == "shared"][0]
+        self.assertEqual([os.path.relpath(f, root).replace("\\", "/") for f in shared["unreached"]], [
+            "index.html", "src/App.vue", "src/components/PartnerLogo.vue", "src/main.ts", "src/pages/Old.vue",
+            "src/pages/Partner.vue", "src/styles/app.css"])
+        unread = [dict(r, file=os.path.relpath(r["file"], root).replace("\\", "/")) for r in data["unread_routes"]]
+        self.assertEqual(unread, [{"route": "`/partners/${partner}`", "file": "src/router/index.ts", "line": 22,
+                                   "reason": "dynamic path"}])
+
     def test_no_route_convention_falls_back_to_directories(self):
         data, units, code = inventory("plain")
         self.assertEqual((code, data["framework"], data["fallback"]), (0, None, "directories"))

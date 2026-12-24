@@ -39,3 +39,14 @@ class SurfacesProject(unittest.TestCase):
     def units(self, project, root="."):
         """{unit: files} of a project."""
         return {u["unit"]: u["files"] for u in self.inventory(project, root)["units"]}
+
+    def printed(self, project):
+        """The line `surfaces --out` prints for a project."""
+        out = subprocess.run([sys.executable, SCAN, "surfaces", "--out", os.path.join(self.folder({}), "surfaces.json")],
+                             capture_output=True, text=True, encoding="utf-8", cwd=self.folder(project), timeout=60)
+        self.assertEqual((out.returncode, out.stderr), (0, ""))
+        return out.stdout.strip()
+
+    def unread(self, project):
+        """[(route, file, line, reason)] of the routes that could not be read."""
+        return [(r["route"], r["file"], r["line"], r["reason"]) for r in self.inventory(project)["unread_routes"]]

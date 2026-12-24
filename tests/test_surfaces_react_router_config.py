@@ -5,7 +5,7 @@ import os
 import time
 import unittest
 
-from surfaces_project import CALLS, SurfacesProject, link, outside
+from surfaces_project import CALLS, RouterProject, link, outside
 
 TABLE = "app/routes.ts"
 IMPORT = "import { type RouteConfig, index, layout, prefix, relative, route } from '@react-router/dev/routes'\n"
@@ -28,13 +28,8 @@ def config(routes, before=""):
     return IMPORT + before + "export default [%s] satisfies RouteConfig\n" % routes
 
 
-class ReactRouterConfig(SurfacesProject):
-    def pages(self, project, folder="app"):
-        """{surface: its page file, without the app folder and .tsx}, and nothing unread."""
-        data = self.inventory(project)
-        self.assertEqual((data["framework"], data["fallback"], data["unread_routes"]), ("react-router", None, []))
-        return {u["unit"]: [f[len(folder) + 1:].removesuffix(".tsx") for f in u["entries"]]
-                for u in data["units"] if u["kind"] == "route"}
+class ReactRouterConfig(RouterProject):
+    framework, folder_of_pages, ending = "react-router", "app", ".tsx"
 
     def test_the_names_come_from_the_table_and_not_from_the_files(self):
         project = app(config("index('routes/home.tsx'), route('prices', './pages/pricing.tsx')"), "routes/home", "pages/pricing")

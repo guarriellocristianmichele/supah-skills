@@ -6,7 +6,7 @@ import sys
 import time
 import unittest
 
-from surfaces_project import CALLS, SCAN, SurfacesProject
+from surfaces_project import CALLS, SCAN, RouterProject
 
 TABLE = "src/router.ts"
 IMPORTS = "import { createRouter, createWebHistory } from 'vue-router'\n"
@@ -22,12 +22,8 @@ def table(records):
     return "export default createRouter({ history: createWebHistory(), routes: [%s] })\n" % records
 
 
-class VueRouter(SurfacesProject):
-    def pages(self, project):
-        """{surface: its page files, without src/ and .vue}, and nothing unread."""
-        data = self.inventory(project)
-        self.assertEqual((data["framework"], data["fallback"], data["unread_routes"]), ("vue-router", None, []))
-        return {u["unit"]: [f[4:-4] for f in u["entries"]] for u in data["units"] if u["kind"] == "route"}
+class VueRouter(RouterProject):
+    framework, folder_of_pages, ending = "vue-router", "src", ".vue"
 
     def test_the_table_is_found_wherever_it_is_written(self):
         two = {"/": ["Home"], "/about": ["About"]}

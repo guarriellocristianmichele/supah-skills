@@ -4,7 +4,7 @@ Run: python -m unittest discover -s tests"""
 import time
 import unittest
 
-from surfaces_project import CALLS, SurfacesProject
+from surfaces_project import CALLS, RouterProject
 
 ROUTES = "src/app.routes.ts"
 IMPORTS = "import { provideRouter, RouterModule, Routes, Route, ROUTES } from '@angular/router'\n"
@@ -33,12 +33,8 @@ def lazy(path, name, more=""):
     return "{ path: '%s', loadComponent: () => import('./%s')%s }" % (path, name, more and ", " + more)
 
 
-class Angular(SurfacesProject):
-    def pages(self, project):
-        """{surface: its page files, without src/ and .ts}, and nothing unread."""
-        data = self.inventory(project)
-        self.assertEqual((data["framework"], data["fallback"], data["unread_routes"]), ("angular", None, []))
-        return {u["unit"]: [f[4:-3] for f in u["entries"]] for u in data["units"] if u["kind"] == "route"}
+class Angular(RouterProject):
+    framework, folder_of_pages, ending = "angular", "src", ".ts"
 
     def test_the_table_is_found_wherever_it_is_written(self):
         two = {"/": ["Home"], "/about": ["About"]}

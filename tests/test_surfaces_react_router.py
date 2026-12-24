@@ -4,7 +4,7 @@ Run: python -m unittest discover -s tests"""
 import time
 import unittest
 
-from surfaces_project import CALLS, SurfacesProject
+from surfaces_project import CALLS, RouterProject
 
 TABLE = "src/router.tsx"
 OBJECTS = "import { createBrowserRouter, createRoutesFromElements, Navigate, Outlet, Route } from 'react-router'\n"
@@ -28,12 +28,8 @@ def elements(routes, before=""):
     return ELEMENTS + before + "export const App = () => <BrowserRouter><Routes>%s</Routes></BrowserRouter>\n" % routes
 
 
-class ReactRouter(SurfacesProject):
-    def pages(self, project):
-        """{surface: its page files, without src/ and .tsx}, and nothing unread."""
-        data = self.inventory(project)
-        self.assertEqual((data["framework"], data["fallback"], data["unread_routes"]), ("react-router", None, []))
-        return {u["unit"]: [f[4:].removesuffix(".tsx") for f in u["entries"]] for u in data["units"] if u["kind"] == "route"}
+class ReactRouter(RouterProject):
+    framework, folder_of_pages, ending = "react-router", "src", ".tsx"
 
     def test_the_table_is_found_wherever_it_is_written(self):
         home, about = "{ path: '/', element: <Home /> }", "{ path: 'about', Component: About }"

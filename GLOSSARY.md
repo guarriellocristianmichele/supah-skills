@@ -31,7 +31,7 @@ A small group of findings fixed and reverted together, and published as one issu
 _Avoid_: ticket (the tracker's word), PR, chunk
 
 **Report-only**:
-A finding that is falsified, reported and kept in the ledger while `plan` puts it in no batch: every finding of a new model-judged category until a judged sample measures its precision at 70% or more, an `inconsistent-errors` finding with no written convention, and every `unpinned-input` finding for good.
+A finding that is falsified, reported and kept in the ledger while `plan` puts it in no batch: every finding of a new model-judged category or usability rule until a judged sample of at least 8 measures its precision at 70% or more (a rule's `Status:` in ai-slop-design's `USABILITY.md`), an `inconsistent-errors` finding with no written convention, and every `unpinned-input` finding for good.
 _Avoid_: advisory, warning-only
 
 **Configured analyzer**:
@@ -90,7 +90,7 @@ A design choice that appears whatever the subject: the default a model reaches f
 _Avoid_: AI look, slop style, cliché
 
 **Usability defect**:
-A trait of a surface that gets in the way of the task it exists for: a long list nobody can sort, a page whose next action cannot be told. Wrong even when the brand chose it, where a reflex is wrong only when nothing did; a list too short to need the remedy, accessibility, third-party markup or an explicit line in the brief excuses it.
+A trait of a surface that gets in the way of the task it exists for: a long list nobody can sort, a page whose next action cannot be told. Wrong even when the brand chose it, where a reflex is wrong only when nothing did; content that does not need the remedy (a list short enough to read whole), accessibility, third-party markup or an explicit line in the brief excuses it. Its cure is presentation, or behaviour when it needs new words, props, state or a data call.
 _Avoid_: reflex, UX issue, bad practice
 
 **Direction**:
@@ -138,11 +138,11 @@ A design plan's batch that replaces copies and drift across surfaces (repeated c
 _Avoid_: refactor, design-system ticket
 
 **Surface batch**:
-A design plan's batch holding one surface's reflexes, judgment-only finds and copy, fixed in one sweep.
+A design plan's batch holding one surface's reflexes, judgment-only finds, copy and the usability defects presentation alone cures, fixed in one sweep.
 _Avoid_: page fix, route ticket
 
 **Behaviour batch**:
-A design plan's batch holding the usability defects of one surface whose cure changes what the page does (sorting, pages, filters, a missing state), with the API change each one needs. Written as a request for development work, since no sweep or restyle may change behaviour.
+A design plan's batch holding the usability defects of one surface whose cure changes what the page does (sorting, pages, filters, a missing state), with the API change each one needs. Written as a request for development work, since no sweep or restyle may change behaviour; the surface and handoff batches of the same surface wait for it.
 _Avoid_: feature ticket, backend batch
 
 **Handoff batch**:

@@ -9,7 +9,16 @@ Every rule gets one answer on every surface, with evidence someone else can chec
 - `pass`: the surface meets the rule, or a keep reason excuses it. Evidence: file and line, a measure or a screenshot; for a kept trait, the reason and what it rests on.
 - `defect`: the surface breaks the rule. Evidence as for `pass`. It is also a finding.
 - `n/a`: the rule does not reach this surface (its **Applies** line, or the category's line under Usability exceptions in `CATEGORIES.md`). Evidence: which of the two.
-- `not judged`: nobody could tell. Evidence: the reason, such as `render not checked`.
+- `not judged`: nobody could tell. Evidence: one of the reasons below, word for word, then ` · ` and any detail (`page did not open · sign-in`).
+
+| reason | when | what can settle it |
+|---|---|---|
+| `render not checked` | the rule needs the page and nobody opened it: no browser, no address, or outside the sample | a browser |
+| `page did not open` | it was tried and showed a sign-in, an error or another page | a browser, once the page opens |
+| `page did not show it` | the page was open and its part still could not be seen | a person, or a change to the page |
+| `too little data` | the list was empty or nearly so (`MEASURE.md`, Too little data) | an environment with realistic data |
+| `source did not show it` | the code that decides is outside the repository, such as a packaged component or another team's API | the owner of that code |
+| `worker failed` | the surface was not judged at all | the next audit |
 
 **Render** decides what source alone may answer:
 

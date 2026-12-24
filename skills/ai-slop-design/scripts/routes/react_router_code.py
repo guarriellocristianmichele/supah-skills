@@ -13,7 +13,8 @@ NAME = "react-router"
 PACKAGES = "react-router", "react-router-dom", "react-router/dom"
 ROUTERS = "createBrowserRouter", "createHashRouter", "createMemoryRouter"
 FROM_ELEMENTS = "createRoutesFromElements", "createRoutesFromChildren"
-HOSTS = "BrowserRouter", "HashRouter", "MemoryRouter", "Router", "StaticRouter"  # what a <Routes> needs around it
+HOSTS = "BrowserRouter", "HashRouter", "MemoryRouter", "StaticRouter", "Router"  # what a <Routes> needs around it
+HOST_WORDS = *HOSTS[:-1], "<Router ", "<Router>", "<Router\n"  # and not every RouterProvider
 LOADED = "Component", "element", "default"  # what a lazy route's module gives; `default` once a function converts it
 PAGE_PROPS = "element", "component", "children"  # where a guard is given its page: <Guard element={<Page />} />
 BESIDE = "errorElement", "ErrorBoundary", "hydrateFallbackElement", "HydrateFallback"
@@ -83,7 +84,9 @@ class _Reader:
             for element in module.drawn("Routes", *PACKAGES):
                 self.table(f, element.children)
         self.listed = {f for table in self.found for f in self.files(table.nodes)}
-        hosts = [(self.basename(f, [element.props]), self.reach([f])) for f in self.tables.scripts(*HOSTS)
+        rendered = any(table.base is None for table in self.found)
+        hosts = [(self.basename(f, [element.props]), self.reach([f]))
+                 for f in (self.tables.scripts(*HOST_WORDS) if rendered else ())
                  for name in HOSTS for element in self.sources.module(f).drawn(name, *PACKAGES)]
         # with no router in the project, a table that no route shows starts at the root
         alone = None if hosts or any(table.base is not None for table in self.found) else self.reach(self.listed)

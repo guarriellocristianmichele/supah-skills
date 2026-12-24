@@ -65,9 +65,11 @@ When a route can't be followed, because its address or its page is worked out wh
 
 What reading the source can't see:
 
-- Pages that a package registers, such as Fortify's login and password reset, and the pages of Laravel Folio. They aren't listed as unread; the files your project holds for them are judged in `shared`.
-- Other routers and server frameworks: TanStack Router, Wouter, React Router 5, Vue Router 3, tables Vue Router makes from files, Symfony, Rails, Django. Those projects go by directory.
+- Pages that a package registers, such as Fortify's login and password reset or Filament's own login and dashboard, and the pages of Laravel Folio. They aren't listed as unread; the files your project holds for them are judged in `shared`.
+- Other routers and server frameworks: TanStack Router, Wouter, React Router 5, Vue Router 3, tables Vue Router makes from files, Symfony, Rails, Django. Those projects go by directory; the table of an older React Router or Vue Router is listed as an unread route.
 - Views and components registered under a name of their own in a provider (`Blade::component`, `loadViewsFrom`), or named by a computed string. They are judged in `shared`, away from their page.
+- The base path of a Vue Router or Angular app (`createWebHistory('/shop/')`, `<base href>`): the audit calls the page `/orders` when its address is `/shop/orders`. React Router's `basename` is part of the name, unless it comes from the environment.
+- Whether a second React Router `<Routes>` shows pages or a slot, such as a row of tabs or a title bar. When another table has a page at half or more of its addresses it counts as a slot, and an address only it has is listed as unread.
 - In a monorepo, code outside the folder you audit: a route whose path or page is in a shared library is unread. Audit one app at a time all the same, since a run from the root mixes the pages of all of them.
 
 If you have a ledger from an earlier release, with directories as units, run `audit` again. Each finding moves to the page that holds its file and keeps its ID and status, kept hits stay kept, and the pages are then judged whole, starting from what is already known.
@@ -173,9 +175,11 @@ Quando una route non si può seguire, perché l'indirizzo o la pagina si decidon
 
 Cosa non si vede leggendo il codice:
 
-- Le pagine registrate da un pacchetto, come il login e il recupero password di Fortify, e quelle di Laravel Folio. Non compaiono tra le route non lette; i loro file presenti nel progetto vengono giudicati in `shared`.
-- Gli altri router e framework server: TanStack Router, Wouter, React Router 5, Vue Router 3, le tabelle che Vue Router genera dai file, Symfony, Rails, Django. Questi progetti procedono per cartella.
+- Le pagine registrate da un pacchetto, come il login e il recupero password di Fortify o il login e la dashboard di Filament, e quelle di Laravel Folio. Non compaiono tra le route non lette; i loro file presenti nel progetto vengono giudicati in `shared`.
+- Gli altri router e framework server: TanStack Router, Wouter, React Router 5, Vue Router 3, le tabelle che Vue Router genera dai file, Symfony, Rails, Django. Questi progetti procedono per cartella; la tabella di un React Router o Vue Router più vecchio compare tra le route non lette.
 - Le viste e i componenti registrati con un nome proprio in un provider (`Blade::component`, `loadViewsFrom`), o indicati da una stringa calcolata. Vengono giudicati in `shared`, lontano dalla loro pagina.
+- Il percorso base di un'app Vue Router o Angular (`createWebHistory('/shop/')`, `<base href>`): l'audit chiama `/orders` la pagina che sta a `/shop/orders`. Il `basename` di React Router fa parte del nome, a meno che non venga dall'ambiente.
+- Se un secondo `<Routes>` di React Router mostra pagine o riempie uno spazio, come una riga di tab o una barra del titolo. Quando un'altra tabella ha una pagina ad almeno metà dei suoi indirizzi vale come spazio, e un indirizzo che ha solo lui compare tra le route non lette.
 - In un monorepo, il codice fuori dalla cartella che controlli: una route con il percorso o la pagina in una libreria condivisa non viene letta. Conviene comunque un'app alla volta, perché dalla radice le pagine di tutte le app si mescolano.
 
 Se hai un registro di una versione precedente, diviso per cartelle, rilancia `audit`. Ogni segnalazione passa alla pagina che contiene il suo file e mantiene ID e stato, le eccezioni restano valide e le pagine vengono poi giudicate per intero, partendo da ciò che già si sa.

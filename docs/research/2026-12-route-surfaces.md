@@ -1,6 +1,6 @@
 # Routes read from code, checked on public applications
 
-Measured from 2026-12-24 for ADR 0030 and issue #118. Each reader of `designscan.py surfaces` that takes routes from code was run on public repositories pinned by commit, and what it read was compared with the framework's own list or with the route table read by hand. Each framework has its own section.
+Measured from 2026-12-24 for ADR 0030 and spec #118. Each reader of `designscan.py surfaces` that takes routes from code was run on public repositories pinned by commit, and what it read was compared with the framework's own list or with the route table read by hand. Each framework has its own section.
 
 ## Method
 
@@ -22,7 +22,7 @@ Measured from 2026-12-24 for ADR 0030 and issue #118. Each reader of `designscan
 - What the tables hold: pages behind two or three addresses, children with absolute paths, a parent whose child sits at its own address (Uptime Kuma), a parent that redirects and still draws its children, redirects written as methods, and commented-out components above the live ones (Vikunja). None has an alias or named views; the tests have both.
 - The time added is mostly reading the imports of every file, which units by directory never needed. Only a file that names `createRouter` or `addRoute`, and what is followed from it, is parsed.
 
-**Limits.** A table that Vue Router 5 makes from files (`vue-router/auto-routes`) has nothing in code to read, so the project keeps its directories. So does one on Vue Router 3 (`new VueRouter`), whose table is one unread route, so the printed line names the framework. A page given to a function of the project (`withLayout(Orders)`) is the page and the function's file is around it; a function given two, or none and loading none, is a `dynamic page`. Pages found with `import.meta.glob` are unread. A component the app's frame (`App.vue`) shares with a single page is in that page's surface, since the frame is no route. A repository with several apps gives one inventory that mixes them; run it per app.
+**Limits.** A table that Vue Router 5 makes from files (`vue-router/auto-routes`) has nothing in code to read, so the project keeps its directories. So does one on Vue Router 3 (`new VueRouter`), whose table is one unread route, so the printed line names the framework. A page given to a function of the project (`withLayout(Orders)`) is the page and the function's file is around it; a function given two, or none and loading none, is a `dynamic page`. Pages found with `import.meta.glob` are unread. A component the app's frame (`App.vue`) shares with a single page is in that page's surface, since the frame is no route. The base path given to the history (`createWebHistory('/shop/')`) is not part of the names. A repository with several apps gives one inventory that mixes them; run it per app.
 
 ## React Router: route objects and `<Route>` elements
 
@@ -74,7 +74,7 @@ Measured from 2026-12-24 for ADR 0030 and issue #118. Each reader of `designscan
 - The run from the root showed a defect in the shared JavaScript reader that no fixture had: a barrel whose first `export *` leads to a file of types hid what the files after it export. It is fixed, with a test.
 - The time added is the reading of every file with a component or a module: a template names its components by selector, so all the selectors have to be known.
 
-**Limits.** A table that nothing read mounts (`forChild` in a library, an array given to `ROUTES`) is unread as `dynamic path`, since its prefix cannot be told. Components created in code are found by their import alone, and pipes are not found by name. A component whose file no import reaches and that a template names by a tag two components share, neither in sight, is in `shared` as `unreached`. The app's frame is no route, as for Vue Router.
+**Limits.** A table that nothing read mounts (`forChild` in a library, an array given to `ROUTES`) is unread as `dynamic path`, since its prefix cannot be told. Components created in code are found by their import alone, and pipes are not found by name. A component whose file no import reaches and that a template names by a tag two components share, neither in sight, is in `shared` as `unreached`. The app's frame is no route, as for Vue Router. The app's base path (`<base href>`) is not part of the names.
 
 ## Laravel
 
@@ -82,33 +82,26 @@ Measured from 2026-12-24 for ADR 0030 and issue #118. Each reader of `designscan
 |---|---|---|---|---|---|---|---|---|---|
 | BookStackApp/BookStack | 173fd86 | `.` | 116 | 115 | 1 | 0 | 104 | 8.06 s | 8.29 s |
 | firefly-iii/firefly-iii | 0c0fd18 | `.` | 191 | 181 | 10 | 0 | 161 | 6.67 s | 7.90 s |
-| monicahq/monica | 6dae636 | `.` | 212 | 212 | 0 | 0 of the 31 compared | 165 | 14.83 s | 15.82 s |
+| monicahq/monica | 6dae636 | `.` | 212 | 212 | 0 | 0 | 164 | 14.83 s | 15.82 s |
 
 - Unread by reason: BookStack has one `dynamic page` (`/settings/{category}` builds the view's name from its parameter). Firefly III has six `dynamic page` (its reports come from a class that a factory names while the app runs), two `page not found` (`/debug/api-test` and `/v2/jscript/variables` name a view that has no file) and two `handler not found` (a controller of the Passport package, and a method that the controller does not have). `dynamic path` occurs in none.
 - **Declared** is here the pages read plus the unread routes, so Firefly's two routes without a handler in the project count although nobody can say from the source that they show a page. The three apps declare 154, 282 and 267 routes that answer GET. The rest show no page: JSON, redirects, files, plain text, and templates rendered into one of these. For BookStack and Firefly III that rest was compared as well.
-- Monica was read by hand only in `routes/auth.php` and `routes/administrator.php`, 31 pages, all as in the inventory. The 181 pages of `routes/web.php` were not compared with anything.
+- Monica was read by hand only in `routes/auth.php` and `routes/administrator.php`, 31 pages, all as in the inventory, so the 0 under **wrong** speaks of those. The 181 pages of `routes/web.php` were not compared with anything.
 - Where the hand-read table and the inventory differ on purpose: a view in `errors/` is no page unless the fallback route shows it (seven routes of Firefly III name one next to their page or their download), and a view rendered to a string inside another page is a file of that surface, not an entry (two routes).
 - Before, all three went by directory: 61, 101 and 77 units, none of them a page.
-- These runs did not follow layouts, includes and Blade components, so 590 of 698, 460 of 622 and 426 of 594 files were in `shared`. The next section follows them.
 - The machine was doing other work during these runs, and the times of one command vary by up to 60%. Nearly all of the time is the scan of every PHP file for markup, which was there before.
 
 **Limits.** Routes that a package registers are not looked for: Fortify's and Passport's pages, or those a theme adds while the app runs (BookStack). View paths other than `resources/views`, set in `config/view.php`, are not read. A page that a package's class renders is a `dynamic page`.
 
 ### Blade templates, components and entry files
 
-The same three apps with what a page's template leads to, before (the readers of the table above) and after:
+What the pages of the same three apps lead to:
 
-| app | files | surfaces | `shared` before | after | `unreached` before | after | templates `unreached` | time before | after |
-|---|---|---|---|---|---|---|---|---|---|
-| BookStackApp/BookStack | 698 | 104 | 590 | 537 | 590 | 452 | 77 of 323 | 10.67 s | 11.25 s |
-| firefly-iii/firefly-iii | 622 | 161 | 460 | 395 | 458 | 215 | 118 of 346 | 9.06 s | 10.62 s |
-| monicahq/monica | 594 | 164 | 426 | 285 | 426 | 80 | 37 of 498 | 15.78 s | 17.22 s |
-
-- The time before is that of the release without readers of code, as in the other tables. Median of 3 runs after a warm-up, while the machine was doing other work: the times of one command vary by up to 50%.
+- `shared` holds 537 of BookStack's 698 files, 395 of Firefly III's 622 and 285 of Monica's 594; before templates were followed it held 590, 460 and 426. Of them 452, 215 and 80 are `unreached`, with 77 of 323, 118 of 346 and 37 of 498 templates.
 - **Checked.** A throwaway script with line patterns of its own followed the directives, the tags, the `view()` calls of the component classes and `@vite` from the pages of each surface, and compared the unit of every template and component class: 323, 384 and 507 files. Three differ, all in Firefly III and all on purpose: partials that a handler renders itself, which the script does not look for.
 - What is still `unreached` was looked through by name. In BookStack it is the script source, which its layout loads as a built file, and the sidebar blocks that a class picks while the app runs. In Firefly III it is the scripts of `public/v1`, the mails, the reports of a factory, the views of its form helper and the demo texts named after the route. In Monica it is the rows named by a computed string, the pages of errors and 22 classes with markup that a controller or a template uses.
 - Two component classes of Firefly III looked like misses, since a template names them. The tags are in a Blade comment.
-- In Monica the first view the handler of `/vaults/{vault}` returns is the timeline alone, for a request from a script, and the surface was named by that part. The page is now the view that holds the others, so `/vaults/{vault}` and `/vaults/{vault}/life-events/new`, which show one template, are one surface: 164 where the table above has 165.
+- In Monica the first view the handler of `/vaults/{vault}` returns is the timeline alone, for a request from a script, and the surface was named by that part. The page is now the view that holds the others, so `/vaults/{vault}` and `/vaults/{vault}/life-events/new`, which show one template, are one surface.
 
 **Limits.** A name the code computes, `<x-dynamic-component>` included, leads nowhere. Neither do components and views registered under a name, a prefix or a folder of their own (`Blade::component`, `Blade::include`, `anonymousComponentPath`, `loadViewsFrom`), entry files given to `Vite::withEntryPoints`, a built file or one of `public/` named without a leading slash, and a view that a facade or a paginator's `links()` names; none of the three apps registers a component. A used class that shows nothing itself is not followed further.
 
@@ -120,24 +113,24 @@ The same three apps with what a page's template leads to, before (the readers of
 | laravel/react-starter-kit (React) | f7ff694 | `.` | 5 | 5 | 0 | 0 | 5 | 0.79 s | 0.96 s |
 | laravel/svelte-starter-kit (Svelte) | 977f558 | `.` | 5 | 5 | 0 | 0 | 5 | 0.83 s | 0.92 s |
 
-- Unread by reason: none for any reason (`dynamic path`, `dynamic page`, `handler not found`, `page not found`). In solidtime two routes under a prefix from the configuration only answer 404, so they are no page and are not listed.
+- Unread by reason: none for any reason (`dynamic path`, `dynamic page`, `handler not found`, `page not found`). In solidtime two routes under a prefix from the configuration only answer 404, so they are no page and are not listed. The Filament panel of solidtime, which the table leaves out, has two unread entries, both `dynamic page`: the folders of its extension modules, whose place is known only while the app runs.
 - Monica, named as a candidate in the ticket, no longer uses Inertia: at the commit above it is Blade.
 - What the apps hold: `Route::inertia`, controllers and closures; props built before the call; `Pages/` with a glob and a `resolve` that also knows names of extensions (solidtime, which holds no extension); `pages/` with neither `resolve` nor glob, where Inertia's Vite plugin finds the page (both kits).
 - Before, all three went by directory: 93, 11 and 31 units, none of them a page.
-- 540 of 774, 69 of 90 and 141 of 178 files are in `shared`. In solidtime 66 more were there before its Filament panel was read, whose 15 surfaces the table leaves out. The kits choose their layouts in the script that starts the app, so every page reaches all of them.
+- 540 of 774, 69 of 90 and 141 of 178 files are in `shared`. In solidtime 66 more were there before its Filament panel was read (15 surfaces). The kits choose their layouts in the script that starts the app, so every page reaches all of them.
 - The machine was doing other work during these runs: another set of five gave solidtime 2.03 s and 2.08 s, and a later one, with its Filament panel read too, 1.43 s and 2.00 s.
 
 **Limits.** Seven more pages of each app (login, register, password reset and the like) belong to routes of the Fortify package and stay in `shared` as `unreached`. A page name is looked up as the server writes it, so one that `resolve` or `Inertia::transformComponentUsing` changes is found only when a file has the written name; with a `transform` in `pages` every name is a `dynamic page`. The root template is the `$rootView` of `HandleInertiaRequests`, else `app`; a `rootView()` method that chooses one is not followed.
 
 ## Filament
 
-| app | Filament | commit | folder | declared | read | unread | wrong | surfaces | before | after |
-|---|---|---|---|---|---|---|---|---|---|---|
-| filamentphp/demo | 5.12.3 | 0ae999b | `.` | 52 | 52 | 0 | 0 | 22 | 0.74 s | 1.16 s |
-| pelican/panel | 5.12.7 | 889c8cb | `.` | 83 | 79 | 4 | 0 | 34 | 4.15 s | 5.94 s |
-| ploi/roadmap | 5.12.7 | c711942 | `.` | 54 | 48 | 6 | 0 | 28 | 2.24 s | 2.59 s |
+| app | commit | folder | declared | read | unread | wrong | surfaces | before | after |
+|---|---|---|---|---|---|---|---|---|---|
+| filamentphp/demo | 0ae999b | `.` | 52 | 52 | 0 | 0 | 22 | 0.74 s | 1.16 s |
+| pelican/panel | 889c8cb | `.` | 83 | 79 | 4 | 0 | 34 | 4.15 s | 5.94 s |
+| ploi/roadmap | c711942 | `.` | 54 | 48 | 6 | 0 | 28 | 2.24 s | 2.59 s |
 
-- The table is of the reader with Livewire's components in it (next section), which reads `/form` of the demo and `/installer` of Pelican.
+- The demo is on Filament 5.12.3, the other two on 5.12.7. The table counts all the routes of an app, those of the next section included.
 - Unread by reason: `handler not found` for three routes of Roadmap, which the next section names; `dynamic page` for the OAuth callback of Pelican and three sitemaps of Roadmap; `dynamic path` for `ListLogs` and `ViewLogs` of Pelican, whose address the package class they extend takes from the configuration. Of the panels alone, the two last are the only pages without a name. The fourth entry of Pelican is no page of the hand reading: it is `static::$customPages`, a list in a trait of its resources that `registerCustomPages()` can fill. Nothing in Pelican calls that method, but a plugin can, so the list is a `dynamic page`.
 - **Checked.** The script compared the pages of the panels: 51, 77 and 31 addresses, each with the class of its resource and its own. The slugs in its table are the hand-read ones, the paths below them those that `getPages()` writes. The rest of the routes are Laravel's own and were not compared here.
 - The slug derivation was read in the source of Filament 5.12.7, 4.17.7 and 3.3.62. No app here is on version 3 or 4, so their rules rest on that reading and on the tests. The plural agrees with all 354 pairs in the English test of doctrine/inflector, and the singular too.

@@ -9,9 +9,10 @@ from frontend import ALIASES, EXTS, PHP_EXTS, STYLE_EXTS, read, split_ext
 from inside import inside
 
 # `import a, { b } from`, up to the quote, as one run: nothing after it can make a hostile file be read again and again
-STATEMENT = re.compile(r"\b(?:import|export)[\w*{}\s,$]*")
+# (a word looks behind itself for its start: one that starts with \b is tried at every character, several times slower)
+STATEMENT = re.compile(r"(?:import(?<!\wimport)|export(?<!\wexport))[\w*{}\s,$]*")
 QUOTED = re.compile(r"""["']([^"'\n]+)["']""")
-CALL_IMPORT = re.compile(r"""\b(?:require|import)\s{0,99}\(\s{0,99}(?:/\*(?:[^*]|\*(?!/)){0,300}\*/\s{0,99}){0,3}["']([^"'\n]+)["']""")
+CALL_IMPORT = re.compile(r"""(?:require(?<!\wrequire)|import(?<!\wimport))\s{0,99}\(\s{0,99}(?:/\*(?:[^*]|\*(?!/)){0,300}\*/\s{0,99}){0,3}["']([^"'\n]+)["']""")
 CSS_IMPORT = re.compile(r"""@(?:import|use|forward)\s+(?:url\(\s*)?["']([^"']+)["']""")
 HTML_REF = re.compile(r"""<(?:link|script)\b[^>]{0,2000}?\b(?:href|src)\s{0,99}=\s{0,99}["']([^"'#?]+)""", re.I)
 
@@ -30,7 +31,7 @@ class Project:
 
     def __init__(self, root, files):
         self.root, self.files = root, files
-        self._known, self._texts, self._imports = set(files), {}, {}
+        self._known, self._texts, self._imports, self._resolved = set(files), {}, {}, {}
         package = self._package()
         try:  # the names of the packages the project depends on
             self.packages = {**package.get("dependencies", {}), **package.get("devDependencies", {})}.keys()
@@ -68,8 +69,13 @@ class Project:
 
     def resolve(self, spec, importer):
         """The frontend file that spec names in an import of the file importer, or None."""
-        spec = spec.split("?")[0]
-        endings = STYLE_ENDINGS if split_ext(importer)[1] in STYLE_EXTS else ENDINGS
+        spec, style = spec.split("?")[0], split_ext(importer)[1] in STYLE_EXTS
+        asked = spec, style, posixpath.dirname(importer) if spec.startswith(("./", "../")) else None
+        if asked not in self._resolved:
+            self._resolved[asked] = self._resolve(spec, importer, STYLE_ENDINGS if style else ENDINGS)
+        return self._resolved[asked]
+
+    def _resolve(self, spec, importer, endings):
         for base in self._bases(spec, importer):
             base = posixpath.normpath(base)
             for ending in endings:

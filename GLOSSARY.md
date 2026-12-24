@@ -27,7 +27,7 @@ An inventory row of the code audit for one kind of infrastructure file (`infra:c
 _Avoid_: config module, ops module
 
 **Batch**:
-A small group of findings fixed and reverted together, and published as one issue: in a code plan, one category in one area; in a design plan, a token/component, surface or handoff batch, worked by `sweep B<n>` (a handoff batch by `craft <surface>`); in a dependency plan, upgrades applied and tested together by `upgrade B<n>`: a manifest's security fixes, its patch and minor upgrades, or one major upgrade (with the packages released alongside it or required by its target version).
+A small group of findings fixed and reverted together, and published as one issue: in a code plan, one category in one area; in a design plan, a token/component, surface, behaviour or handoff batch, worked by `sweep B<n>` (a handoff batch by `craft <surface>`, a behaviour batch outside the skill); in a dependency plan, upgrades applied and tested together by `upgrade B<n>`: a manifest's security fixes, its patch and minor upgrades, or one major upgrade (with the packages released alongside it or required by its target version).
 _Avoid_: ticket (the tracker's word), PR, chunk
 
 **Report-only**:
@@ -89,6 +89,10 @@ _Avoid_: allowlist, ignore file
 A design choice that appears whatever the subject: the default a model reaches for on any brief in the category. Wrong only when nothing (brief, brand, content) chose it.
 _Avoid_: AI look, slop style, cliché
 
+**Usability defect**:
+A trait of a surface that gets in the way of the task it exists for: a long list nobody can sort, a page whose next action cannot be told. Wrong even when the brand chose it, where a reflex is wrong only when nothing did; a list too short to need the remedy, accessibility, third-party markup or an explicit line in the brief excuses it.
+_Avoid_: reflex, UX issue, bad practice
+
 **Direction**:
 The plan a craft run commits to before writing code: palette, type roles, layout concept, one memorable element, one motion moment, each with the reason it fits the subject.
 _Avoid_: theme, style, moodboard
@@ -136,6 +140,10 @@ _Avoid_: refactor, design-system ticket
 **Surface batch**:
 A design plan's batch holding one surface's reflexes, judgment-only finds and copy, fixed in one sweep.
 _Avoid_: page fix, route ticket
+
+**Behaviour batch**:
+A design plan's batch holding the usability defects of one surface whose cure changes what the page does (sorting, pages, filters, a missing state), with the API change each one needs. Written as a request for development work, since no sweep or restyle may change behaviour.
+_Avoid_: feature ticket, backend batch
 
 **Handoff batch**:
 A design plan's batch naming one lane and every surface that sits in it, worked by a restyle instead of patches.

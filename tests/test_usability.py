@@ -1,5 +1,6 @@
 """ai-slop-design's usability rules (spec #108, ADR 0029): the files an agent follows agree on the rules, the
 answers, the ledger and the report line. Run: python -m unittest discover -s tests"""
+import json
 import os
 import re
 import unittest
@@ -45,6 +46,17 @@ def usability_rules():
             for name in re.findall(r"^## (.+)$", blocks, re.M)}
 
 
+# the judged sample a rule's Status comes from (ADR 0024, ADR 0029): counts, repositories with their commits, and pages
+SAMPLE = ("docs", "research", "2026-12-usability-precision.md")
+MIN_JUDGED, PRECISION_BAR = 8, 0.70
+
+
+def table(text, heading):
+    """The rows of the first Markdown table under `## <heading>`, as lists of cell texts."""
+    rows = [line.strip().strip("|").split("|") for line in section(text, heading).splitlines() if line.startswith("|")]
+    return [[cell.strip().strip("`") for cell in row] for row in rows[2:]]
+
+
 def note():
     return doc("docs", "research", "2026-12-design-usability.md")
 
@@ -64,8 +76,37 @@ class Rules(unittest.TestCase):
                 self.assertRegex(fields["Cure"], r"^(presentation|behaviour|either; .*presentation.*behaviour.*)$")
                 self.assertRegex(fields["Render"], r"^(no|yes|part; .+)$")
 
-    def test_no_rule_is_planned_before_a_judged_sample(self):
-        self.assertEqual({f["Status"] for f in usability_rules().values()}, {"report-only"})
+    def test_each_rule_has_the_status_its_judged_sample_gives_it(self):
+        rules, rows = usability_rules(), table(doc(*SAMPLE), "Precision")
+        self.assertEqual([row[0] for row in rows], list(RULES))
+        for name, judged, real, precision, status in rows:
+            with self.subTest(name):
+                enough = int(judged) >= MIN_JUDGED and int(real) >= PRECISION_BAR * int(judged)
+                self.assertEqual(status, "planned" if enough else "report-only")
+                self.assertEqual(rules[name]["Status"], status)
+                self.assertEqual(precision, "%.0f%%" % (100 * int(real) / int(judged)))
+
+    def test_the_sample_adds_up_and_names_the_commit_of_every_repository_it_counts(self):
+        text = doc(*SAMPLE)
+        commits = {row[0]: row[1] for row in table(text, "Repositories")}
+        for commit in commits.values():
+            self.assertRegex(commit, r"^[0-9a-f]{40}$")
+        totals = {name: [0, 0] for name in RULES}
+        for repository, rule, judged, real in table(text, "Counts"):
+            self.assertIn(repository, commits)
+            totals[rule][0] += int(judged)
+            totals[rule][1] += int(real)
+        self.assertEqual({name: tuple(counts) for name, counts in totals.items()},
+                         {row[0]: (int(row[1]), int(row[2])) for row in table(text, "Precision")})
+
+    def test_the_scanner_rules_ship_at_the_tier_their_judged_hits_give(self):
+        shipped = json.loads(design(os.path.join("scripts", "designscan-calibration.json")))["rules"]
+        rows = table(doc(*SAMPLE), "Scanner hits")
+        self.assertEqual({row[0] for row in rows}, {"nested-cards", "table-as-cards"})
+        for name, judged, real, tier in rows:
+            with self.subTest(name):
+                self.assertEqual(shipped[name]["precision"], [int(real), int(judged)])
+                self.assertEqual(shipped[name]["tier"], tier)
 
     def test_brand_never_excuses_a_defect(self):
         self.assertIn("`brand` is never one", design("USABILITY.md"))

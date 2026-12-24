@@ -1873,6 +1873,26 @@ class Docs(unittest.TestCase):
         for name in ("SKILL.md", "README.md"):
             self.assertIn("reconcile", doc("skills", "supah-help", name))
 
+    def test_the_docs_name_every_framework_whose_routes_are_read(self):
+        step = doc("skills", "ai-slop-design", "AUDIT.md").split("2. **Inventory**", 1)[1].split("**Unread formats**", 1)[0]
+        texts = {"inventory step": step}
+        for part, readme in (("root", doc("README.md")), ("skill", doc("skills", "ai-slop-design", "README.md"))):
+            texts[part + " en"], texts[part + " it"] = readme.split("## Italiano", 1)
+        for name in ("Next.js", "Nuxt", "SvelteKit", "Astro", "React Router", "Vue Router", "Angular", "Laravel", "Livewire",
+                     "Inertia", "Filament"):
+            for where, text in texts.items():
+                self.assertIn(name, text, where)
+        usage = " ".join(run("--help").stdout.split("designscan.py surfaces [ROOT]", 1)[1].split("--surfaces INVENTORY", 1)[0].split())
+        for told in ("Vue Router", "react-router", "Angular", "Laravel", "Livewire", "Filament", "Inertia", "in its routes",
+                     "unread_routes", "dynamic path, dynamic page, handler not found, page not found", "Nothing of the project is run"):
+            self.assertIn(told, usage)
+
+    def test_the_readme_says_what_reading_the_source_cannot_see(self):
+        for part, heading in zip(doc("skills", "ai-slop-design", "README.md").split("## Italiano", 1), ("## Surfaces", "### Superfici")):
+            section = part.split("\n%s\n" % heading, 1)[1].split("\n##", 1)[0]
+            for limit in ("Fortify", "Laravel Folio", "TanStack Router", "Symfony", "monorepo", "Unread routes: 2:"):
+                self.assertIn(limit, section, heading)
+
     def test_craft_restyles_a_surface_and_keeps_its_content_and_behaviour(self):
         craft = doc("skills", "ai-slop-design", "CRAFT.md")
         restyle = craft.split("## Restyle", 1)[1]

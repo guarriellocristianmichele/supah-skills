@@ -12,24 +12,26 @@
       Print every rule with category and tier.
   designscan.py surfaces [ROOT] [--out FILE]
       Inventory of surfaces as JSON: the framework detected from package.json (Next.js, Nuxt,
-      SvelteKit, Astro, react-router, Vue Router, Angular; an app of a monorepo is Angular by what
-      its files import too) and from composer.json (Laravel, whose routes stand next to those of a
-      JavaScript router), each route with the files only it reaches, the shared unit (files reached
-      by several routes or by none), or units by directory when not one route could be read. Routes
-      come from the place of files, or from the table the code declares (Vue Router, React Router's
-      routes.ts, route objects and <Route> elements, Angular, Laravel's route files). Nothing of the
-      project is run. Routes that show one page are one unit, with all of them in its routes;
-      unread_routes lists each declared route that could not be read, with file, line and reason,
-      and what only it reaches is in the shared unit, under unreached. Imports are followed through
-      the path aliases of tsconfig.json or jsconfig.json too, of a config it extends or refers to
-      inside ROOT, and of package.json's imports. An Angular component reaches its template, its
-      styles and the components its template names by selector; a Blade template its layout, its
-      includes, its components with their class, and the files it gives to @vite. Every frontend
-      file is in exactly one unit; a plain PHP file is listed only when it has markup, a UI class
-      (Filament, Livewire, a view component) or a hit. With --out the JSON goes to FILE and one line
-      is printed: surfaces, shared units, frontend files, the framework, the routes not read and the
-      unread formats. Those views are in no unit: unread counts them by extension, unread_files
-      lists them.
+      SvelteKit, Astro, react-router, Vue Router, Angular; an app of a monorepo is Angular by what its
+      files import too) and from composer.json (Laravel, whose routes stand next to those of a
+      JavaScript router), each route with the files only it reaches, the shared unit (files reached by
+      several routes or by none), or units by directory when not one route could be read. Routes come
+      from the place of files, or from the table the code declares (Vue Router, React Router's
+      routes.ts, route objects and <Route> elements, Angular, Laravel's route files and Filament's
+      panels). Nothing of the project is run. Routes that show one page are one unit, with all of them
+      in its routes, and so are the pages of a Filament resource; unread_routes lists each declared
+      route that could not be read, with file, line and reason (dynamic path, dynamic page, handler
+      not found, page not found), and what only it reaches is in the shared unit, under unreached.
+      Imports are followed through the path aliases of tsconfig.json or jsconfig.json too, of a config
+      it extends or refers to inside ROOT, and of package.json's imports. An Angular component reaches
+      its template, its styles and the components its template names by selector; a Blade template its
+      layout, its includes, its components with their class, the Livewire components in it and the
+      files it gives to @vite; a route that renders through Inertia the page component it names. Every
+      frontend file is in exactly one unit; a plain PHP file is listed only when it has markup, a UI
+      class (Filament, Livewire, a view component) or a hit. With --out the JSON goes to FILE and one
+      line is printed: surfaces, shared units, frontend files, the framework (or "directories"), the
+      routes not read (by directory, with the framework that declares them) and the unread formats.
+      Those views are in no unit: unread counts them by extension, unread_files lists them.
   designscan.py --surfaces INVENTORY --out HITS [--keep FILE]
       Scan every file of the inventory in one run, write the results grouped by unit to HITS
       and print a summary per unit, the unread formats and the duplication groups. A report, not a

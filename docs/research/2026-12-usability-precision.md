@@ -137,9 +137,9 @@ The audit of `AUDIT.md` was run by hand on the two test pages, `bad-page.tsx` an
 
 - `missing-pagination`: all eight split the list and state no total. Four of them (LinkAce, Gitea) number their pages and mark the current one. The judge read "total" as the number of records; read as the number of pages, those four would not be real and the rule would be report-only.
 - `missing-sort`: twelve of the thirteen real findings are lists that can be ordered and do not say in which order they stand, mostly because it shows only inside a closed menu, or because the default order marks no header. One is a table nobody can order. The miss was a button whose icon does show the direction.
-- `type-scale`: the ten real findings are pages with sizes that lie a pixel or less apart (13, 12.6 and 12). The miss counted a size that only the demo's banner has.
+- `type-scale`: the ten real findings are pages with sizes too close to tell apart, most of them a pixel or less (13, 12.6 and 12). The miss counted a size that only the demo's banner has.
 - `table-as-cards` in a reader's hands was right in 16 of 19, where the scanner alone is right in little more than half. What it cannot see is why the cards are there: a choice among a few, a feed to read, results made once and not kept, a table on a wider screen in another file.
-- `nested-cards`: both misses on pages were cards one opens, a keep reason. The scanner's remaining false positives are notices without an icon of their own, and pictures of an interface.
+- `nested-cards`: both misses on pages were cards one opens, a keep reason. The scanner's remaining false positives are mostly notices without an icon the rule knows, and boxes that stand in for one field.
 - `lost-state` (6 of 6) and `missing-state` (7 of 7) had no miss and too few findings; they stay report-only until more are judged.
 
 ## Pages

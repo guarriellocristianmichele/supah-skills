@@ -3,9 +3,9 @@
 A reader asks two things. A Module is one file: uses() finds the calls it makes to a function of a package, drawn() the
 JSX elements of a component of one, calls() the calls to a function or a method by its name, decorated() and of_type()
 what a decorator or a type is given to, and imports() the files it names. Sources is the project: it follows a node to
-the value it stands for, through constants, enums, object literals, functions that only return a value, imports and
-re-exports. Nothing is run and nothing is guessed: what cannot be told from the source stays a node that is no string,
-no array and no object. No framework is known here.
+the value it stands for, through constants, enums, object literals, functions that only return a value (its parameters
+are the arguments of the call), imports and re-exports. Nothing is run and nothing is guessed: what cannot be told from
+the source stays a node that is no string, no array and no object. No framework is known here.
 
 A file that is not valid JavaScript is read as far as it goes. Reading is bounded: nested expressions by MAX_DEPTH, the
 whole project by MAX_STEPS, so a hostile file ends in a value that is not known, not in a crash or a long wait.
@@ -20,6 +20,7 @@ EXTS = {".js", ".jsx", ".ts", ".tsx", ".mjs", ".mts"}
 MAX_DEPTH = 80  # nested expressions, or values that lead to one another; each one is up to seven Python frames
 # values followed in one project. Past it each part that calls fresh() has LATE_STEPS of its own, up to twice the limit
 MAX_STEPS, LATE_STEPS = 500000, 5000
+MAX_REBUILT = 50  # values of a variable that is made again out of itself
 MAX_FILLED = 60  # nodes inside one another that a call's arguments are put in
 
 # Every node starts with its first and last position in the text of its file.
@@ -36,7 +37,6 @@ Function = namedtuple("Function", "start end params body scope")  # params: [Par
 # key: what a pattern takes it from, `({ key: name })`, or None. place: its argument's, None when that cannot be told.
 # after: the token after its name, where a default may be
 Param = namedtuple("Param", "name key place after")
-Given = namedtuple("Given", "start end at")  # a parameter's name in what a call gives back. at: the At of the argument
 Block = namedtuple("Block", "first last")  # the body of a function that is no expression, as its two brace tokens
 Choice = namedtuple("Choice", "start end options")  # one of these at run time: a ? b : c, a || b, a && b
 Imported = namedtuple("Imported", "start end source name")  # name: an export, or "*" for the module, as import() gives
@@ -49,6 +49,14 @@ Other = namedtuple("Other", "start end")  # anything else
 # a node and the file it is in. node None: the file as a whole, one that is no script or exports nothing.
 # call: the At of the call of a project's function that made it, for a value that options() or items() gives
 At = namedtuple("At", "path node call", defaults=(None,))
+
+
+class Given(namedtuple("Given", "start end at")):
+    """A parameter's name in what a call gives back. at: the At of the argument. Calls inside one another nest these, so
+    two are equal only when they are one."""
+    __slots__ = ()
+    __eq__, __ne__, __hash__ = object.__eq__, object.__ne__, object.__hash__
+
 
 Token = namedtuple("Token", "kind text start end")
 
@@ -102,6 +110,7 @@ class Module:
         self.names = {}  # name -> [(start of its scope, end, what it holds)]: a token index, a node or None
         self.exports, self.stars = {}, []  # name -> a token index or a node; the modules of `export * from`
         self.functions = {}  # the first token of each function's block -> its last
+        self.assigned = {}  # name -> the tokens after it where it is given a value
         self.first = {}  # (name, scope) -> the first value of a variable that is given one again
         self._declare()
 
@@ -397,7 +406,9 @@ class Module:
 
     def kept(self, param):
         """True for a parameter that nothing in the file gives another value."""
-        return not any(self._assigns(i) for i in self._places(param.name) if i + 1 != param.after)
+        if param.name not in self.assigned:
+            self.assigned[param.name] = [i + 1 for i in self._places(param.name) if self._assigns(i)]
+        return self.assigned[param.name] in ([], [param.after])
 
     def is_parameter(self, node):
         """True for a name that a function gets when it is called: what it stands for is not in the function."""
@@ -1313,6 +1324,8 @@ class Sources:
         else. Every line that does so counts, one under a condition too."""
         module = self.module(at.path)
         scope, values = module.rebuilt(at.node.name, at.node.start) or (None, [None])
+        if len(values) > MAX_REBUILT:
+            return None
         made = values[0]
         for value in values[1:]:
             filled = self._fill(module, value, scope, {at.node.name: At(at.path, made)}, None)

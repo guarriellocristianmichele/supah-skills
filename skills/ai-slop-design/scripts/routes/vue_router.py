@@ -2,7 +2,7 @@
 addRoute add. Stdlib only."""
 from collections import namedtuple
 
-from jscode import At, Call, Function, Member, Missing, Name, Object, Other, Spread
+from jscode import At, Call, Function, Member, Missing, Name, Object, Other
 from routes._code import Tables, told_apart
 
 NAME = "vue-router"
@@ -143,7 +143,8 @@ class _Reader:
             entries = self.sources.entries(views) or [(None, views)]
             shown = [value for _, value in sorted(entries, key=lambda e: e[0] != "default")]
         helpers = []
-        parts = [part for value in shown for option in self.sources.options(value) for part in self.shown(option, value.path, helpers)]
+        parts = [part for value in shown for option in self.sources.options(value)
+                 for part in self.shown(option, value.path, helpers)]
         return (*told_apart(parts), helpers)
 
     def shown(self, option, table, helpers, depth=0):

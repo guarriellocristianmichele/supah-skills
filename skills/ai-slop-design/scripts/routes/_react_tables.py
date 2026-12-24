@@ -7,6 +7,7 @@ from routes._code import Tables
 
 PACKAGES = "react-router", "react-router-dom", "react-router/dom"
 NOTHING = "null", "undefined", "false", "true"
+FIRST = 4  # values around a record of a table's first level: a call, a fragment, an array, and one inside them
 MAX_DEPTH = 80  # routes inside one another, and elements around a page
 
 # at: where the route is written. own: its path there or the call that makes it, or None. path: a string, None when it has
@@ -43,7 +44,7 @@ class Walker:
 
     def nodes(self, at, inside=()):
         """The routes a value stands for. inside: the values around it, so that a loop ends."""
-        if not self.nested:
+        if not self.nested and len(inside) <= FIRST:
             self.tables.fresh()
         value = self.sources.follow(at)
         if value in inside or len(inside) > MAX_DEPTH or self.tables.full():

@@ -191,7 +191,9 @@ class _Reader(Walker):
         if isinstance(node, Choice):
             return _together(self.drawn(At(value.path, option), table, inside) for option in node.options)
         if isinstance(node, Call):  # wrap(<Page />)
-            return Shown(empty=True) if self.is_from(value.path, node.callee, "useOutlet") else self.made(value, ("default",), table, inside)
+            if self.is_from(value.path, node.callee, "useOutlet"):
+                return Shown(empty=True)
+            return self.made(value, ("default",), table, inside)
         if isinstance(node, Function):  # a child of <Guard>{(user) => <Page user={user} />}</Guard>
             returned = self.sources.module(value.path).returned(node)
             return self.drawn(At(value.path, returned), table, inside) if returned else UNKNOWN

@@ -400,6 +400,9 @@ export const App = () => <BrowserRouter><Routes>
                 ("a function called 1000 times", many + "createBrowserRouter(createRoutesFromElements(<>%s</>))" % ("{all()}" * 1000), {}),
                 ("components drawn twice", guards + "createBrowserRouter([{ path: '/', element: <G0 /> }])", {}),
                 ("tables that render two", "import { R0 } from './r0'\n" + elements("<Route path='/*' element={<R0 />} />"), nested),
+                ("arguments that double", "".join("const f%d = (x) => { const y = [x, x]; return [f%d(y), f%d(y)] }\n" % (i, i + 1, i + 1) for i in range(40))
+                 + "createBrowserRouter([f0(a)])", {}),
+                ("a parameter named like everything", "x;" * 100000 + "const f = (x) => ({ path: x })\ncreateBrowserRouter([%s])" % ("f('/a'), " * 3000), {}),
                 ("closing tags", "const a = <a>%s;\nconst b = 1" % ("</ " * 50000), {})):
             with self.subTest(name):
                 started = time.time()

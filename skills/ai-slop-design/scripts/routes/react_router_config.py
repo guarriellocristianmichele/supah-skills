@@ -2,7 +2,6 @@
 flatRoutes(), which brings in the routes that files declare by their names. Remix's route config is the same. Stdlib only."""
 import os
 import posixpath
-from collections import namedtuple
 
 from inside import below, inside
 from jscode import At, Call, Member, Name, Object, Sources, Spread

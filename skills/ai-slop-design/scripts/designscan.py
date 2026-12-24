@@ -136,6 +136,7 @@ import builtstrings  # noqa: E402  (strings that code builds)
 import cards  # noqa: E402  (cards, and which card holds another)
 import learn  # noqa: E402  (a copy of ai-slop-prose's learn.py, kept equal by release.py --sync)
 import outline  # noqa: E402  (the elements of a page as a tree)
+import phpcode  # noqa: E402  (PHP code: its strings and comments)
 import pieces  # noqa: E402  (the parts of a text)
 import textnodes  # noqa: E402  (text nodes and the values in them)
 from blade import ClassString  # noqa: E402
@@ -1819,7 +1820,9 @@ def php_shows_ui(path):
     if UI_CLASS.search(text):
         return True
     # In a file that is PHP to its end a rule reads only the strings with a tag or a middot, so most classes end here
-    if blade.PHP_TAG.match(text) and "?>" not in text and not pieces.MARKUP.search(text) and not pieces.SEPARATOR.search(text):
+    opened = blade.PHP_TAG.match(text)
+    if opened and "?>" not in text and not pieces.SEPARATOR.search(text) and not (
+            pieces.MARKUP.search(text) and phpcode.read(text, opened.end(), len(text)).markup):  # a tag, and not in a comment
         return False
     src = Source(text, path)
     return bool(PHP_MARKUP.search(src.shape) or src.shows_text() and file_hits(src))

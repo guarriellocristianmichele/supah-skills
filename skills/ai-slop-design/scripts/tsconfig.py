@@ -1,6 +1,7 @@
 """The path aliases of a project: compilerOptions.paths of its tsconfig.json, else of its jsconfig.json. Stdlib only.
 
-A config names the ones it extends; those are followed by a relative path inside the root. A package's config, and one in
+A config names the ones it extends, and one without paths may refer to the configs of the parts of the project, as Vite's
+does; both are followed by a relative path inside the root. A package's config, and one in
 a folder that an install writes (node_modules/, .nuxt/), is left out: it is there on one machine and not on another, and
 the inventory is the same on both. What cannot be read is no alias.
 """
@@ -21,6 +22,9 @@ def aliases(root):
     """[(pattern, targets)] of the project in root, a target relative to root. `*` stands for the rest of a path."""
     name = next((n for n in ("tsconfig.json", "jsconfig.json") if _is_file_in(root, n)), None)
     configs = list(_configs(root, name)) if name else []
+    if name and _option(configs, "paths", dict)[1] is None:
+        referred = (list(_configs(root, file)) for file in _references(root, name))
+        configs = next((c for c in referred if _option(c, "paths", dict)[1] is not None), configs)
     folder, paths = _option(configs, "paths", dict)
     base_folder, base = _option(configs, "baseUrl", str)
     if base is not None:
@@ -65,6 +69,18 @@ def _configs(root, name):
         extends = config.get("extends")
         # the last of a list wins over those before it, and is the first taken from pending
         pending += filter(None, (_extended(root, folder, e) for e in (extends if isinstance(extends, list) else [extends])))
+
+
+def _references(root, name):
+    """The configs that the project's own refers to: a file, or a folder that holds a tsconfig.json."""
+    references = _read(os.path.join(root, name)).get("references")
+    for reference in references if isinstance(references, list) else []:
+        path = reference.get("path") if isinstance(reference, dict) else None
+        if isinstance(path, str):
+            path = path if path.startswith((".", "/", "\\")) else "./" + path
+            file = _extended(root, "", path) or _extended(root, "", path + "/tsconfig.json")
+            if file:
+                yield file
 
 
 def _extended(root, folder, extends):

@@ -24,6 +24,24 @@ Measured from 2026-12-24 for ADR 0030 and issue #118. Each reader of `designscan
 
 **Limits.** A table that Vue Router 5 makes from files (`vue-router/auto-routes`) has nothing in code to read, so the project keeps its directories. So does one on Vue Router 3, which has no `createRouter`. Pages found with `import.meta.glob` are unread. A component the app's frame (`App.vue`) shares with a single page is in that page's surface, since the frame is no route. A repository with several apps gives one inventory that mixes them; run it per app.
 
+## React Router: route objects and `<Route>` elements
+
+| app | commit | folder | declared | read | unread | wrong | surfaces | before | after |
+|---|---|---|---|---|---|---|---|---|---|
+| alan2207/bulletproof-react | 9506629 | `apps/react-vite` | 9 | 9 | 0 | 0 | 9 | 0.34 s | 0.40 s |
+| coder/coder | f9b64ee | `site` | 154 | 154 | 0 | 0 | 130 | 0.50 s | 2.56 s |
+| actualbudget/actual | 0b6656b | `packages/desktop-client` | 66 | 66 | 0 | 0 | 30 | 0.40 s | 1.76 s |
+
+- Unread by reason: none for any reason. The fixture app and the tests cover the forms that end as unread.
+- Before, all three went by directory: 26, 277 and 81 units, none of them a page.
+- What the tables hold: route objects with paths from a constant and lazy modules that a function converts (bulletproof-react); 154 pages in `<Route>` elements given to a data router, with two functions that return routes and are called twice each (Coder); three files of `<Routes>`, one loaded on demand below a splat route, pages given to a guard as a prop, and `imports` of `package.json` as aliases (Actual).
+- The first run on these apps had errors, all fixed: a page module that only passes its view on was named by the view (Coder, 2 routes), a table behind an `import()` with a comment in it did not join its splat route (Actual, 28 routes), and rows of tabs at the addresses of the pages tied them together (Actual).
+- One address of the hand reading is not counted. `/ai/settings/models/defaults` in Coder renders a component that only returns `<Navigate>`, so it is a redirect; the hand reading had it as a page and noted the doubt. Actual's `StartPageRedirect` is the same case.
+- In Actual, 19 routes end in one component file that picks its content by a prop (`<NarrowAlternate name="Budget" />`). They are one surface, `/budget`, with 145 files. That follows from the rule of one page file, one surface, and it is the largest unit there.
+- The time added is reading the imports of every file, and parsing the files that hold a table and the page files it names: Coder's table names about 150.
+
+**Limits.** React Router 5 (`<Switch>`, `component=`, `render=`) is not read, and such a project keeps its directories. A page written in the file of its table has no file of its own, so it is unread (`dynamic page`). A `<Routes>` below a route whose path has no `*`, or that no route or router is seen to render, is unread. A `<Routes>` is taken for a slot when another table has a page at half or more of its addresses, so two alternative tables that mostly share theirs give the pages of the larger one; a slot at addresses of its own is read as pages. Routes added while the app runs (`patchRoutesOnNavigation`) are not looked for. A `basename` is part of the names when the source tells it, and left out when it comes from the environment.
+
 ## Angular
 
 | app | commit | folder | declared | read | unread | wrong | surfaces | before | after |

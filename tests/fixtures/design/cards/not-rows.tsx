@@ -3,6 +3,10 @@ const plans = [
   { name: "Team", price: "29", seats: 10 },
 ];
 
+const metrics: { key: string; title: string; theme: Theme }[] = [
+  { key: "open", title: "Open", theme: "blue" },
+];
+
 export function Lists({ order, orders, products, posts, projects }: Props) {
   return (
     <main>
@@ -28,6 +32,14 @@ export function Lists({ order, orders, products, posts, projects }: Props) {
           <p>{plan.price}</p>
           <p>{plan.seats}</p>
         </Card>
+      ))}
+      {metrics.map((metric) => (
+        <Card key={metric.key}><h3>{metric.title}</h3> {format(metric.key)} <p>{totals[metric.key]}</p></Card>
+      ))}
+      {[
+        { name: "Views", count: 0, unit: "a day" },
+      ].map((stat) => (
+        <Card key={stat.name}><h3>{stat.name}</h3> {stat.count} <p>{stat.unit}</p></Card>
       ))}
       {projects.map((project) => (
         <Card key={project.id}>

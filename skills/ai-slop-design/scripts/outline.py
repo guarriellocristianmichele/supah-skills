@@ -13,12 +13,13 @@ from pieces import VALUE
 OPTIONAL_END = {"li", "p", "tr", "td", "dt", "dd", "option"}  # HTML: the next one closes it
 MAX_UP = 200  # elements above in which a closing tag looks for its own, so stray tags are read in linear time
 MAX_OPEN = 50  # brackets and blocks around an element in which its loop is looked for
+LITERAL = "[]"  # Node.loop of a list written where it is looped over, [{…}, {…}].map(
 MAX_LABEL = 40  # characters of text around the values of a text node; more is a sentence
 
 # what opens and closes in the code between two elements, strings and comments read over
 CODE = re.compile(
     r"""'(?:\\.|[^'\\\n]){0,300}'|"(?:\\.|[^"\\\n]){0,300}"|/\*(?:.*?\*/|.*)|(?<!:)//[^\n]*"""
-    r"""|(?:(?<![\w$.])(?P<list>[\w$]+)\s*)?\??\.\s*(?P<map>(?:map|flatMap)\s*\()|(?P<bracket>[()])"""
+    r"""|(?:(?<![\w$.])(?P<list>[\w$]+)\s*|(?<=[},])\s*(?P<literal>\])\s*)?\??\.\s*(?P<map>(?:map|flatMap)\s*\()|(?P<bracket>[()])"""
     r"""|\{#each\s+(?P<each>[\w$.]*)|@fore(?:ach|lse)\s*(?=\(\s*(?P<foreach>\$?[\w$]*))|(?P<block>\{#\w+)"""
     r"""|(?P<end>\{/\w+|@endfore(?:ach|lse)\b)|(?P<without>\{:else\s*\}|@empty\b(?!\s*\())""", re.S)
 V_FOR = re.compile(r"""(?<![\w:.-])v-for\s*=\s*["'][^"']*?\s(?:in|of)\s+([\w$.]*)""")
@@ -28,7 +29,7 @@ class Node:
     """An element. start, open_end: its opening tag. end: where it closes, None when it does not. parent: the element
     around it. slot: it sits in the opening tag of its parent, as an attribute's value. classes: its class strings.
     values: the (start, end) of each value it shows itself, not in an element it holds. loop: what the loop that
-    repeats it goes through, "" when that is no name, None without a loop."""
+    repeats it goes through, LITERAL for a list written there, "" when it has no name, None without a loop."""
 
     __slots__ = ("name", "start", "open_end", "end", "parent", "slot", "classes", "values", "loop", "read", "opened")
 
@@ -50,7 +51,7 @@ class Node:
         for m in CODE.finditer(text, self.read, pos):
             kind, token = m.lastgroup, m.group(0)
             if m.group("map"):
-                self.opened.append(("(", m.group("list") or ""))
+                self.opened.append(("(", LITERAL if m.group("literal") else m.group("list") or ""))
             elif kind in ("each", "foreach"):
                 self.opened.append(("{", m.group(kind)))
             elif kind == "block" or token == "(":

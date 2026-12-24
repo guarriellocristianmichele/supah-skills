@@ -5,8 +5,11 @@ A card is a component named so, or a box with rounded corners, a border or shado
 nested-cards). A box is read from its classes, its style attribute and the page's own <style>; a class set in another
 file is not. Everything here is a candidate for the reader to judge.
 """
+import bisect
 import re
 from collections import defaultdict
+
+from outline import LITERAL
 
 COMPONENT = re.compile(  # Card, Card.Root, UCard, ElCard, x-card, x-ui.card, flux:card, v-card: not CreditCard, an icon
     r"(?:Ui|UI|Base|App|Mat|Ion|El|[UVNAQB])?Card(?:\.Root)?\Z|(?:x-(?:[\w-]+(?:\.|::))*|flux:|(?:v|el|n|a|q|u|b|mat|ion|ui|app|base)-)card\Z")
@@ -40,6 +43,11 @@ CSS_RADIUS = re.compile(r"border-?radius\s*:\s*['\"]?(?!0(?:px)?\s*['\";,}]|50%|
 CSS_EDGE = re.compile(r"(?<![\w-])(border|box-?shadow)\s*:\s*['\"]?(?!0\b|none\b)", re.I)
 CSS_PADDING = re.compile(r"(?<![\w-])padding\s*:\s*['\"]?(\d*\.?\d+)(px|r?em)?", re.I)
 STYLE = re.compile(r"""(?<![\w-]):?style\s*=\s*(?:\{\{(.{0,2000}?)\}\}|"([^"]*)"|'([^']*)')""", re.S)
+# the opening tag of what a notice starts with: <Info />, <GeneralIcon icon="ncAlertCircle">, a spinner
+NOTICE = re.compile(r"<[\w.-]*(?:Info|Alert|Warning|Spinner|Loader|Loading)|animate-spin|"
+                    r"\bicon\s*=\s*[\"'][^\"']*(?:info|alert|warning|spinner|loader)", re.I)
+ACTION, HEADING = re.compile(r"button\Z|btn\Z", re.I), re.compile(r"h[1-6]\Z")
+FIELDS = {"input", "textarea", "select", "checkbox", "switch", "toggle", "radio", "combobox"}
 ONE_CLASS = re.compile(r"\.([A-Za-z_][\w-]*)\Z")
 
 LEAST_VALUES = 3  # short values that make a repeated card a record: this project's choice, no source gives a number
@@ -66,7 +74,7 @@ PLAN = re.compile(r"(?<![^\W_])(?:plan|offer|tier)(?:s|card|item)?(?:\??\.|->|\[
 PRICE = re.compile(r"price|amount|cost", re.I)
 LABEL, VALUE = (re.compile(r"(?:\.|->|\[['\"])%s\b" % name) for name in ("label", "value"))
 FIXED_LIST = re.compile(  # const plans = [{…   const steps = ref<Step[]>([{…   $stats = [[…
-    r"(?:\b(?:const|let|var)\s+|\$)([\w$]+)\b[^=\n;]{0,80}=\s*(?:(?:ref|shallowRef|reactive|\$state)(?:<[^()\n]{0,80}>)?\(\s*)?"
+    r"(?:\b(?:const|let|var)\s+|\$)([\w$]+)\b(?:\{[^{}\n=]{0,200}\}|[^=\n;{]){0,80}=\s*(?:(?:ref|shallowRef|reactive|\$state)(?:<[^()\n]{0,80}>)?\(\s*)?"
     r"\[\s*[^\s\].]")
 
 
@@ -80,7 +88,7 @@ def nested(nodes, text, blocks):
         # an attribute's element (fallback={<Card />}) shows where the component puts it, not in the component's box
         outer = around.get(node.parent.parent if node.slot else node.parent)
         look = judge.card(node)
-        if look and outer and (outer, look) not in seen and not judge.notice(node):
+        if look and outer and (outer, look) not in seen and not judge.aside(node):
             seen.add((outer, look))
             yield node.start, "%s in %s" % (look, judge.card(outer))
         around[node] = None if judge.layer(node) else node if look and node.end else outer
@@ -107,7 +115,7 @@ def rows(nodes, text, blocks):
             holds[node.parent].append(node)
     fixed = {m.group(1) for m in FIXED_LIST.finditer(text)}
     for node in nodes:
-        if node.loop is None or node.loop.lstrip("$") in fixed or node in phone_only:
+        if node.loop is None or node.loop == LITERAL or node.loop.lstrip("$") in fixed or node in phone_only:
             continue
         card = _repeated_card(node, holds, judge)
         if card and card not in unlike and card not in phone_only:
@@ -157,7 +165,10 @@ class _Judge:
     def __init__(self, nodes, text, blocks):
         self.text, self.looks = text, {}
         self.with_blocks = {node.parent for node in nodes if BLOCK.match(node.name)}
-        self.with_elements = {node.parent for node in nodes if not node.slot}
+        self.nodes, self.starts, self.first = nodes, [node.start for node in nodes], {}  # an element -> the first in it
+        for node in nodes:
+            if not node.slot:
+                self.first.setdefault(node.parent, node)
         self.boxes = {m.group(1) for _, selector, body in blocks if _css_box(body)
                       for m in map(ONE_CLASS.match, re.split(r"\s*,\s*", selector)) if m}
 
@@ -200,9 +211,20 @@ class _Judge:
         return any({"fixed", "inset-0"} <= {t for value in up.classes for t in value.split()}
                    for up in list(node.above(3))[1:])
 
-    def notice(self, node):
-        """True for a box around one text, which no loop repeats: it says something, it holds nothing."""
-        return node.loop is None and node not in self.with_elements and not COMPONENT.match(self._name(node))
+    def aside(self, node):
+        """True for a box that no loop repeats around one text, one field with its label or a notice that opens with its
+        icon."""
+        if node.loop is not None or COMPONENT.match(self._name(node)):
+            return False
+        first = self.first.get(node)
+        if not first:
+            return True
+        inside = self.nodes[bisect.bisect_right(self.starts, node.start):bisect.bisect_left(self.starts, node.end or 0)]
+        while first in self.first and not ACTION.search(first.name):
+            first = self.first[first]
+        field = sum(bool(_words(inner.name) & FIELDS) for inner in inside) == 1 and \
+            not any(ACTION.search(inner.name) or HEADING.match(inner.name) for inner in inside)
+        return field or bool(NOTICE.search(self.text, first.start, first.open_end))
 
     def layer(self, node):
         """True when the element's content lies over the page: it is not in the card around it."""

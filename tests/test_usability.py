@@ -430,8 +430,8 @@ class Rerun(unittest.TestCase):
         return self.part(part).split("- **%s**" % name, 1)[1].split("\n- **", 1)[0].split("\n\n", 1)[0]
 
     def test_only_a_surface_whose_files_are_gone_closes_its_usability_findings(self):
-        self.assertIn("RERUN.md, **Moved**", step("AUDIT.md", 2, "Inventory"))
-        moved, deleted = self.bullet("Moved", "Moved"), self.bullet("Moved", "Deleted")
+        self.assertIn("RERUN.md, **Units gone**", step("AUDIT.md", 2, "Inventory"))
+        moved, deleted = self.bullet("Units gone", "Moved"), self.bullet("Units gone", "Deleted")
         self.assertIn("directories of an older ledger became routes", moved)
         self.assertIn("ID, status and keep lines stand", moved)
         self.assertIn("`pending` and judged whole", moved)
@@ -439,11 +439,16 @@ class Rerun(unittest.TestCase):
         self.assertIn("`no unit holds a file of`", deleted)  # as the reconcile prints it (test_surfaces_ledger.py)
         closing = self.bullet("Findings", "Surface deleted")
         self.assertIn("is gone with it", closing)
-        self.assertIn("whose surface moved never closes for that", closing)
+        self.assertIn("(**Units gone**)", closing)
         # one that moved to a unit already judged is answered there too
         self.assertIn("a `usability ·` finding moved here and no row names it", self.part("Triggers"))
         self.assertIn("none that is `open` or `planned` names a unit that is `skipped:removed`",
                       design("AUDIT.md").split("**Completion.**", 1)[1])
+
+    def test_an_open_job_over_directories_that_became_routes_is_not_continued(self):
+        self.assertIn("continues from it, unless its units are directories the inventory no longer has (RERUN.md, **Units gone**)",
+                      step("AUDIT.md", 1, "Ledger"))
+        self.assertIn("move `.slop-design/orchestrator/design-audit/` aside", self.part("Units gone"))
 
     def test_the_brief_of_a_route_new_to_the_ledger_names_what_its_files_already_have(self):
         brief = next(line for line in self.part("Judge").splitlines() if line.startswith("> Already judged"))

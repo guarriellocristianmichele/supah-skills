@@ -2,12 +2,12 @@
 
 Brings `usability.md` up to date with the code and the browser without judging the platform again. The steps are those of `AUDIT.md`. Work out the triggers after step 4's reconcile, for every row of `inventory.md` that is `scanned@<sha>`, `unread:` rows included; a `pending` row is judged whole in step 5. First copy `usability.md` to the scratchpad: the report compares with it.
 
-**Moved.** The unit of a `skipped:removed` row moved or was deleted, and step 4's reconcile tells which, finding by finding:
+**Units gone.** The unit of a `skipped:removed` row moved or was deleted, and step 4's reconcile tells which, finding by finding:
 
 - **Moved**: other units hold its files now, as when the directories of an older ledger became routes, or a route was renamed. The summary shows `resources/views -> /orders` with the IDs: `Surface:` is already rewritten, and ID, status and keep lines stand. The units that took the files over are `pending` and judged whole, from what is already known (**Judge**).
 - **Deleted**: the summary names the finding under `no unit holds a file of`, and its files are gone from disk (**Findings**, Surface deleted).
 
-Either way the row's answers leave `usability.md`. A new unit whose files all sat in a directory that was `skipped:<reason>` takes that status. An open `design-audit` job over directories is not continued: move its state dir aside, since its units are gone.
+Either way the row's answers leave `usability.md`. A new unit whose files all sat in a directory that was `skipped:<reason>` takes that status. An open `design-audit` job over directories the inventory no longer has starts again over the new units: move `.slop-design/orchestrator/design-audit/` aside first.
 
 **Triggers.** Three, and no other. A surface that meets none keeps its rows as they are, commits included.
 
@@ -45,4 +45,4 @@ Its findings are those of `findings.md` whose `Where:` names one of its files, w
 - **Read on a directory, in files of several units**: it is gone only when gone in all of them. Otherwise it stays on the first unit where it stands, `Where:` cut to the places there, and each other one gets a finding of its own.
 - **Gone**: the code or the page shows the trait is no longer there, or the rule is now `n/a`. A finding several surfaces name is gone when none of their rows answers `defect` with it.
 - **Not settled**: only a page can tell, or the worker failed. On `shared` this comes before the rule's `n/a`: a finding that moved there waits for a page that shows the component. The row becomes `not judged` and names its ID after the reason (`render not checked · DS-034`); the finding keeps its status and `Scanned:` as they were, for a run that opens the page.
-- **Surface deleted** (**Moved**): a finding no pattern can match (`usability ·`, `judgment`, `copy`, `lane`) is gone with it; one another row still names takes that row's surface. A finding whose surface moved never closes for that: it is answered on the unit that holds its file.
+- **Surface deleted** (**Units gone**): a finding no pattern can match (`usability ·`, `judgment`, `copy`, `lane`) is gone with it; one another row still names takes that row's surface.

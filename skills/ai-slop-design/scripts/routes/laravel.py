@@ -7,6 +7,7 @@ from laravel.inertia import Pages
 from laravel.livewire import Livewire
 from laravel.reach import Reach
 from laravel.returns import COMPONENT, component
+from laravel.views import Answer, together
 from routes import Found, Route, Unread
 
 NAME = "laravel"
@@ -21,26 +22,30 @@ def read(project):
     panels, loaded = filament.read(app)
     inertia, livewire = Pages(app, project), Livewire(app, files, [route.handler for route in panels])
     shown, unread = [], []
-    named = []  # (Declared, its pages, those beside them, the reasons why some are not read)
+    answered = []  # (Declared, its Answer)
     declared = routing.read(app, loaded)
     own = {(route.domain, route.path) for route in declared if route.path is not None}
     declared += [route for route in panels if (route.domain, route.path) not in own]  # registered first
     for route in declared:
-        shows = _templates(app, livewire, inertia, route)
-        if shows:
-            unknown = [], [], [getattr(route.handler, "reason", None) or "dynamic path"]
-            named.append((route, *(shows if route.path is not None else unknown)))
-    names = routing.names(route for route, *_ in named)
-    for route, pages, beside, reasons in named:
+        answer = _answer(app, livewire, inertia, route)
+        if answer and route.path is None:
+            reason = route.handler.reason if isinstance(route.handler, filament.Screen) else None
+            answer = Answer(reasons=[reason or "dynamic path"])
+        if answer:
+            answered.append((route, answer))
+    names = routing.names(route for route, _ in answered)
+    for route, answer in answered:
         name = names.get((route.domain, route.path), route.written)
-        if pages:
-            shown.append((Route(name, pages, route.file, route.line), beside))
-        unread += [Unread(name, route.file, route.line, reason) for reason in reasons]
+        if answer.pages:
+            shown.append((Route(name, answer.pages, route.file, route.line), answer.beside))
+        unread += [Unread(name, route.file, route.line, reason) for reason in answer.reasons]
     edges = _edges(app, project, inertia, livewire) if shown else {}
     found = [route._replace(pages=_whole_first(route.pages, edges)) for route, _ in shown]
-    for route, (_, beside) in zip(found, shown):
-        edges.setdefault(route.pages[0], set()).update(beside)
-    return Found(found, edges=edges, unread=unread, tables=inertia.tables())
+    around = {}  # {file: the routes it is around}: one that embeds the page of another does not get its layout
+    for route, beside in shown:
+        for file in beside:
+            around.setdefault(file, set()).add(route.name)
+    return Found(found, around, edges, unread, inertia.tables())
 
 
 def _edges(app, project, inertia, livewire):
@@ -71,36 +76,31 @@ def _held(page, edges):
     return seen
 
 
-def _templates(app, livewire, inertia, route):
-    """(the templates and the pages of Inertia a route shows, the files that its handler puts into them or around them,
-    the reasons why some are not read), or None for a route that shows no page."""
+def _answer(app, livewire, inertia, route):
+    """The Answer of a route, or None for one that shows no page."""
     handler = route.handler
     if handler == routing.LEADS_AWAY:
         return None
     if isinstance(handler, filament.Screen):
         return livewire.screen(handler)
-    if handler and route.verb in ("livewire", "route"):
-        return livewire.pages(handler.scope.values(handler.view))
     if isinstance(handler, routing.Shows):
-        shown = views.Shown(component([handler.view], handler.scope) if route.verb == "inertia" else
-                            handler.scope.values(handler.view), views.NOTHING)
+        if handler.kind == routing.COMPONENT:
+            return livewire.pages(handler.scope.values(handler.named))
+        shown = views.Shown(component([handler.named], handler.scope) if handler.kind == routing.INERTIA else
+                            handler.scope.values(handler.named), views.NOTHING)
     else:
         body = handler.body if isinstance(handler, routing.Closure) else handler and routing.find(app, handler)
         if not body:
             cls = isinstance(handler, routing.MethodRef) and routing.first(app, handler.classes)
             if cls and handler.name == "__invoke" and livewire.is_component(cls):
                 return livewire.pages(Values((cls.name,), True))
-            return [], [], ["handler not found"]
+            return Answer(reasons=["handler not found"])
         shown = views.shown(app, body, livewire.view, of_error=route.verb == "fallback")
     if shown is None:
         return None
-    pages, reasons = {}, {} if shown.pages.whole else {"dynamic page": None}  # dicts for their order
+    answers = [Answer(reasons=[] if shown.pages.whole else ["dynamic page"])]
     for name in shown.pages.strings:
         file, reason = inertia.page(name[len(COMPONENT):]) if name.startswith(COMPONENT) else \
             (livewire.view(name), "page not found")
-        if file:
-            pages[file] = None
-        else:
-            reasons[reason] = None
-    beside = [livewire.view(name) for name in shown.parts.strings]
-    return list(pages), [f for f in beside if f and f not in pages], list(reasons)
+        answers.append(Answer([file]) if file else Answer(reasons=[reason]))
+    return together([*answers, Answer(beside=list(filter(None, map(livewire.view, shown.parts.strings))))])

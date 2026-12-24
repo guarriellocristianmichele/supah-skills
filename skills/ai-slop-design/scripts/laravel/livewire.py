@@ -17,6 +17,7 @@ from laravel.filament import Screen
 from laravel.handlers import argument, of_method
 from laravel.php import MEMBER_OF
 from laravel.returns import returned_exprs
+from laravel.views import Answer, together
 from laravel.words import kebab
 
 # cls: its Class, or None for functions of Volt. template: the one it is written with, None when its class names one.
@@ -24,6 +25,7 @@ from laravel.words import kebab
 Component = namedtuple("Component", "cls template files")
 
 NEWEST = 4  # the version whose rules hold when the project does not tell its own
+BROUGHT = {2: 2, 3: 3, 4: 3, 5: 4}  # version of Filament -> that of Livewire which it requires
 CLASSES = {2: "App\\Http\\Livewire"}  # version -> the namespace of the classes, when it is not App\Livewire
 LAYOUTS = {2: "layouts.app", 3: "components.layouts.app"}  # version -> the layout, when it is not layouts::app
 VIEWS = "resources/views/"
@@ -37,7 +39,7 @@ OWN = re.compile(r"(?:^|\\)Livewire")  # in the name of a parent that makes a cl
 KEYS = ("class_namespace", "view_path", "component_locations", "component_namespaces", "component_layout", "layout")
 # what service providers call -> its parameters
 PARAMETERS = {"component": ("name", "class"), "addcomponent": ("name", "viewPath", "class"), "mount": ("paths",),
-              "addlocation": ("viewPath", "classNamespace"), "addnamespace": ("name", "viewPath", "classNamespace")}
+              "addlocation": ("viewPath", "classNamespace"), "addnamespace": ("namespace", "viewPath", "classNamespace")}
 PARTS = (".php", ".js", ".css", ".global.css")  # beside the template in a folder
 MOST_PLACES = 50  # folders and namespaces, each of which a name is looked up in
 
@@ -49,7 +51,8 @@ class Livewire:
     def __init__(self, app, files, panels):
         self.app, self.files, self.shown = app, files, set()
         self._screens = {each.files[-1]: each for each in panels if isinstance(each, Screen) and each.files}
-        self.version = app.version("livewire/livewire") or NEWEST
+        self.version = app.version("livewire/livewire") or next(filter(None, (
+            BROUGHT.get(app.version(name)) for name in app.packages if name.startswith("filament/"))), NEWEST)
         self._found = {}
         new = self.version >= NEWEST
         self.view_path = VIEWS + "livewire"
@@ -106,13 +109,13 @@ class Livewire:
                 paths = scope.items(given["paths"]) or [(None, given["paths"])] if given else ()
                 self._volt += filter(None, (self._mounted(scope, value) for _, value in paths))
                 continue
+            spaces = method == "addnamespace"
             name, cls, namespace = ((scope.one(given[key]) or "").strip("\\") if key in given else ""
-                                    for key in ("name", "class", "classNamespace"))
+                                    for key in ("namespace" if spaces else "name", "class", "classNamespace"))
             folder = scope.path(given["viewPath"]) if "viewPath" in given else None
             if method == "addlocation":
                 self._places += filter(None, [folder])
                 self._namespaces += filter(None, [namespace])
-            spaces = method == "addnamespace"
             for known, value in ((self._spaces if spaces else self._registered, folder),
                                  (self._class_spaces if spaces else self._aliases, namespace if spaces else cls)):
                 if name and value:
@@ -234,23 +237,19 @@ class Livewire:
         return any(OWN.search(each.parent or "") for each in self.app.lineage(cls))
 
     def pages(self, names):
-        """(the templates that a route shows, the files around them, the reasons why some are not read), for the Values
-        of the component that it is given."""
-        pages, around, reasons = {}, {}, {} if names.whole else {"dynamic page": None}  # dicts for their order
-        for name in names.strings:
-            for known, more in zip((pages, around, reasons), self._page(name)):
-                known.update(dict.fromkeys(more))
-        return list(pages), [f for f in around if f not in pages], list(reasons)
+        """The Answer of a route, for the Values of the component that it is given."""
+        return together([Answer(reasons=() if names.whole else ("dynamic page",)), *map(self._page, names.strings)])
 
     def screen(self, screen):
-        """What pages() gives, for a page of a Filament panel."""
+        """The Answer for a page of a Filament panel."""
         pages = [f for f in dict.fromkeys(screen.files) if f in self.files]
-        return pages, [f for f in screen.beside if f in self.files], [] if pages else [screen.reason or "page not found"]
+        return Answer(pages, [f for f in screen.beside if f in self.files],
+                      [] if pages else [screen.reason or "page not found"])
 
     def _page(self, name):
         found = self.component(name)
         if not found:
-            return [], [], ["handler not found" if "\\" in name else "page not found"]
+            return Answer(reasons=["handler not found" if "\\" in name else "page not found"])
         screen = found.cls and self._screens.get(found.cls.source.path)
         if screen:  # a route of its own leads to a page of a panel: one surface with two addresses
             return self.screen(screen)
@@ -259,14 +258,14 @@ class Livewire:
         else:
             self.shown.add(found.cls.name)
             templates, reasons = self._templates(found.cls)
-        return templates, sorted(found.files | self._layout(found)), reasons
+        return Answer(templates, sorted(found.files | self._layout(found)), reasons)
 
     def _templates(self, cls):
         """(the templates of a component's class, the reasons why some are not read)."""
         body = of_method(self.app, cls, "render")
         if not body:
-            scope, view = self.app.property(cls, "view") or (None, None)
-            found = self.by_convention(cls) or view and self.view(scope.one(view) or "")  # a package's parent shows it
+            views_ = views.drawn(self.app, cls, "getView", "view").strings  # which a package's parent shows
+            found = self.by_convention(cls) or next(filter(None, map(self.view, views_)), None)
             return ([found], []) if found else ([], ["page not found"])
         exprs = list(returned_exprs(body.code))
         shown = views.shown(self.app, body, self.view, of_error=True)
@@ -296,12 +295,14 @@ class Livewire:
         `->extends('…')`, and `layout('…')` of Volt."""
         scope = Scope(self.app, source, cls=cls)
         for i, token in enumerate(source.tokens):
-            if token.kind != "name" or source.text(i + 1) != "(" or not source.arguments(i + 1):
+            if token.kind != "name" or source.text(i + 1) != "(":
                 continue
             attribute = source.resolve(token.text) == LAYOUT and source.text(i - 1) in ("[", ",")
             called = source.text(i - 1) in MEMBER_OF and token.text.lower() in ("layout", "extends")
             if attribute or called or source.functions.get(token.text.lower()) == VOLT + "layout":
-                yield attribute, scope.values(source.arguments(i + 1)[0])
+                name = argument(source.arguments(i + 1), 0, "name" if attribute else "view")
+                if name:
+                    yield attribute, scope.values(name)
 
     def _drawn(self, name):
         """The file of a layout: a view, or the class of a Blade component."""

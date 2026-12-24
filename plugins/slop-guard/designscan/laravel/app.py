@@ -20,6 +20,7 @@ FOLDERS = {"base_path": "", "app_path": "app", "resource_path": "resources", "co
 INTERPOLATED = re.compile(r"\{?\$\{?(\w+)(?:->(\w+))?\}?")
 # a version in a constraint, with the sign that leaves it out: `<4.0` allows 3, `<4.5` allows 4
 VERSION = re.compile(r"(!=|<(?!=))?\s{0,9}(?<![\w.])v?(\d{1,3})((?:\.\d+)*)")
+STATEFUL = re.compile(r"(?:^|\\)(?:Livewire|Filament)")  # in the name of a parent that makes a class a component
 CASTS = ("string", "int", "array", "bool")
 
 
@@ -46,7 +47,7 @@ class App:
     def __init__(self, root):
         self.root = root
         self._folders, self._sources = {}, {}
-        self._classes, self._bases = {}, {}
+        self._classes, self._bases, self._changes = {}, {}, {}
         self.providers = None  # once routing.providers() was asked for them
         self.constants = {}  # (the class asked, the one that holds it, name) -> the Values it was read as
         composer = self._json("composer.json")
@@ -153,6 +154,15 @@ class App:
                 default = owner.properties[name]
                 return Scope(self, owner.source, default, cls, owner), default
         return None
+
+    def changes(self, cls, name):
+        """True for a property whose default is one value of several: a method sets it, or the browser can, as it can
+        each public one of a component of Livewire."""
+        if (cls, name) not in self._changes:
+            stateful = STATEFUL.search(self.base(cls) or "")
+            self._changes[cls, name] = any(name in each.source.assigned or stateful and name in each.public
+                                           for each in self.lineage(cls))
+        return self._changes[cls, name]
 
     def base(self, cls):
         """The full name of the nearest ancestor that is not in the project, or None."""
@@ -304,7 +314,10 @@ class Scope:
 
     def _property(self, name, depth):
         scope, default = self.cls and self.app.property(self.cls, name) or (None, None)
-        return scope.values(default, depth) if default else UNKNOWN
+        if not default:
+            return UNKNOWN
+        values = scope.values(default, depth)
+        return values._replace(whole=False) if self.app.changes(self.cls, name) else values
 
     def _constant(self, name, constant, depth):
         name = self.class_named(name)

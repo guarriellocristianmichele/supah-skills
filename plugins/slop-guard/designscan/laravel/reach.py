@@ -10,11 +10,11 @@ import blade
 from frontend import pascal
 from inside import below
 from laravel.app import Scope
-from laravel.filament import is_linked
+from laravel.filament import is_linked, kind
 from laravel.handlers import Body, argument, of_method
 from laravel.php import MEMBER_OF, Expr, Source
 from laravel.returns import returned_exprs, views_of
-from laravel.views import named, shown
+from laravel.views import drawn, named, shown
 from laravel.words import kebab
 
 # a directive -> the places of its arguments that name a view
@@ -76,9 +76,10 @@ class Reach:
         render() gives or Laravel's convention gives a view component, what the templates in its strings lead to, and
         the classes it uses."""
         found, seen, family = set(), set(), list(self.app.lineage(cls))
-        scope, drawn = not self.app.method(cls, "render") and self.app.property(cls, "view") or (None, None)
-        if drawn:  # by a class of Filament, which every page, widget and field extends
-            found |= self._views([scope.values(drawn)])
+        if not self.app.method(cls, "render"):  # by a class of Filament, which every page, widget and field extends
+            found |= self._views([drawn(self.app, cls, "getView", "view")])
+            if kind(self.app, cls):
+                found |= self._views([drawn(self.app, cls, "getLayout", "layout")])
         for name in {name for each in family for name in each.methods}:
             body = of_method(self.app, cls, name)
             if body:

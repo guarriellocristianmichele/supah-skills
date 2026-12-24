@@ -26,6 +26,8 @@ ESCAPE = re.compile(r"\\([\\'])")
 ESCAPE_DOUBLE = re.compile(r'\\([\\"$])')
 KINDS = ("class", "trait", "interface", "enum")
 MEMBER_OF = ("->", "?->", "::")
+MOST_STEPS = 2000  # tokens and brackets, from one to the start of what it stands in
+ASSIGNS = ("=", ".=", "??=", "+=", "-=", "*=", "/=", "%=")
 MODIFIERS = ("public", "protected", "private", "readonly", "var", "final", "abstract")
 BUILT_IN = ("void", "never", "null", "bool", "false", "true", "int", "float", "string", "array", "iterable", "callable",
             "object", "mixed", "self", "static", "parent")
@@ -33,13 +35,15 @@ BUILT_IN = ("void", "never", "null", "bool", "false", "true", "int", "float", "s
 
 class Class:
     """A class, trait, interface or enum. name: in full. parent: the class it extends, in full, or None. traits: in
-    full. constants, properties: {name: its Expr, None without a value}, enum cases with the constants. types: {the
+    full. constants, properties: {name: its Expr, None without a value}, enum cases with the constants. public: the
+    names of the properties that anyone can set, those of the class itself left out. types: {the
     name of a property: what it holds, as the types of a Method}. methods: {name in lower case: Method}. at: the index of
     its name in the tokens of source, of the word `class` when it has none."""
 
     def __init__(self, name, source, parent, at, abstract):
         self.name, self.source, self.parent, self.at, self.abstract = name, source, parent, at, abstract
         self.traits, self.constants, self.properties, self.types, self.methods = [], {}, {}, {}, {}
+        self.public = set()
 
 
 class Source:
@@ -57,6 +61,17 @@ class Source:
         self.namespace, self.imports, self.functions = "", {}, {}
         self.classes, self.anonymous = {}, None
         self._read()
+
+    @cached_property
+    def assigned(self):
+        """The names of the properties that the code of the file sets: `$this->step++`, `static::$pages = […]`."""
+        found = set()
+        for i in range(2, len(self.tokens)):
+            if self.text(i - 1) in MEMBER_OF and self.text(i - 2).lower() in ("$this", "self", "static"):
+                after, before = (self.text(i + 1), self.text(i + 2)), (self.text(i - 4), self.text(i - 3))
+                if after[0] in ASSIGNS or not {after, before}.isdisjoint((("+", "+"), ("-", "-"))):
+                    found.add(self.text(i).lstrip("$"))
+        return found
 
     def line(self, index):
         """The line of a token."""
@@ -106,11 +121,15 @@ class Source:
 
     def conditions(self, start, i):
         """The conditions that the token at i stands under in a body that starts at start, the outermost first: [(the
-        place of its branch, True for a branch that is taken when no other is)]."""
-        out = []
+        place of its branch, True for a branch that is taken when no other is)]. A token too far from the start of its
+        statement counts as one under a condition."""
+        out, steps = [], 0
         while i >= start:
             j, marks = i, set()
             while j > start and self.text(j - 1) not in (";", "{", "}"):
+                steps += 1
+                if steps > MOST_STEPS:
+                    return [(i, False)] + out[::-1]
                 j = self.opener.get(j - 1, j - 1)
                 marks.add(self.text(j).lower())
             word = self.text(j).lower()
@@ -118,7 +137,7 @@ class Source:
                 out.append((i, "?" in marks and ":" in marks))
             elif word in ("if", "elseif", "else", "for", "foreach", "while", "switch", "catch"):
                 out.append((j, word == "else" and self.text(j + 1).lower() != "if"))
-            i = self._around.get(j, -1)
+            i, steps = self._around.get(j, -1), steps + 1
         return out[::-1]
 
     @cached_property
@@ -232,6 +251,9 @@ class Source:
             if types:
                 cls.types[token.text[1:]] = types
             cls.properties[token.text[1:]] = Expr(self, j + 2, stop) if valued else None
+            words = {self.text(k).lower() for k in range(before + 1, j)}
+            if "static" not in words and not words.isdisjoint(("public", "var")):
+                cls.public.add(token.text[1:])
             return stop if self.text(stop) == "{" else stop + 1
         if token.kind != "name":
             return self.skip(j)

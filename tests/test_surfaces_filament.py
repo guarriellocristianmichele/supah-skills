@@ -2,6 +2,7 @@
 and a page are written. Run: python -m unittest discover -s tests"""
 import json
 import os
+import time
 import unittest
 
 from surfaces_project import ROOT, SurfacesProject, outside
@@ -134,14 +135,15 @@ class FilamentPanels(SurfacesProject):
             resource("Resources/NoteResource", "const PATH = 'memo'; protected static ?string $slug = self::PATH . 's';"),
             resource("Resources/CarResource", "public static function getSlug(?Panel $panel = null): string { return 'fleet'; }"),
             resource("Resources/EmptyResource", "protected static ?string $slug = null;"),
-            page("Pages/Reports/SalesPage"), page("Pages/HRFigures"),
+            page("Pages/Reports/SalesPage"), page("Pages/HRFigures"), page("Pages/Year__End"),
+            resource("Resources/Sales_Tax/RateResource"),
             page("Pages/Colours", "protected static ?string $slug = 'theme/colours';"),
             page("Pages/Dashboard", base="Filament\\Pages\\Dashboard"),
             page("Pages/ShopDashboard", "protected static string $routePath = 'shop'; protected static ?string $slug = 'x';",
                  "Filament\\Pages\\Dashboard"),
             page("Pages/Late", base="App\\Filament\\Pages\\Reports\\SalesPage"))),
             [["/admin"], ["/admin/empties"], ["/admin/fleet"], ["/admin/h-r-figures"], ["/admin/late"], ["/admin/memos"],
-             ["/admin/my/tasks"], ["/admin/sales-page"], ["/admin/shop"], ["/admin/theme/colours"]])
+             ["/admin/my/tasks"], ["/admin/sales-page"], ["/admin/sales-tax/rates"], ["/admin/shop"], ["/admin/theme/colours"], ["/admin/year-end"]])
 
     def test_a_panel_is_read_however_its_provider_builds_it(self):
         orders, sales = resource("Resources/OrderResource"), page("Pages/Sales")
@@ -161,6 +163,8 @@ class FilamentPanels(SurfacesProject):
                 ("in one chain", {}, "return $panel->default()->path('admin')%s;" % FOUND),
                 ("in statements", {}, "$panel->path('admin');\nif (app()->isLocal()) { $panel%s; }\nreturn $panel;" % FOUND),
                 ("in a condition", {}, "return $panel->path('admin')->when(true, fn (Panel $p) => $p%s);" % FOUND),
+                ("with names", {}, "return $panel->path(path: 'admin')->pages(pages: [\\App\\Filament\\Pages\\Sales::class])"
+                                   "->resources(resources: [\\App\\Filament\\Resources\\OrderResource::class]);"),
                 ("in a method", {}, "$this->pages($panel);\nreturn $panel->path('admin');\n}\n"
                                     "private function pages(Panel $it): void {\n$it%s;" % FOUND),
                 ("after a method that finds them", {}, "$this->pages($panel);\n$panel->path('admin');\nreturn $panel;\n}\n"
@@ -179,6 +183,23 @@ class FilamentPanels(SurfacesProject):
                 files.update(more)
                 self.assertEqual(self.routes(files), [["/admin/orders"], ["/admin/sales"]])
 
+    def test_a_panel_may_be_registered_without_a_provider_of_its_own(self):
+        made = "\\Filament\\Panel::make()->path('admin')->routes(fn () => \\Route::view('terms', 'terms'))%s" % FOUND
+        for name, given, unread in (
+                ("a function", "fn (): Panel => %s" % made, []),
+                ("a function with a variable", "function () { $panel = %s; return $panel; }" % made, []),
+                ("a panel", made, []), ("one that is not told", "$this->panel()", [("$this->panel()", 5, "dynamic page")])):
+            with self.subTest(name):
+                files = project(page("Pages/Sales"), {VIEWS + "terms.blade.php": "<p>Terms</p>\n"},
+                                routes="\\Route::view('/', 'terms');" if unread else "")
+                files[PROVIDER % "Admin"] = "<?php\nnamespace App\\Providers\\Filament;\nuse Filament\\Facades\\Filament;\n" \
+                    "class AdminPanelProvider extends \\Illuminate\\Support\\ServiceProvider { public function register() {\n" \
+                    "Filament::registerPanel(%s); } }\n" % given
+                data = self.inventory(files)
+                self.assertEqual([u["routes"] for u in data["units"] if u["kind"] == "route"],
+                                 [["/"]] if unread else [["/admin/sales"], ["/admin/terms"]])
+                self.assertEqual([(r["route"], r["line"], r["reason"]) for r in data["unread_routes"]], unread)
+
     def test_the_path_the_tenant_and_the_domain_stand_in_front(self):
         orders, sales = resource("Resources/OrderResource"), page("Pages/Sales", "protected static ?string $slug = '/';")
         for name, calls, routes in (
@@ -196,6 +217,32 @@ class FilamentPanels(SurfacesProject):
         two.update(panel("return $panel->domain('b.test')->discoverResources(in: app_path('Filament/Shop/Resources'), "
                          "for: 'App\\Filament\\Shop\\Resources');", "Shop"))
         self.assertEqual(self.routes(two), [["a.test/orders"], ["b.test/orders"]])
+
+    def test_a_path_set_under_a_condition_is_one_of_several(self):
+        # a page has an address for each set of calls that can hold together, and no address that mixes two of them
+        first = "$panel->path('admin')%s;\n" % FOUND
+        for name, code, routes in (
+                ("an if", first + "if (config('a')) { $panel->path('')->domain('b.test'); }\nreturn $panel;",
+                 ["/admin/sales", "/sales"]),
+                ("an if without braces", first + "if (config('a')) $panel->path('b');\nreturn $panel;",
+                 ["/admin/sales", "/b/sales"]),
+                ("a closure", "return $panel->path('admin')->when(config('a'), fn (Panel $p) => $p->path('b'))%s;" % FOUND,
+                 ["/admin/sales", "/b/sales"]),
+                ("a closure and another", "return $panel->when(config('a'), fn (Panel $p) => $p->path('a'), "
+                                          "fn (Panel $p) => $p->path('b'))%s;" % FOUND, ["/a/sales", "/b/sales"]),
+                ("an if and its else", "if (config('a')) { $panel->path('a'); } else { $panel->path('b'); }\nreturn $panel%s;"
+                 % FOUND, ["/a/sales", "/b/sales"]),
+                ("a choice", "config('a') ? $panel->path('a') : $panel->path('b');\nreturn $panel%s;" % FOUND,
+                 ["/a/sales", "/b/sales"]),
+                ("a method called in an if", first + "if (config('a')) { $this->move($panel); }\nreturn $panel;\n}\n"
+                                             "function move(Panel $p) { $p->path('b');", ["/admin/sales", "/b/sales"]),
+                ("an if about something else", first + "if (config('a')) { $panel->brandName('A'); }\nreturn $panel;",
+                 ["/admin/sales"]),
+                ("a call after it", "if (config('a')) { $panel->path('a'); }\n" + first + "return $panel;", ["/admin/sales"]),
+                ("no condition", "try { $panel->path('b'); } finally { }\nreturn $panel->tap(fn (Panel $p) => $p->path('c'))%s;"
+                 % FOUND, ["/c/sales"])):
+            with self.subTest(name):
+                self.assertEqual(self.routes(project(page("Pages/Sales"), code=code)), [routes])
 
     def test_the_pages_to_sign_in_are_those_of_the_project(self):
         auth = "Filament\\Auth\\Pages\\"
@@ -241,6 +288,10 @@ class FilamentPanels(SurfacesProject):
             (["/admin/files", "/admin/files/edit/{path}", "/admin/files/{path?}"],
              ["app/Filament/Resources/" + f for f in ("FileResource.php", "Pages/EditFile.php", "Pages/ListFiles.php")])])
         self.assertEqual([(r["route"], r["reason"]) for r in data["unread_routes"]], [("static::$more", "dynamic page")])
+
+    def test_the_path_of_a_page_may_be_given_by_name(self):
+        self.assertEqual(self.routes(project(resource("Resources/PostResource", pages="ListRecords::route(path: '/')"))),
+                         [["/admin/posts"]])
 
     def test_a_list_of_pages_read_in_part_says_so(self):
         shared = php("Shared", "Exception", "static function pages() { return ['own' => ListRecords::route('/own')]; }",
@@ -339,6 +390,14 @@ class FilamentPanels(SurfacesProject):
         self.assertEqual({k: [f[len(VIEWS):-len(".blade.php")] for f in v if f.startswith(VIEWS)] for k, v in units.items()}, {
             "/admin/stock": ["column", "field", "panel", "part"], "/admin/rooms": ["own"], "shared": ["other"]})
 
+    def test_a_page_may_give_its_view_in_a_method_and_name_its_layout(self):
+        files = {VIEWS + v + ".blade.php": "<p>%s</p>\n" % v for v in ("stock", "kiosk", "unused")}
+        self.assertEqual(self.units(project(files, page("Pages/Stock", """
+            protected string $view = 'unused';
+            protected static string $layout = 'kiosk';
+            public function getView(): string { return 'stock'; }""")))["/admin/stock"], [
+                "app/Filament/Pages/Stock.php", VIEWS + "kiosk.blade.php", VIEWS + "stock.blade.php"])
+
     def test_livewire_pages_stand_beside_the_panels_and_a_page_of_a_panel_stays_one(self):
         # The page of orders links to the rota, which embeds a clock, and both embed a badge. Routes of the app lead to
         # two pages of the panel as well, one of them without a view, and to a page of Filament that is in no panel
@@ -386,6 +445,12 @@ class FilamentPanels(SurfacesProject):
             "shared": ["app/Filament/Widgets/Stock.php", PROVIDER % "Admin"]})
         self.assertEqual(self.units(project(page("Pages/Home", own, dashboard), *files, code=code))["/admin"], [
             "app/Filament/" + f for f in ("Pages/Home.php", "Widgets/Stock.php")])
+        for more in ("...parent::getWidgets()", "...\\Filament\\Facades\\Filament::getWidgets()", "...filament()->getWidgets()"):
+            with self.subTest(more):
+                self.assertEqual(self.units(project(page("Pages/Home", own.replace("[", "[%s, " % more), dashboard), *files,
+                                                    code=code))["/admin"],
+                                 ["app/Filament/" + f for f in ("Extra.php", "Pages/Home.php", "Widgets/Sales.php",
+                                                                "Widgets/Stock.php")])
 
     def test_what_filament_does_not_find_in_a_folder_is_no_page(self):
         abstract = page("Pages/Frame")
@@ -474,6 +539,32 @@ class FilamentPanels(SurfacesProject):
         self.assertEqual([u.get("routes") for u in data["units"]], [["/admin/posts/real"], None])
         self.assertTrue(data["unread_routes"])
         self.assertEqual({r["reason"] for r in data["unread_routes"]}, {"dynamic page"})
+
+    def test_a_list_of_pages_made_to_never_end_leaves_the_page_after_it(self):
+        def twice(line, n=60):
+            return "".join(line % (i, i + 1, i + 1) for i in range(n))
+
+        real, deep = "'real' => ListRecords::route('/real')", 3000
+        for name, body, pages in (
+                ("a property that names itself", "static $a = [...self::$a, ...self::$a];", "...self::$a, "),
+                ("two that name each other", "static $a = [...self::$b, ...self::$b]; static $b = [...static::$a, ...self::$a];",
+                 "...self::$a, "),
+                ("properties", twice("static $a%d = [...self::$a%d, ...self::$a%d];\n"), "...self::$a0, "),
+                ("conditions on lists", "", "]; }\nstatic function getPages(): array { %s return [...$a0, " % twice(
+                    "$a%d = $c ? $a%d : [...$a%d];\n")),
+                ("conditions on pages", "", "]; }\nstatic function getPages(): array { %s return ['a' => $a0, " % twice(
+                    "$a%d = $c ? $a%d : $a%d;\n")),
+                ("conditions in one another", "", "...%s[]%s, " % ("($c ? [] : " * deep, ")" * deep)),
+                ("conditions around a page", "", "'a' => %snull%s, " % ("($c ? null : " * deep, ")" * deep)),
+                ("methods with conditions", twice("static function m%d($x) { return $c ? self::m%d($x . 'a') : self::m%d($x . 'b'); }\n"),
+                 "...self::m0('x'), "),
+                ("lists in one another", "", "...%s%s, " % ("[..." * deep, "]" * deep))):
+            with self.subTest(name):
+                start = time.monotonic()
+                data = self.inventory(project(resource("Resources/PostResource", body, pages + real)))
+                self.assertLess(time.monotonic() - start, 10)
+                self.assertEqual([u.get("routes") for u in data["units"]], [["/admin/posts/real"], None])
+                self.assertEqual(bool(data["unread_routes"]), "names itself" not in name and "each other" not in name)
 
     def test_a_panel_leads_to_nothing_outside_the_project_and_comes_to_an_end(self):
         folder = self.folder({"outside/Orders.php": "<?php\n"})

@@ -10,17 +10,20 @@ from collections import namedtuple
 from laravel import handlers
 from laravel.app import DEEPEST, Budget, Scope
 from laravel.handlers import argument
-from laravel.php import Expr, as_written, closure_of
+from laravel.php import MEMBER_OF, Expr, as_written, closure_of
 from laravel.words import singular
 
 # path: in full, with a leading slash and Laravel's own parameters; None when the source does not tell. written: the
-# route as the file has it. verb: the method of the router that declares it, in lower case. handler: MethodRef, Closure
-# or Shows; None when it cannot be told. domain: the host it answers on, or None.
+# route as the file has it. verb: the method of the router that declares it, in lower case, "group" for routes that are
+# not read, "panel" for a page of Filament. handler: a MethodRef, a Closure, a Shows, LEADS_AWAY or a filament.Screen;
+# None when it cannot be told. domain: the host it answers on, or None.
 Declared = namedtuple("Declared", "path written verb handler domain file line")
 # The method a route names. classes: the full names it can have, the first that exists is it.
 MethodRef = namedtuple("MethodRef", "classes name")
 Closure = namedtuple("Closure", "body")  # a handlers.Body
-Shows = namedtuple("Shows", "view scope")  # the Expr that names what a verb of SHOWS shows
+# What the declaration names itself. kind: VIEW, INERTIA or COMPONENT. named: the Expr of its name, read in scope.
+Shows = namedtuple("Shows", "kind named scope")
+VIEW, INERTIA, COMPONENT = "view", "inertia", "component"
 LEADS_AWAY = "redirect"  # the handler of Route::redirect, which takes its path from a page declared before it
 
 # What the groups around a route give it. prefix: None when it cannot be told. controller: the names of a class.
@@ -30,8 +33,9 @@ FACADES = ("Route", "Illuminate\\Support\\Facades\\Route", "Volt", "Livewire\\Vo
 NOT_READ = ("api", "console", "channels")  # route files that hold no page
 GROUP_ATTRIBUTES = ("prefix", "namespace", "controller", "domain")
 REDIRECTS = ("redirect", "permanentredirect")
-# the verbs that name what they show: a view, a page of Inertia, a component of Livewire, one of Volt -> its parameter
-SHOWS = {"view": "view", "inertia": "component", "livewire": "component", "route": "componentName"}
+# the verbs that name what they show, `route` that of Volt -> (its kind, its parameter)
+SHOWS = {"view": (VIEW, "view"), "inertia": (INERTIA, "component"), "livewire": (COMPONENT, "component"),
+         "route": (COMPONENT, "componentName")}
 READING = ("get", "any", "match", "fallback", *SHOWS, *REDIRECTS)
 RESOURCES = {"resource": False, "apiresource": True, "singleton": False, "apisingleton": True}
 SEVERAL = {"resources": "resource", "apiresources": "apiresource", "singletons": "singleton",
@@ -55,6 +59,13 @@ def within(app, scope, routes, prefix, domain):
     reader = _Reader(app)
     reader.group(_Place(scope, Group(prefix, domain=domain), ()), {}, [routes], routes)
     return [route for _, route in reader.found], reader.loaded
+
+
+def registered(source):
+    """[Expr] of the panels of Filament that the code of a provider registers itself: `Filament::registerPanel(…)`."""
+    return [given for i, token in enumerate(source.tokens)
+            if token.kind == "name" and token.text == "registerPanel" and source.text(i + 1) == "(" and
+            source.text(i - 1) in MEMBER_OF for given in source.arguments(i + 1)[:1]]
 
 
 def last_of(routes):
@@ -86,10 +97,12 @@ class _Reader:
         for source in starts:
             cls = next(iter(source.classes.values()), None)
             panel = cls and self.app.base(cls) == PANEL and cls.methods.get("panel")
-            start, end = (panel.body.start, panel.body.end) if panel and panel.body else (0, 0)
-            place = _Place(Scope(self.app, source, cls=cls), Group(), ())
-            self.walk(place, 0, start, whole=True)
-            self.walk(place, end, len(source.tokens), whole=True)
+            place, at = _Place(Scope(self.app, source, cls=cls), Group(), ()), 0
+            for panels in sorted([(panel.body.start, panel.body.end)] if panel and panel.body else [
+                    (expr.start, expr.end) for expr in registered(source)]):  # which filament.py reads
+                self.walk(place, at, panels[0], whole=True)
+                at = panels[1]
+            self.walk(place, at, len(source.tokens), whole=True)
         files = [f for f in self.app.files("routes", ".php") if not _holds_no_page(f)]
         for file in sorted(files, key=lambda f: (f != "routes/web.php", f)):
             if file not in self.loaded:
@@ -239,8 +252,9 @@ class _Reader:
         else:
             path = place.scope.one(uri)
         if name in SHOWS:
-            view = argument(arguments, 1, SHOWS[name])
-            handler = Shows(view, place.scope) if view else None
+            kind, parameter = SHOWS[name]
+            named = argument(arguments, 1, parameter)
+            handler = Shows(kind, named, place.scope) if named else None
         elif name in REDIRECTS:
             handler = LEADS_AWAY
         else:

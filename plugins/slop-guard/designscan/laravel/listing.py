@@ -4,7 +4,7 @@ the project and the functions that put arrays together. A part that cannot be re
 from collections import namedtuple
 
 from laravel.app import DEEPEST, Budget, bare, branches
-from laravel.handlers import MOST_FOLLOWED, Body, called, calls, of_method, own_method
+from laravel.handlers import Body, called, calls, of_method, own_method, value_of
 from laravel.php import MEMBER_OF, Expr
 from laravel.returns import returned_exprs
 
@@ -15,6 +15,7 @@ Listed = namedtuple("Listed", "path page at")
 RESOURCE = "Filament\\Resources\\Resource"  # its getPages() lists none
 ARR = "Illuminate\\Support\\Arr"
 MERGES = ("array_merge", "array_replace")
+MOST_READ = 5000  # expressions, for one entry of the list
 
 # In the methods below an array is {(the key of an entry or None, a Listed): False for one that is there under a condition}.
 
@@ -35,8 +36,24 @@ class _Listing:
 
     def __init__(self, app):
         self.app, self.missed = app, {}
-        self.budget, self.depth, self.followed = Budget(MOST_FOLLOWED), 0, 0
-        self.open, self.done = set(), {}  # the variables and methods that are being read, and {one that was: its array}
+        self.budget, self.depth, self.followed = Budget(MOST_READ), 0, 0
+        self.open, self.done = set(), {}  # what once() is reading, and {what it read: its array}
+
+    def once(self, key, expr, read, *given):
+        """read(*given), the array of an expression, known by key. All that reads another expression goes through here, so
+        that no code is read without end: what is being read already adds nothing, what was read is not read again, and
+        what lies too deep or is one too many is missed."""
+        if key in self.open:
+            return {}
+        if key not in self.done:
+            if self.depth > 2 * DEEPEST or not self.budget.spend():
+                return self.miss(expr)
+            self.open.add(key)
+            self.depth += 1
+            self.done[key] = read(*given)
+            self.depth -= 1
+            self.open.remove(key)
+        return self.done[key]
 
     def either(self, exprs, body):
         """The array that one of several expressions gives."""
@@ -45,13 +62,7 @@ class _Listing:
 
     def read(self, expr, body):
         """The array that an expression in a Body gives."""
-        if self.depth > 2 * DEEPEST:
-            return self.miss(expr)
-        self.depth += 1
-        try:
-            return self.array(expr, body)
-        finally:
-            self.depth -= 1
+        return self.once((expr, body.scope), expr, self.array, expr, body)
 
     def array(self, expr, body):
         source, a, b = bare(expr)
@@ -84,7 +95,9 @@ class _Listing:
         if text(a + 1) in MEMBER_OF and a + 3 == b:
             scope, held = body.scope.cls and self.app.property(body.scope.cls, text(a + 2).lstrip("$")) or (None, None)
             if held and word in ("$this", "self", "static"):
-                return self.read(held, Body(scope, held, ()))
+                if self.app.changes(body.scope.cls, text(a + 2).lstrip("$")):
+                    self.miss(expr)
+                return self.once((body.scope.cls, held), expr, self.read, held, Body(scope, held, ()))
         elif text(a + 1) in MEMBER_OF and text(a + 3) == "(" and source.skip(a + 3) == b:
             return self.call(expr, a, body)
         return self.unknown(expr, body)
@@ -106,40 +119,32 @@ class _Listing:
 
     def page(self, key, expr, body, sure=True):
         """The array of one entry: `X::route('/')`."""
-        if self.depth > 2 * DEEPEST:
-            return self.miss(expr)
-        self.depth += 1
-        try:
-            expr = body.scope.held(expr)
-            source, a, b = bare(expr)
-            conditional = branches(Expr(source, a, b))
-            if conditional:
-                return {entry: False for each in conditional for entry in self.page(key, each, body)}
-            if source.text(a).lower() == "null" and b - a == 1:
-                return {}
-            given = source.arguments(a + 3) if source.text(a + 1) == "::" and source.text(a + 3) == "(" else ()
-            if source.tokens[a:a + 1] and source.tokens[a].kind == "name" and given:
-                if source.text(a + 2).lower() == "route":
-                    page = self.app.find(body.scope.class_named(source.text(a)))
-                    return {(key, Listed(body.scope.one(given[0]), page, given[0])): sure}
-            return self.miss(expr)
-        finally:
-            self.depth -= 1
+        expr = body.scope.held(expr)
+        return self.once((key, expr, body.scope, sure), expr, self.entry, key, expr, body, sure)
+
+    def entry(self, key, expr, body, sure):
+        source, a, b = bare(expr)
+        conditional = branches(Expr(source, a, b))
+        if conditional:
+            return {entry: False for each in conditional for entry in self.page(key, each, body)}
+        if source.text(a).lower() == "null" and b - a == 1:
+            return {}
+        given = value_of(source.arguments(a + 3)) if source.text(a + 1) == "::" and source.text(a + 3) == "(" else None
+        if given and source.tokens[a].kind == "name" and source.text(a + 2).lower() == "route":
+            page = self.app.find(body.scope.class_named(source.text(a)))
+            return {(key, Listed(body.scope.one(given), page, given)): sure}
+        return self.miss(expr)
 
     def variable(self, name, expr, body):
         """The array that a variable holds, with what the code of the Body puts under a key or takes away."""
-        key, values = (body.scope, name), body.scope.assigned.get(name) or [None]
-        if key in self.open:
-            return {}
-        if key not in self.done:
-            self.open.add(key)
-            out = {}
-            for value in values:
-                more = self.read(value, body) if value else self.miss(expr)
-                out = _over(out, more if len(values) == 1 else dict.fromkeys(more, False))
-            self.done[key] = self.changed(name, out, body)
-            self.open.remove(key)
-        return self.done[key]
+        return self.once((name, body.scope), expr, self.value, name, expr, body)
+
+    def value(self, name, expr, body):
+        out, values = {}, body.scope.assigned.get(name) or [None]
+        for value in values:
+            more = self.read(value, body) if value else self.miss(expr)
+            out = _over(out, more if len(values) == 1 else dict.fromkeys(more, False))
+        return self.changed(name, out, body)
 
     def changed(self, name, out, body):
         """The array of a variable after each `$name['key'] = …` and `unset($name['key'])`."""
@@ -177,17 +182,10 @@ class _Listing:
     def follow(self, cls, method, given, expr, body):
         inner = called(self.app, cls, method, body.scope, given)
         key = (method.owner, method.name, tuple(sorted(inner.scope.names.items())))
-        if key in self.open:
-            return {}
-        if key not in self.done:
-            if self.followed > DEEPEST or not self.budget.spend():
-                return self.miss(expr)
-            self.open.add(key)
-            self.followed += 1
-            self.done[key] = self.either(returned_exprs(inner.code), inner)
-            self.followed -= 1
-            self.open.remove(key)
-        return self.done[key]
+        self.followed += 1
+        out = self.once(key, expr, self.either, list(returned_exprs(inner.code)), inner)
+        self.followed -= 1
+        return out
 
     def chosen(self, name, array, keys, expr):
         """The array that Arr::except or Arr::only leaves."""
@@ -197,9 +195,9 @@ class _Listing:
 
     def unknown(self, expr, body):
         """What is sure of an array that something else makes of the pages in an expression."""
-        listed = {(None, Listed(call.scope.one(call.arguments[0]), self.app.find(call.on), call.arguments[0])): False
-                  for call in calls(self.app, Body(body.scope, expr, ()))
-                  if call.name == "route" and call.on and call.arguments}
+        given = [(call, value_of(call.arguments)) for call in calls(self.app, Body(body.scope, expr, ()))
+                 if call.name == "route" and call.on]
+        listed = {(None, Listed(call.scope.one(at), self.app.find(call.on), at)): False for call, at in given if at}
         return self.first(listed, expr)
 
     def first(self, array, expr):

@@ -11,8 +11,8 @@ import re
 from collections import namedtuple
 
 from laravel import listing, routing
-from laravel.app import DEEPEST, Budget, bare
-from laravel.handlers import MOST_FOLLOWED, Body, argument, called, calls, of_method, own_method
+from laravel.app import DEEPEST, Budget, Scope, bare
+from laravel.handlers import MOST_FOLLOWED, Body, argument, called, calls, of_method, own_method, value_of
 from laravel.php import MEMBER_OF, Expr, as_written, closure_of
 from laravel.returns import returned_exprs
 from laravel.words import kebab, plural, plural_studly, singular
@@ -30,6 +30,7 @@ Parent = namedtuple("Parent", "cls parameter at")
 RESOURCE, PAGE, CLUSTER = "resource", "page", "cluster"
 RESOURCE_PAGE, SIMPLE_PAGE = "page of a resource", "simple page"  # a page of the second kind is not found in a folder
 RESOURCES, PAGES = "resources", "pages"
+MADE = "Filament\\Panel"
 DASHBOARD = "Filament\\Pages\\Dashboard"
 # the classes of Filament that a page can extend -> the slug they give it, None for one made from its name
 SLUGS = {"Filament\\Pages\\Page": None, "Filament\\Pages\\SettingsPage": None, DASHBOARD: "/",
@@ -49,18 +50,27 @@ DISCOVERS = {"discoverresources": (RESOURCES,), "discoverpages": (PAGES,), "disc
 FOUND_AS = {RESOURCES: RESOURCE, PAGES: PAGE}
 GROUPS = ("routes", "authenticatedroutes", "tenantroutes", "authenticatedtenantroutes")
 CONDITIONS = ("when", "unless", "tap")  # they give the panel to a closure
-# the call that sets a page -> the place and name of its class, the call that sets the folder of its address and the
-# usual one, the call that sets its last part and the usual one
+
+# call: of the panel, that sets a page to sign in with. place, parameter: of its class among the arguments. folder, slug:
+# the parts of its address, each with the call that sets another.
+SignIn = namedtuple("SignIn", "call place parameter slug slug_call folder folder_call", defaults=("", None))
 SIGN_IN = (
-    ("login", 0, "action", None, "", "loginrouteslug", "login"),
-    ("registration", 0, "action", None, "", "registrationrouteslug", "register"),
-    ("passwordreset", 0, "requestAction", "passwordresetrouteprefix", "password-reset", "requestpasswordresetrouteslug",
-     "request"),
-    ("passwordreset", 1, "resetAction", "passwordresetrouteprefix", "password-reset", "resetpasswordrouteslug", "reset"),
-    ("emailverification", 0, "promptAction", "emailverificationrouteprefix", "email-verification",
-     "emailverificationpromptrouteslug", "prompt"),
-    ("multifactorauthentication", 1, "setUpRequiredAction", "multifactorauthenticationrouteprefix",
-     "multi-factor-authentication", "setuprequiredmultifactorauthenticationrouteslug", "set-up"))
+    SignIn("login", 0, "action", slug="login", slug_call="loginrouteslug"),
+    SignIn("registration", 0, "action", slug="register", slug_call="registrationrouteslug"),
+    SignIn("passwordreset", 0, "requestAction", slug="request", slug_call="requestpasswordresetrouteslug",
+           folder="password-reset", folder_call="passwordresetrouteprefix"),
+    SignIn("passwordreset", 1, "resetAction", slug="reset", slug_call="resetpasswordrouteslug",
+           folder="password-reset", folder_call="passwordresetrouteprefix"),
+    SignIn("emailverification", 0, "promptAction", slug="prompt", slug_call="emailverificationpromptrouteslug",
+           folder="email-verification", folder_call="emailverificationrouteprefix"),
+    SignIn("multifactorauthentication", 1, "setUpRequiredAction", slug="set-up",
+           slug_call="setuprequiredmultifactorauthenticationrouteslug",
+           folder="multi-factor-authentication", folder_call="multifactorauthenticationrouteprefix"))
+# every call of a panel that decides which pages it has at which address, those that only add pages left out
+SETTINGS = {"path", "domain", "domains", "tenant", "tenantdomain", "tenantrouteprefix", "profile", "tenantregistration",
+            "tenantprofile", "requiresmultifactorauthentication",
+            *(name for each in SIGN_IN for name in (each.call, each.slug_call, each.folder_call) if name)}
+MOST_VARIANTS, MOST_PLACES = 20, 1000  # sets of calls that hold together, and conditions they are looked for in
 # the methods that give an address when a class overrides them, the one that wins first
 SLUG_METHODS = {RESOURCE: ("getRoutePrefix", "getSlug", "getDefaultSlug", "resolveDefaultSlug"),
                 PAGE: ("getRoutePath", "getSlug", "getDefaultSlug")}
@@ -71,7 +81,11 @@ def read(app):
     """([Declared] of the panels that an App registers, the route files that they load)."""
     panels = [cls for source in routing.providers(app) for cls in source.classes.values()
               if not cls.abstract and app.base(cls) == routing.PANEL]
-    panels = [_Panel(app, cls) for cls in panels]
+    panels = [_Panel(app, of_method(app, cls, "panel")) for cls in panels]
+    for source in routing.providers(app):
+        for expr in routing.registered(source):
+            panels.append(_Panel(app))
+            panels[-1].make(Scope(app, source, cls=next(iter(source.classes.values()), None)), expr)
     return routing.last_of(route for panel in panels for route in panel.routes()), \
         {file for panel in panels for file in panel.loaded}
 
@@ -95,20 +109,29 @@ def is_linked(app, name):
 
 
 class _Panel:
-    """What the panel() of a provider registers. given: {method in lower case: (the Scope of its arguments, them)}, of
-    the last call. found: {RESOURCES, PAGES or "widgets": {name: Class}}."""
+    """What the code that sets a panel up registers, the Body of a provider's panel() or what make() reads. calls: [(the
+    conditions it stands under, method in lower case, the Scope of its arguments, them)] of those that set something.
+    given: {method: (Scope, arguments)} of the last such calls that hold together. found: {RESOURCES, PAGES or "widgets": {name: Class}}."""
 
-    def __init__(self, app, cls):
+    def __init__(self, app, body=None):
         self.app, self.version = app, app.version("filament/filament") or 5
-        self.given, self.groups, self.out = {}, [], []
+        self.calls, self.given, self.groups, self.out = [], {}, [], []
+        self.under = ()  # the conditions of the code that is being read, as Source.conditions() gives them
         self.found = {RESOURCES: {}, PAGES: {}, "widgets": {}}
         self.loaded, self.discovered = set(), set()  # route files, and what discover() was asked for
         self.budget, self.open = Budget(MOST_FOLLOWED), set()
-        body = of_method(app, cls, "panel")
         if body and body.params:
             self.walk(body, {"$" + body.params[0].name})
 
-    # --- what panel() does
+    def make(self, scope, expr):
+        """Read a panel that is given as an Expr, or as a function that returns it: `Panel::make()->path('admin')`."""
+        expr = scope.held(expr)
+        code = (closure_of(expr) or (None, expr))[1]
+        self.walk(Body(scope, code, ()), set())
+        if not any(name == "make" for _, name, *_ in self.calls):
+            self.miss(expr, "dynamic page")
+
+    # --- what the code does with the panel
 
     def walk(self, body, held, depth=0):
         """Read the calls on the panel in a Body. held: the variables that hold it."""
@@ -118,13 +141,17 @@ class _Panel:
                 self.budget.renew()
             token, before = source.tokens[i], source.text(i - 1)
             chain, after = (), i + 1
-            if token.text in held and source.text(i + 1) in MEMBER_OF:
+            made = token.kind == "name" and source.text(i + 1) == "::" and source.text(i + 2) == "make" and \
+                source.resolve(token.text) == MADE
+            if (token.text in held or made) and source.text(i + 1) in MEMBER_OF:
                 if before == "=":
                     held.add(source.text(i - 2))
                 chain, after = source.chain(i + 1)
             elif token.kind == "name" and before in MEMBER_OF and source.text(i + 1) == "(":
                 given = source.arguments(i + 1)
                 panels = [place for place, e in enumerate(given) if e.end - e.start == 1 and source.text(e.start) in held]
+                under = self.under
+                self.under += tuple((source.path, *each) for each in source.conditions(body.code.start, i)) if panels else ()
                 if panels:  # parent::panel($panel), or a method of its own
                     on = source.text(i - 2).lower()
                     method = own_method(self.app, scope, "static" if on == "$this" else on, token.text)
@@ -133,8 +160,12 @@ class _Panel:
                         self.enter(called(self.app, scope.cls, method, scope, given), names, depth + 1,
                                    Expr(source, i - 2, source.skip(i + 1)))
                     chain, after = source.chain(source.skip(i + 1))
+                self.under = under
+            under = self.under
+            self.under += tuple((source.path, *each) for each in source.conditions(body.code.start, i)) if chain else ()
             for _, name, arguments in chain:
                 self.call(scope, name, arguments, depth)
+            self.under = under
             i = after if chain else i + 1
 
     def enter(self, body, held, depth, at):
@@ -150,11 +181,14 @@ class _Panel:
         self.open.remove(key)
 
     def call(self, scope, name, given, depth):
-        first = given[0] if given else None
+        first = value_of(given)
         if name in CONDITIONS:
+            sure, under = name == "tap" or name == "when" and as_written(given[0]).lower() == "true" if given else True, self.under
             for at, closure in ((e, closure_of(e)) for e in given):
                 if closure:
+                    self.under += () if sure else ((at.source.path, at.start, at is given[-1] and len(given) > 2),)
                     self.enter(Body(scope, closure[1], closure[0]), {"$" + p.name for p in closure[0][:1]}, depth + 1, at)
+                    self.under = under
         elif name in self.found and first:
             values = scope.strings(first)
             for cls in filter(None, map(self.app.find, values.strings)):
@@ -169,7 +203,7 @@ class _Panel:
         elif name in GROUPS and first:
             self.groups.append((name, scope, first))
         else:
-            self.given[name] = scope, given
+            self.calls.append((self.under, name, scope, given))
 
     def plugin(self, scope, expr, depth):
         """Read what a plugin of the project registers. One of a package adds pages of its own, which are not looked for."""
@@ -220,13 +254,36 @@ class _Panel:
     # --- the pages and their addresses
 
     def routes(self):
-        """[Declared], in the order Filament registers them."""
-        root, domain = self.set("path"), self.host("domain") or self.host("domains")
+        """[Declared], in the order Filament registers them, for each set of calls that hold together."""
+        for self.given in self.variants():
+            self.addresses()
+        return self.out
+
+    def variants(self):
+        """The dicts that `given` can be: what is always set, and with it what each condition sets. Of two conditions that
+        do not lie in one another each counts alone, since nobody can say that they hold together."""
+        places = list(dict.fromkeys([(), *(under[:n] for under, *_ in self.calls for n in range(1, len(under) + 1))]))
+        calls_ = [call for call in self.calls if call[1] in SETTINGS]
+        chosen = {p[:-1] for p in places if p and p[-1][-1]}  # one of the branches there is always taken
+        found = {}
+        for place in places[:MOST_PLACES]:
+            if place not in chosen:
+                given = {name: (scope, tuple(arguments)) for under, name, scope, arguments in calls_
+                         if under == place[:len(under)]}
+                found.setdefault(tuple(sorted((n, a) for n, (_, a) in given.items())), given)
+        if len(found) > MOST_VARIANTS or len(places) > MOST_PLACES and calls_:
+            _, name, scope, arguments = calls_[-1]
+            self.miss(value_of(arguments) or Expr(scope.source, 0, 1), "dynamic path", name)
+        return list(found.values())[:MOST_VARIANTS]
+
+    def addresses(self):
+        """Add the pages with the addresses that `given` makes."""
+        root, domain = self.string_of("path"), self.host("domain") or self.host("domains")
         inner, inner_domain = root, domain  # what a panel with a tenant keeps below it
-        if "tenant" in self.given and self.set("tenant") != "":
+        if "tenant" in self.given and self.string_of("tenant") != "":
             inner_domain = self.host("tenantdomain")
             if not inner_domain:
-                inner, inner_domain = _join(root, self.set("tenantrouteprefix"), "{tenant}"), domain
+                inner, inner_domain = _join(root, self.string_of("tenantrouteprefix"), "{tenant}"), domain
         for name, scope, routes in self.groups:
             found, loaded = routing.within(self.app, scope, routes,
                                            *((inner, inner_domain) if "tenant" in name else (root, domain)))
@@ -235,7 +292,7 @@ class _Panel:
         self.sign_in(root, domain)
         for name, path, on in (("profile", root, domain), ("tenantregistration", root, domain),
                                ("tenantprofile", inner, inner_domain)):
-            cls, expr = self.set_class(name, 0, "page")
+            cls, expr = self.class_of(name, 0, "page")
             if cls:
                 self.page(cls, path, on)
             elif expr:
@@ -246,19 +303,19 @@ class _Panel:
         for cls in self.found[RESOURCES].values():
             if kind(self.app, cls) == RESOURCE:
                 self.resource(cls, inner, inner_domain)
-        return self.out
 
-    def set(self, name, usual=""):
+    def string_of(self, name, usual=""):
         """The string a call of the panel sets, usual without the call, None when it cannot be told."""
         scope, given = self.given.get(name, (None, ()))
-        return scope.one(given[0]) if given else usual
+        return scope.one(value_of(given)) if given else usual
 
     def host(self, name):
         """The first host a call of the panel sets, as written when it cannot be told, or None."""
         scope, given = self.given.get(name, (None, ()))
-        return next(filter(None, scope.strings(given[0]).strings), as_written(given[0])) if given else None
+        value = value_of(given)
+        return next(filter(None, scope.strings(value).strings), as_written(value)) if value else None
 
-    def set_class(self, name, place, parameter):
+    def class_of(self, name, place, parameter):
         """(the Class that a call of the panel sets, None when it is not one of the project, and the Expr that names it
         when that cannot be told or it is one)."""
         scope, given = self.given.get(name, (None, ()))
@@ -279,12 +336,13 @@ class _Panel:
 
     def sign_in(self, root, domain):
         """The pages of SIGN_IN, those that a class of the project shows."""
-        for call, place, parameter, folder_set, folder, slug_set, slug in SIGN_IN:
-            cls, expr = self.set_class(call, place, parameter)
-            if not expr or call == "multifactorauthentication" and not self.asks_for_two_factors():
+        for page in SIGN_IN:
+            cls, expr = self.class_of(page.call, page.place, page.parameter)
+            if not expr or page.call == "multifactorauthentication" and not self.asks_for_two_factors():
                 continue
-            path = _join(root, self.set(folder_set, folder), self.set(slug_set, slug))
-            self.add(path, domain, expr, Screen((cls.source.path,)) if cls else Screen((), reason="dynamic page"), call)
+            path = _join(root, self.string_of(page.folder_call, page.folder), self.string_of(page.slug_call, page.slug))
+            screen = Screen((cls.source.path,)) if cls else Screen((), reason="dynamic page")
+            self.add(path, domain, expr, screen, page.call)
 
     def asks_for_two_factors(self):
         _, given = self.given["multifactorauthentication"]
@@ -298,7 +356,10 @@ class _Panel:
         if path.text is None or root is None:
             return self.miss(path.at or cls, written=path.text)
         beside = ()
-        if self.app.base(cls) == DASHBOARD and not self.app.method(cls, "getWidgets"):  # it shows those of the panel
+        own = of_method(self.app, cls, "getWidgets")
+        # it shows those of the panel, unless it gives others; Filament's own are again those of the panel
+        if self.app.base(cls) == DASHBOARD and (not own or any(
+                call.name == "getWidgets" and not self.app.find(call.on or "") for call in calls(self.app, own))):
             beside = tuple(widget.source.path for widget in self.found["widgets"].values())
         return self.add(_join(root, path.text), domain, cls, Screen((cls.source.path,), beside))
 
@@ -404,7 +465,7 @@ def _before(text, last):
 
 
 def _slug(name):
-    return kebab(name).replace("_", "-").strip("-")
+    return re.sub("[-_]+", "-", kebab(name)).strip("-")
 
 
 def _join(*parts):

@@ -1,12 +1,17 @@
 """The views a handler names, and their template files. Stdlib only."""
+import itertools
 from collections import namedtuple
 
 from laravel.app import UNKNOWN, Values, union
-from laravel.handlers import argument, calls
-from laravel.returns import COMPONENT, INERTIA, SAME, component, returned, views_of
+from laravel.handlers import argument, calls, of_method
+from laravel.returns import COMPONENT, INERTIA, SAME, component, returned, returned_exprs, views_of
 
 # The Values of the views a route shows, a page of Inertia behind COMPONENT. parts: those its handler puts into them.
 Shown = namedtuple("Shown", "pages parts")
+
+# What a route leads to. pages: the files it shows, beside: those its handler puts into them or draws them in, reasons:
+# why some are not read.
+Answer = namedtuple("Answer", "pages beside reasons", defaults=((), (), ()))
 
 FOLDER = "resources/views/"
 ENDINGS = (".blade.php", ".php", ".css", ".html")  # what Laravel looks for, in its order
@@ -38,8 +43,23 @@ def shown(app, body, find, of_error=False):
     return Shown(pages, Values(parts, True))
 
 
+def together(answers):
+    """The Answer that several are for one route, each file and reason once."""
+    pages, beside, reasons = (list(dict.fromkeys(itertools.chain(*parts))) for parts in zip(Answer(), *answers))
+    return Answer(pages, [file for file in beside if file not in pages], reasons)
+
+
 def _of_error(name):
     return name.replace("/", ".").split(".")[0] == ERRORS
+
+
+def drawn(app, cls, getter, name):
+    """The Values that a class of Filament gives by a method, or without one by the default of a property."""
+    body = of_method(app, cls, getter)
+    if body:
+        return union(map(body.scope.values, returned_exprs(body.code)))
+    scope, default = app.property(cls, name) or (None, None)
+    return scope.values(default) if default else NOTHING
 
 
 def named(app, body, find, seen=None):

@@ -26,8 +26,8 @@ INERTIA = "Inertia\\Inertia"
 SAME = {"View": VIEW, "Illuminate\\Contracts\\View\\Factory": VIEW, "Illuminate\\View\\Factory": VIEW,
         "Response": RESPONSE, "Illuminate\\Contracts\\Routing\\ResponseFactory": RESPONSE,
         "Illuminate\\Routing\\ResponseFactory": RESPONSE, "App": APP,
-        "Illuminate\\Contracts\\Foundation\\Application": APP, "Illuminate\\Foundation\\Application": APP, "Inertia": INERTIA,
-        "Inertia\\ResponseFactory": INERTIA}
+        "Illuminate\\Contracts\\Foundation\\Application": APP, "Illuminate\\Foundation\\Application": APP,
+        "Inertia": INERTIA, "Inertia\\ResponseFactory": INERTIA}
 HELPERS = {"view": VIEW, "response": RESPONSE, "app": APP, "resolve": APP, "inertia": INERTIA}
 MAKE = ("make", "makewith", "get")  # the methods of the application that build an object
 
@@ -37,8 +37,8 @@ PLAIN_CLASSES = ("Redirect", "Redirector", "RedirectResponse", "JsonResponse", "
                  "StreamedJsonResponse", "BinaryFileResponse", "DB", "Collection", "LengthAwarePaginator", "Paginator")
 # namespaces of the packages whose classes Laravel sends as JSON
 PLAIN_PARENTS = ("Illuminate\\Database\\", "Illuminate\\Http\\Resources\\", "Illuminate\\Foundation\\Auth\\User")
-PLAIN_FUNCTIONS = ("redirect", "back", "to_route", "inertia_location", "abort", "abort_if", "abort_unless", "dd", "exit", "die",
-                   "json_encode", "sprintf", "implode", "count", "str_replace", "__", "trans", "trans_choice",
+PLAIN_FUNCTIONS = ("redirect", "back", "to_route", "inertia_location", "abort", "abort_if", "abort_unless",
+                   "dd", "exit", "die", "json_encode", "sprintf", "implode", "count", "str_replace", "__", "trans", "trans_choice",
                    "config", "route", "url", "asset", "now", "collect", "array_map", "array_merge", "array_values")
 # methods of an object whose class is not known that name the answer they give
 PLAIN_METHODS = ("json", "download", "streamdownload", "stream", "response", "redirect", "tojson", "toarray", "user",

@@ -1,7 +1,7 @@
 """The pages of Inertia: the component of the frontend that `Inertia::render('Orders/Index')` shows. Stdlib only.
 
-The script that calls createInertiaApp says where a name leads: `resolve` puts the path together or takes it from a glob,
-`pages` names the folder. Without either it is `pages/` or `Pages/` beside that script, as Inertia's Vite plugin has it.
+The script that calls createInertiaApp says where a name leads: `resolve` puts the path together or takes it from a
+glob, `pages` names the folder. Without either it is `pages/` or `Pages/` beside that script, as Inertia's Vite plugin has it.
 """
 import re
 from functools import cached_property
@@ -16,21 +16,28 @@ FOLDERS = ("./pages/", "./Pages/")
 USUAL = "resources/js/app.js"  # where the client is, for a project that calls it out of sight
 MIDDLEWARE = "Http\\Middleware\\HandleInertiaRequests"
 ENDINGS = (".vue", ".tsx", ".jsx", ".svelte", ".ts", ".js", ".mjs")
+MOST_CLIENTS, MOST_FORMS = 20, 10  # scripts that call createInertiaApp, and places where each looks for a page
 PLACE = re.compile(r"(?:\.\.?|[@~])?/")  # what the path of a page starts with
 GLOB = re.compile(r"([^*{}]*/)(?:\*\*/)?\*([\w.]*)(?:\{([^*{}]*)\}([\w.]*))?")
 
 
 class Pages:
-    """Where the names of pages lead in a project. A name is looked up as written: what `resolve` changes in it before is
-    not seen."""
+    """Where the names of pages lead in a project. A name is looked up as written: what `resolve` changes in it first
+    is not seen."""
 
     def __init__(self, app, project):
         self.app, self.project = app, project
         self.code = Tables(project)
         self.shown = {}  # page -> the scripts that show it
+        self._answers = {}
 
     def page(self, name):
         """(the file of a page, None), or (None, why it has none)."""
+        if name not in self._answers:
+            self._answers[name] = self._page(name)
+        return self._answers[name]
+
+    def _page(self, name):
         found = {}
         for client, forms in self._clients.items():
             file = forms and self._file(name, forms)
@@ -45,15 +52,16 @@ class Pages:
     def edges(self):
         """{page: the files around it}: the scripts that show it and the template they start in."""
         shell = views.template(self._root_view(), set(self.project.files)) if self.shown else None
-        return {page: clients.intersection(self.project.files) | {shell} - {None} for page, clients in self.shown.items()}
+        return {page: {*clients, shell}.intersection(self.project.files) for page, clients in self.shown.items()}
 
     def tables(self):
         """{script: what it imports without the pages}, for one that names each page it can show."""
-        out = {}
-        for script in {script for client, forms in self._clients.items() for script in [client, *(f[0] for f in forms or ())]
-                       } if self.shown else ():
-            module = self.code.sources.module(script) if script in self.project.files else None
-            reached = {self.project.resolve(spec, script) for spec in module.imports()} - {None, script} if module else ()
+        if not self.shown:
+            return {}
+        out, clients = {}, {f for f in self._clients if f in self.project.files}
+        for script in clients | {script for forms in self._clients.values() for script, *_ in forms or ()} - {USUAL}:
+            module = self.code.sources.module(script)
+            reached = {self.project.resolve(spec, script) for spec in module.imports()} - {None, script}
             if not self.shown.keys().isdisjoint(reached):
                 out[script] = reached - self.shown.keys()
         return out
@@ -71,9 +79,10 @@ class Pages:
         before, text after): a name between the two is a path as that script imports it."""
         found = {}
         for f in self.code.scripts(CLIENT):
-            for call in self.code.sources.module(f).calls(CLIENT):
-                forms = self._forms(At(f, call.args[0]) if call.args else None, f)
-                found[f] = None if forms is None or found.get(f, ()) is None else [*found.get(f, ()), *forms]
+            calls = self.code.sources.module(f).calls(CLIENT)
+            if calls and len(found) < MOST_CLIENTS:
+                forms = self._forms(At(f, calls[0].args[0]) if calls[0].args else None, f)
+                found[f] = forms and forms[:MOST_FORMS]
         return found or {USUAL: self._folders(USUAL)}
 
     def _file(self, name, forms):
@@ -91,7 +100,7 @@ class Pages:
         sources = self.code.sources
         resolve, pages = (options and sources.member(options, key) for key in ("resolve", "pages"))
         if resolve:
-            return self._resolved(sources.follow(resolve), client) or self._folders(client)
+            return self._resolved(sources.follow(resolve), client)
         if not pages:
             return self._folders(client)
         path = pages
@@ -107,29 +116,27 @@ class Pages:
         return self._folders(client, FOLDERS if folder is None else [folder.rstrip("/") + "/"], endings)
 
     def _resolved(self, resolve, client):
-        """The forms of a `resolve`: those in the function itself, else in the file of what it calls, else in the
-        client's own."""
-        sources, places = self.code.sources, []
+        """The forms of a `resolve`: those in the function itself, else those in the file of what it calls or in the
+        client's own, where any string may be about something else, with the usual folders after them."""
+        sources, files = self.code.sources, [client]
         if isinstance(resolve.node, Function):
-            places.append((resolve.path, resolve.node.start, resolve.node.end))
-            value = sources.module(resolve.path).returned(resolve.node)
-            places += [(sources.follow(At(resolve.path, value)).path, 0, None)] if value else []
-        for path, start, end in [*places, (client, 0, None)]:
-            module = sources.module(path)
-            forms = self._written(path, module.texts(start, len(module.text) if end is None else end)) if module else ()
+            forms = self._written(resolve.path, resolve.node.start, resolve.node.end)
             if forms:
                 return forms
-        return []
+            value = sources.module(resolve.path).returned(resolve.node)
+            files = [sources.follow(At(resolve.path, value)).path, client] if value else files
+        forms = next(filter(None, (self._written(f, 0, None) for f in files)), [])
+        return forms[:MOST_FORMS - len(FOLDERS)] + self._folders(client)
 
-    def _written(self, path, texts):
-        """The forms that strings in a file give: paths with one gap, or else globs."""
-        gaps, globs = [], []
-        for node in texts:
+    def _written(self, path, start, end):
+        """The forms that the strings between two positions of a file give: paths with one gap, or else globs."""
+        module, gaps, globs = self.code.sources.module(path), [], []
+        for node in module.texts(start, len(module.text) if end is None else end) if module else ():
             if isinstance(node, String):
                 glob = GLOB.fullmatch(node.value)
                 if glob and PLACE.match(node.value):
                     folder, before, among, after = glob.groups()
-                    globs += [(path, folder, (before or "") + each.strip() + (after or "")) for each in (among or "").split(",")]
+                    globs += [(path, folder, before + each.strip() + (after or "")) for each in (among or "").split(",")]
                 continue
             parts = [self.code.sources.string(At(path, part)) for part in node.parts]
             if parts.count(None) == 1 and PLACE.match(parts[0] or ""):

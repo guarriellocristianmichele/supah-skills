@@ -19,10 +19,9 @@ def read(project):
     found, unread, edges = [], [], {}
     named = []  # (Declared, its pages, those beside them, the reasons why some are not read)
     for route in routing.read(app):
-        if route.path is None:
-            named.append((route, [], [], ["dynamic path"]))
-        else:
-            named += [(route, *shown) for shown in [_templates(app, files, inertia, route)] if shown]
+        shown = _templates(app, files, inertia, route)
+        if shown:
+            named.append((route, *(shown if route.path is not None else ([], [], ["dynamic path"]))))
     names = routing.names(route for route, *_ in named)
     for route, pages, beside, reasons in named:
         name = names.get((route.domain, route.path), route.written)
@@ -41,8 +40,8 @@ def _templates(app, files, inertia, route):
     why some are not read), or None for a route that shows no page."""
     handler = route.handler
     if isinstance(handler, routing.Shows):
-        named = component([handler.view], handler.scope) if route.verb == "inertia" else handler.scope.values(handler.view)
-        shown = views.Shown(named, views.NOTHING)
+        shown = views.Shown(component([handler.view], handler.scope) if route.verb == "inertia" else
+                            handler.scope.values(handler.view), views.NOTHING)
     else:
         body = handler.body if isinstance(handler, routing.Closure) else handler and routing.find(app, handler)
         if not body:

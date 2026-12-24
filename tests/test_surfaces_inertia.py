@@ -1,9 +1,10 @@
-"""Laravel's Inertia routes lead to the page component: the whole inventory of a fixture app, then where the pages lie in
-Vue, React and Svelte projects, and the names that lead to no file. Run: python -m unittest discover -s tests"""
+"""Laravel's Inertia routes lead to the page component: the whole inventory of a fixture app, then where the pages lie
+in Vue, React and Svelte projects, and the names that lead to no file. Run: python -m unittest discover -s tests"""
 import os
+import shutil
 import unittest
 
-from surfaces_project import ROOT, SurfacesProject
+from surfaces_project import ROOT, SurfacesProject, outside
 
 APP = os.path.join(ROOT, "tests", "fixtures", "design", "platforms", "laravel-inertia")
 JS = "resources/js/"
@@ -78,11 +79,12 @@ class InertiaRoutes(SurfacesProject):
                 self.assertEqual(self.pages(app("Route::inertia('/', 'Shop/Home');", client, page)), {"/": [JS + page]})
 
     def test_the_resolver_may_be_in_a_file_of_its_own(self):
-        page = "views/Home.vue"
-        for name, client, text in (
-                ("given", "resolve }); import { resolve } from './lib/resolve'; ({",
+        for name, client, page, text in (
+                ("given", "resolve }); import { resolve } from './lib/resolve'; ({", "views/Home.vue",
                  "export const resolve = (name) => import(`../views/${name}.vue`)"),
-                ("called", "resolve: (name) => find(name) }); import { find } from './lib/resolve'; ({",
+                ("beside a path that is no page's", "resolve: undefined }); fetch(`/orders/${id}`); ({",
+                 "Pages/Home.vue", ""),
+                ("called", "resolve: (name) => find(name) }); import { find } from './lib/resolve'; ({", "views/Home.vue",
                  "const pages = import.meta.glob('../views/**/*.vue')\nexport function find(name) { return pages[name] }")):
             with self.subTest(name):
                 project = app("Route::inertia('/', 'Home');", client, page, **{JS + "lib/resolve.js": text})
@@ -94,10 +96,12 @@ class InertiaRoutes(SurfacesProject):
             JS + "app.js": pages + "import { createInertiaApp } from '@inertiajs/vue3'\nimport './theme.css'\n"
                                    "createInertiaApp({ resolve: (name) => pages[name] })\n",
             JS + "Pages/Home.vue": "<script setup>\nimport Row from '../Row.vue'\n</script>\n<template><Row /></template>\n",
-            JS + "theme.css": "h1 { margin: 0; }\n"})
-        self.assertEqual(self.units(project), {
+            JS + "theme.css": "h1 { margin: 0; }\n", "resources/views/app.blade.php": "<body>@inertia</body>\n"})
+        units = self.inventory(project)["units"]
+        self.assertEqual({u["unit"]: u["files"] for u in units}, {
             "/": [JS + "Pages/Home.vue", JS + "Row.vue"], "/orders": [JS + "Pages/Orders.vue"],
-            "shared": [JS + "app.js", JS + "theme.css"]})
+            "shared": [JS + "app.js", JS + "theme.css", "resources/views/app.blade.php"]})
+        self.assertEqual(units[-1]["unreached"], [])
 
     def test_a_handler_names_its_page_in_each_form_of_inertia(self):
         enum = "<?php\nnamespace App;\nenum Page: string { case Home = 'Home'; }\n"
@@ -132,7 +136,7 @@ Route::inertia(config('a.c'), 'Home');"""
         self.assertEqual([(r["route"], r["line"], r["reason"]) for r in data["unread_routes"]], [
             ("/gone", 6, "page not found"), ("/case", 7, "page not found"), ("/out", 8, "page not found"),
             ("/any/{page}", 9, "dynamic page"), ("/set", 10, "dynamic page"), ("config('a.c')", 11, "dynamic path")])
-        self.assertEqual([u["unit"] for u in data["units"]], ["/", "shared"])
+        self.assertEqual([u["unit"] for u in data["units"]], ["/"])
 
     def test_a_name_that_two_apps_give_a_page_or_that_a_client_changes_is_a_dynamic_page(self):
         admin = {JS + "admin/app.js": "import { createInertiaApp } from '@inertiajs/vue3'\ncreateInertiaApp()\n",
@@ -144,6 +148,37 @@ Route::inertia(config('a.c'), 'Home');"""
         changed = app("Route::inertia('/', 'Home');", "pages: { path: './Pages', transform: (name) => name + '/Index' }",
                       "Pages/Home.vue", "Pages/Home/Index.vue")
         self.assertEqual(self.unread(changed), [("/", "routes/web.php", 5, "dynamic page")])
+
+    def test_no_name_or_folder_of_a_page_leads_out_of_the_project(self):
+        folder = self.folder({"outside/Page.vue": "<h1>Out</h1>\n", "outside/app.blade.php": "<h1>Out</h1>\n"})
+        project = os.path.join(folder, "project")
+        for form in outside(folder):
+            with self.subTest(form):
+                at = form.replace("\\", "\\\\")
+                files = app("Route::inertia('/', 'Home'); Route::inertia('name', '%s/Page'); Route::inertia('page', 'Page');" % at,
+                            "resolve: (name) => import(`./Pages/${name}.vue`) ?? import(`%s/${name}.vue`)" % at, "Pages/Home.vue", **{
+                                "app/Http/Middleware/HandleInertiaRequests.php": "<?php\nnamespace App\\Http\\Middleware;\n"
+                                "class HandleInertiaRequests { protected $rootView = '%s/app'; }\n" % at})
+                shutil.copytree(self.folder(files), project)
+                self.addCleanup(shutil.rmtree, project, ignore_errors=True)
+                data, asked = self.inventory(project), self.asked_outside(project)
+                shutil.rmtree(project)
+                self.assertEqual(asked, [])
+                self.assertEqual([(u["unit"], u["entries"]) for u in data["units"]], [("/", [JS + "Pages/Home.vue"])])
+                self.assertEqual([(r["route"], r["reason"]) for r in data["unread_routes"]],
+                                 [("/name", "page not found"), ("/page", "page not found")])
+
+    def test_a_client_made_to_take_forever_ends(self):
+        # the helper stops after a minute
+        many = 4000
+        routes = "Route::inertia('/', 'Home');\n" + "".join("Route::inertia('p%d', 'P%d');\n" % (i, i) for i in range(many))
+        for name, client in (
+                ("folders", "resolve: (name) => [%s]" % ", ".join("`./f%d/${name}`" % i for i in range(many))),
+                ("calls", "resolve: find })\n" + "createInertiaApp({ resolve: find })\n" * many + "({"),
+                ("nested", "resolve: (name) => %s`./Pages/${name}`%s" % ("(`a` + " * many, ")" * many))):
+            with self.subTest(name):
+                data = self.inventory(app(routes, client, "Pages/Home.vue"))
+                self.assertEqual(len(data["unread_routes"]), many + (name == "folders"))
 
 
 if __name__ == "__main__":

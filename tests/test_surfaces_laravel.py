@@ -206,6 +206,14 @@ Route::get('half', fn () => $a ? view('y') : view($b));"""
         self.assertEqual([u["unit"] for u in data["units"]], ["/", "/half"])
         self.assertEqual(data["unread"], {".twig": 1})
 
+    def test_a_route_that_shows_no_page_is_not_listed_when_its_path_cannot_be_read(self):
+        project = app("""Route::view('/', 'x');
+Route::prefix(config('a.b'))->group(function () {
+    Route::get('gone', fn () => abort(404));
+    Route::get('page', fn () => view('x'));
+});""", "x")
+        self.assertEqual(self.unread(project), [("page", "routes/web.php", 8, "dynamic path")])
+
     def test_a_project_where_no_route_can_be_read_goes_by_directory_and_says_so(self):
         project = app("Route::view($path, 'x'); Route::get('a', [Gone::class, 'b']);", "x")
         data = self.inventory(project)

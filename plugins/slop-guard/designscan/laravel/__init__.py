@@ -6,6 +6,7 @@
   handlers.py  a handler -> the calls its method makes, those of its own class followed
   returns.py   a handler -> what it returns: a view, an answer that is no page, or neither for sure
   views.py     both -> the views a route shows -> template files
+  inertia.py   the name of a page of Inertia -> its component, where the frontend's own code looks for it
   words.py     the singular Laravel gives a resource's parameter
 
 Nothing of the project runs and no `php` binary is needed (ADR 0028); phpcode.py finds the strings and comments.

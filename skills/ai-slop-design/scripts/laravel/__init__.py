@@ -8,6 +8,7 @@
   views.py     both -> the views a route shows -> template files
   reach.py     a template, and a class -> the files they lead to: layouts, includes, components, views, entry files
   inertia.py   the name of a page of Inertia -> its component, where the frontend's own code looks for it
+  livewire.py  a component of Livewire by its name or class -> its class, its template, and as a page its layout
   words.py     the singular Laravel gives a resource's parameter
 
 Nothing of the project runs and no `php` binary is needed (ADR 0028); phpcode.py finds the strings and comments.

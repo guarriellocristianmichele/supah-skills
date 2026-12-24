@@ -24,12 +24,12 @@
       the path aliases of tsconfig.json or jsconfig.json too, of a config it extends or refers to
       inside ROOT, and of package.json's imports. An Angular component reaches its template, its
       styles and the components its template names by selector; a Blade template its layout, its
-      includes, its components with their class, and the files it gives to @vite. Every frontend
-      file is in exactly one unit; a plain PHP file is listed only when it has markup, a UI class
-      (Filament, Livewire, a view component) or a hit. With --out the JSON goes to FILE and one line
-      is printed: surfaces, shared units, frontend files, the framework, the routes not read and the
-      unread formats. Those views are in no unit: unread counts them by extension, unread_files
-      lists them.
+      includes, its components with their class, the Livewire components it embeds, and the files it
+      gives to @vite. Every frontend file is in exactly one unit; a plain PHP file is listed only
+      when it has markup, a UI class (Filament, Livewire, a view component) or a hit. With --out the
+      JSON goes to FILE and one line is printed: surfaces, shared units, frontend files, the
+      framework, the routes not read and the unread formats. Those views are in no unit: unread
+      counts them by extension, unread_files lists them.
   designscan.py --surfaces INVENTORY --out HITS [--keep FILE]
       Scan every file of the inventory in one run, write the results grouped by unit to HITS
       and print a summary per unit, the unread formats and the duplication groups. A report, not a

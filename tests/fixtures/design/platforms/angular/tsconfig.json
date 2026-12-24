@@ -1,0 +1,4 @@
+{
+  // the alias of the app's own code
+  "compilerOptions": { "strict": true, "baseUrl": "./", "paths": { "@app/*": ["src/app/*"] } },
+}

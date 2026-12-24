@@ -31,6 +31,17 @@ A `defect` is a finding of category `usability`, one per rule and surface, its `
 - `Fix:` opens with the cure, `presentation:` or `behaviour:`. The test is the same for every rule: new words, props, state or a data call mean behaviour, anything else is presentation. When one rule needs both cures on a surface, write one finding per cure.
 - For `missing-sort` and `missing-pagination`, `Fix:` ends with what the data call allows: `API: supports it`, naming the parameter, or `API: needs <change>`. Read the call (loader, query, client function, controller) before writing it.
 
+## Scanner hits
+
+`nested-cards` and `table-as-cards` also arrive as scanner hits, category `usability`. Judge each hit once, by its rule below and that rule's **Keep** reasons:
+
+- It breaks the rule: write the finding in the scanner's form, `Hit: <rule> · <match>`, so the reconcile follows it, with a `Fix:` as under Findings. The rule's answer is `defect` and names every such finding; write no `usability ·` finding for the same place.
+- A keep reason holds, or the hit is `fp`: write a keep line. It is the evidence for a `pass` once you have read the rest of the surface.
+
+The scanner reads one file at a time, so no hit is no `pass`. Look yourself for a card whose box, contents or loop is in another file, and for the sections and repeated entries a Filament class builds in PHP; what you find there is a `usability ·` finding.
+
+## Status
+
 **Status** says where a rule's findings may go: `planned` rules enter a plan's batches; `report-only` ones stay in the report and the ledger. A rule becomes `planned` once at least 70% of 8 or more judged findings were real (ADR 0024, ADR 0029).
 
 The sources, their quotes and their dates are in `docs/research/2026-12-design-usability.md` in the supah-skills repository, under the rule's name.
@@ -74,7 +85,7 @@ The sources, their quotes and their dates are in `docs/research/2026-12-design-u
 - Hurts: the eye starts again on every card, so two records cannot be compared field by field.
 - Applies: every surface with a list of records that can grow with use.
 - Keep: `content` for records people browse by picture or read as prose; `vendor`; `brief`.
-- Threshold: none; report the number of fields each card repeats and the number of records.
+- Threshold: none; report the number of fields each card repeats and the number of records. The scanner's hits start at three short values: that number is this project's choice, no source gives one.
 - Evidence: the loop and the card it repeats, with the fields named.
 - Fix: a table; name its columns in order, the one that identifies the record first, and say what it becomes on a phone (a list with the two facts that matter, or a scrolling table with its first column fixed).
 - Source: NN/g, Cards; NN/g, Data Tables; USWDS, Card; Material Design 1, Cards

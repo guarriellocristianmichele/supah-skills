@@ -171,6 +171,41 @@ class Audit(unittest.TestCase):
                     self.assertIn(rule, RULES)
 
 
+class ScannerHits(unittest.TestCase):
+    """The scanner gives candidates for two of the rules; the audit judges them once (issue #110)."""
+
+    HITS = ("nested-cards", "table-as-cards")
+
+    def test_a_hit_that_is_a_defect_is_the_finding_and_fills_the_answer(self):
+        hits = section(design("USABILITY.md"), "Scanner hits")
+        for rule in self.HITS:
+            self.assertIn("`%s`" % rule, hits)
+        self.assertIn("`Hit: <rule> · <match>`", hits)
+        self.assertIn("no `usability ·` finding for the same place", hits)
+        self.assertIn("`defect`", hits)
+        self.assertIn("keep line", hits)
+
+    def test_what_the_scanner_does_not_follow_stays_with_judgment(self):
+        hits = section(design("USABILITY.md"), "Scanner hits")
+        self.assertIn("in another file", hits)
+        self.assertIn("Filament", hits)
+
+    def test_the_audits_brief_merge_and_report_take_the_hits_once(self):
+        brief = next(line for line in step(5, "Judge by surface").splitlines() if line.strip().startswith("> Usability:"))
+        for text in (brief, step(7, "Merge"), step(9, "Report")):
+            self.assertRegex(text, "scanner hit")
+        self.assertIn("Scanner hits", brief)
+        self.assertIn("already has its finding", step(7, "Merge"))
+
+    def test_the_rule_says_that_three_values_are_this_projects_choice(self):
+        self.assertRegex(usability_rules()["table-as-cards"]["Threshold"], "three short values.*this project's choice")
+
+    def test_the_scanner_help_names_the_category_and_its_limits(self):
+        help_text = " ".join(doc("skills", "ai-slop-design", "scripts", "designscan.py").split('"""')[1].split())
+        for part in self.HITS + ("within one file", "three short values"):
+            self.assertIn(part, help_text)
+
+
 class Pointers(unittest.TestCase):
     def test_reflexes_names_the_usability_rules_in_one_line(self):
         lines = [line for line in design("REFLEXES.md").splitlines() if "USABILITY.md" in line]

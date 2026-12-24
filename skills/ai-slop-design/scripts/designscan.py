@@ -17,12 +17,13 @@
       route could be read. Routes come from the place of files, or from the table the code declares
       (Vue Router). Nothing of the project is run. Routes that show one page are one unit, with all of
       them in its routes; unread_routes lists each declared route that could not be read, with file,
-      line and reason, and what only it reaches is in the shared unit, under unreached. Imports are followed through the path aliases of tsconfig.json or jsconfig.json too,
-      and of a config it extends inside ROOT. Every frontend file is in exactly one unit; a plain PHP
-      file is listed only when it has markup, a UI class (Filament, Livewire, a view component) or a
-      hit. With --out the JSON goes to FILE and one line is printed: surfaces, shared units, frontend
-      files, the framework, the routes not read and the unread formats. Those views are in no unit:
-      unread counts them by extension, unread_files lists them.
+      line and reason, and what only it reaches is in the shared unit, under unreached. Imports are
+      followed through the path aliases of tsconfig.json or jsconfig.json too, and of a config it
+      extends inside ROOT. Every frontend file is in exactly one unit; a plain PHP file is listed only
+      when it has markup, a UI class (Filament, Livewire, a view component) or a hit. With --out the
+      JSON goes to FILE and one line is printed: surfaces, shared units, frontend files, the framework,
+      the routes not read and the unread formats. Those views are in no unit: unread counts them by
+      extension, unread_files lists them.
   designscan.py --surfaces INVENTORY --out HITS [--keep FILE]
       Scan every file of the inventory in one run, write the results grouped by unit to HITS
       and print a summary per unit, the unread formats and the duplication groups. A report, not a
@@ -33,8 +34,8 @@
       HITS records the commit and, as dirty, the scanned files with uncommitted changes.
   designscan.py hits HITS [UNIT]
       The summary again, or one unit's results as JSON without its duplication hits. A route
-      unit is found by any of its routes, without its leading slash too (pricing for /pricing), and through Git Bash's
-      rewrite of /pricing into C:/Program Files/Git/pricing.
+      unit is found by any of its routes, without the leading slash too (pricing for /pricing), and
+      through Git Bash's rewrite of /pricing into C:/Program Files/Git/pricing.
   designscan.py system [PATH] [--json]
       The design system PATH is compared with: the nearest shared component folder above it
       (components.json's ui alias, else components/ui and its usual places), each role's components

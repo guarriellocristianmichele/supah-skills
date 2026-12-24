@@ -49,23 +49,25 @@ def flat_routes(top, app, folder, ignored=()):
 
 def _nested(files):
     """The Flats of {route name: file}. A route is inside the one with the longest name that its own starts with."""
-    paths, indexes, children = {}, set(), {None: []}
-    kept = {}  # an address, and whether it is an index route's -> the name that has it first
+    paths, indexes, taken, children = {}, set(), set(), {None: []}
+    kept = set()  # the addresses that have a file, and whether it is an index route's
     for name in sorted(files, key=len, reverse=True):
         segments = _segments(name)
-        index = segments[-1:] == [("_index", "_index")]
-        if index:
+        if segments[-1:] == [("_index", "_index")]:
             indexes.add(name)
-        paths[name] = path = "/".join(_shown(segments[:-1] if index else segments))
-        if (path or index) and (index or not name.split(".")[-1].startswith("_")):  # layouts may share an address
-            kept.setdefault((path, index), name)
-        children.setdefault(next((name[:i] for i in range(len(name) - 1, 0, -1) if name[i] == "." and name[:i] in files), None),
-                            []).append(name)
+            segments.pop()
+        paths[name] = path = "/".join(_shown(segments))
+        address = path, name in indexes
+        if name in indexes or path and not name.split(".")[-1].startswith("_"):  # layouts may share an address
+            if address in kept:
+                taken.add(name)
+            kept.add(address)
+        above = next((name[:i] for i in range(len(name) - 1, 0, -1) if name[i] == "." and name[:i] in files), None)
+        children.setdefault(above, []).append(name)
 
     def flat(name, above):
         path = paths[name]
-        index = name in indexes
-        return Flat(files[name], path[len(above):].strip("/") or None, index, kept.get((path, index), name) != name,
+        return Flat(files[name], path[len(above):].strip("/") or None, name in indexes, name in taken,
                     [flat(child, path) for child in children.get(name, ())])
     return [flat(name, "") for name in children[None]]
 

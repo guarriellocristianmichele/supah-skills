@@ -16,9 +16,9 @@
       its files import too), each route with the files only it reaches, the shared unit (files
       reached by several routes or by none), or units by directory when not one route could be read.
       Routes come from the place of files, or from the table the code declares (Vue Router, React
-      Router's route objects and <Route> elements, Angular). Nothing of the project is run. Routes
-      that show one page are one unit, with all of them in its routes; unread_routes lists each
-      declared route that could not be read, with file, line and reason, and what only it reaches is
+      Router's routes.ts, route objects and <Route> elements, Angular). Nothing of the project is
+      run. Routes that show one page are one unit, with all of them in its routes; unread_routes
+      lists each declared route that could not be read, with file, line and reason, and what only it reaches is
       in the shared unit, under unreached. Imports are followed through the path aliases of
       tsconfig.json or jsconfig.json too, of a config it extends or refers to inside ROOT, and of
       package.json's imports. An Angular component reaches its template, its styles and the components

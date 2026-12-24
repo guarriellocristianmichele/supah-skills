@@ -1,10 +1,11 @@
 """JavaScript and TypeScript values for the route readers: literals, calls, imports and exports. Stdlib only.
 
 A reader asks two things. A Module is one file: uses() finds the calls it makes to a function of a package, calls()
-those to a function or a method by its name, decorated() and of_type() what a decorator or a type is given to, and imports()
-the files it names. Sources is the project: it follows a node to the value it stands for, through constants, enums,
-object literals, functions that only return a value, imports and re-exports. Nothing is run and nothing is guessed: what cannot be told from the source stays a node that is no string,
-no array and no object. No framework is known here.
+those to a function or a method by its name, decorated() and of_type() what a decorator or a type is given to, and
+imports() the files it names. Sources is the project: it follows a node to the value it stands for, through constants,
+enums, object literals, functions that only return a value, imports and re-exports. Nothing is run and nothing is
+guessed: what cannot be told from the source stays a node that is no string, no array and no object. No framework is
+known here.
 
 A file that is not valid JavaScript is read as far as it goes. Reading is bounded: nested expressions by MAX_DEPTH, the
 whole project by MAX_STEPS, so a hostile file ends in a value that is not known, not in a crash or a long wait.
@@ -850,7 +851,7 @@ class Sources:
     def __init__(self, read, resolve):
         self.read, self.resolve = read, resolve
         self.modules, self.steps, self.asked = {}, 0, []
-        self.barrels = {}  # file -> what _starred() found
+        self.barrels, self.holders = {}, {}  # file -> what _starred() found, (file, export) -> what _holder() found
         self.pushes = {}  # file -> [(what a push in it adds to, the values it adds)]
         self.crossed = set()  # (file, the file an import of it led to) for each import followed
 
@@ -895,18 +896,22 @@ class Sources:
         if path and (module is None or not module.exports and not module.stars):
             self.crossed.add((at.path, path))
             return At(path, None)
-        starred = self._starred(path) if path and node.name != "default" else {path: at.path} if path else {}
-        for file in starred:
-            its = self.module(file)
-            value = its and its.export(node.name)
-            if value:
-                found = At(file, value)
-                while file != path:
-                    self.crossed.add((starred[file], file))
-                    file = starred[file]
-                self.crossed.add((at.path, path))
-                return found
-        return At(at.path, Missing(node.start, node.end, node.source))
+        file = path and self._holder(path, node.name)
+        if not file:
+            return At(at.path, Missing(node.start, node.end, node.source))
+        found = At(file, self.module(file).export(node.name))
+        while file != path:
+            self.crossed.add((self.barrels[path][file], file))
+            file = self.barrels[path][file]
+        self.crossed.add((at.path, path))
+        return found
+
+    def _holder(self, path, name):
+        """The file that holds an export of path: itself, or one it gives on with `export *`. None when none does."""
+        if (path, name) not in self.holders:
+            files = [path] if name == "default" else self._starred(path)
+            self.holders[path, name] = next((f for f in files if (m := self.module(f)) and m.export(name)), None)
+        return self.holders[path, name]
 
     def _starred(self, path):
         """{file: the one that gives on its exports with `export *`} of a barrel and all it gives on, itself first."""

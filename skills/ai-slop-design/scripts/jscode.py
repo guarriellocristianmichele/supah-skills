@@ -138,6 +138,22 @@ class Module:
                 found.append(self._string(token))
         return found
 
+    def texts(self, start, end):
+        """The strings in the code between two positions, in order: a String, or a Concat for one put together."""
+        i, last = (bisect.bisect_left(self.tokens, pos, key=lambda t: t.start) for pos in (start, end))
+        found = []
+        while i < last:
+            if self.kind(i) != "string" and self.word(i) != "`":
+                i += 1
+                continue
+            node, i = self._primary(i, last)
+            parts = [node]
+            while i < last and self.word(i) == "+":
+                node, i = self._operand(i + 1, last)
+                parts.append(node)
+            found.append(parts[0] if len(parts) == 1 else Concat(parts[0].start, node.end, parts))
+        return [node for node in found if isinstance(node, (String, Concat))]
+
     def value(self, name, pos):
         """What a name used at pos holds: a node, or None when the file does not say."""
         scope = self._bound(name, pos)

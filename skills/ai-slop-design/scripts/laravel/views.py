@@ -3,9 +3,9 @@ from collections import namedtuple
 
 from laravel.app import UNKNOWN, Values, union
 from laravel.handlers import argument, calls
-from laravel.returns import returned
+from laravel.returns import COMPONENT, INERTIA, SAME, component, returned
 
-# The Values of the views a route shows. parts: those its handler puts into them.
+# The Values of the views a route shows, a page of Inertia behind COMPONENT. parts: those its handler puts into them.
 Shown = namedtuple("Shown", "pages parts")
 
 FOLDER = "resources/views/"
@@ -32,7 +32,7 @@ def shown(app, body, of_error=False):
     if not pages:  # what it returns is not followed: the views that it names tell
         return Shown(union(named) if named else UNKNOWN, NOTHING)
     pages = union(pages)
-    parts = tuple(name for name in union(named).strings if name not in pages.strings)
+    parts = tuple(name for name in union(named).strings if name not in pages.strings and not name.startswith(COMPONENT))
     return Shown(pages, Values(parts, True))
 
 
@@ -41,7 +41,7 @@ def _of_error(name):
 
 
 def _named(app, body):
-    """The Values of every view that the code of a Body names."""
+    """The Values of every view that the code of a Body names, a page of Inertia behind COMPONENT."""
     for call in calls(app, body):
         name, after = call.name.lower(), call.after
         helper = after.name.lower() if after and after.on is None and not after.arguments else FACADES.get(call.on)
@@ -50,6 +50,9 @@ def _named(app, body):
             expr = argument(call.arguments, 0, "views" if name == "first" else "view")
             if expr:
                 yield call.scope.strings(expr)
+        elif call.arguments and (name == "inertia" and call.on is None or
+                                 name == "render" and (SAME.get(call.on, call.on) == INERTIA or helper == "inertia")):
+            yield component(call.arguments, call.scope)
 
 
 def template(name, files):

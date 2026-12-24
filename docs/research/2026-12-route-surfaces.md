@@ -53,7 +53,25 @@ Measured from 2026-12-24 for ADR 0030 and issue #118. Each reader of `designscan
 - Monica was read by hand only in `routes/auth.php` and `routes/administrator.php`, 31 pages, all as in the inventory. The 181 pages of `routes/web.php` were not compared with anything.
 - Where the hand-read table and the inventory differ on purpose: a view in `errors/` is no page unless the fallback route shows it (seven routes of Firefly III name one next to their page or their download), and a view rendered to a string inside another page is a file of that surface, not an entry (two routes).
 - Before, all three went by directory: 61, 101 and 77 units, none of them a page.
-- Layouts, includes and Blade components are not followed yet, so 590 of 698, 460 of 622 and 426 of 594 files are in `shared`.
+- These runs did not follow layouts, includes and Blade components, so 590 of 698, 460 of 622 and 426 of 594 files were in `shared`. The next section follows them.
 - The machine was doing other work during these runs, and the times of one command vary by up to 60%. Nearly all of the time is the scan of every PHP file for markup, which was there before.
 
 **Limits.** Routes that a package registers are not looked for: Fortify's and Passport's pages, or those a theme adds while the app runs (BookStack). View paths other than `resources/views`, set in `config/view.php`, are not read. A page that a package's class renders is a `dynamic page`.
+
+### Blade templates, components and entry files
+
+The same three apps with what a page's template leads to, before (the readers of the table above) and after:
+
+| app | files | surfaces | `shared` before | after | `unreached` before | after | templates `unreached` | time before | after |
+|---|---|---|---|---|---|---|---|---|---|
+| BookStackApp/BookStack | 698 | 104 | 590 | 537 | 590 | 452 | 77 of 323 | 10.67 s | 11.25 s |
+| firefly-iii/firefly-iii | 622 | 161 | 460 | 395 | 458 | 215 | 118 of 346 | 9.06 s | 10.62 s |
+| monicahq/monica | 594 | 164 | 426 | 285 | 426 | 80 | 37 of 498 | 15.78 s | 17.22 s |
+
+- The time before is that of the release without readers of code, as in the other tables. Median of 3 runs after a warm-up, while the machine was doing other work: the times of one command vary by up to 50%.
+- **Checked.** A throwaway script with line patterns of its own followed the directives, the tags, the `view()` calls of the component classes and `@vite` from the pages of each surface, and compared the unit of every template and component class: 323, 384 and 507 files. Three differ, all in Firefly III and all on purpose: partials that a handler renders itself, which the script does not look for.
+- What is still `unreached` was looked through by name. In BookStack it is the script source, which its layout loads as a built file, and the sidebar blocks that a class picks while the app runs. In Firefly III it is the scripts of `public/v1`, the mails, the reports of a factory, the views of its form helper and the demo texts named after the route. In Monica it is the rows named by a computed string, the pages of errors and 22 classes with markup that a controller or a template uses.
+- Two component classes of Firefly III looked like misses, since a template names them. The tags are in a Blade comment.
+- In Monica the first view the handler of `/vaults/{vault}` returns is the timeline alone, for a request from a script, and the surface was named by that part. The page is now the view that holds the others, so `/vaults/{vault}` and `/vaults/{vault}/life-events/new`, which show one template, are one surface: 164 where the table above has 165.
+
+**Limits.** A name the code computes, `<x-dynamic-component>` included, leads nowhere. Neither do components and views registered under a name, a prefix or a folder of their own (`Blade::component`, `Blade::include`, `anonymousComponentPath`, `loadViewsFrom`), entry files given to `Vite::withEntryPoints`, a built file or one of `public/` named without a leading slash, and a view that a facade or a paginator's `links()` names; none of the three apps registers a component. A used class that shows nothing itself is not followed further.

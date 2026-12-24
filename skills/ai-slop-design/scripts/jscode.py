@@ -11,6 +11,7 @@ A file that is not valid JavaScript is read as far as it goes. Reading is bounde
 whole project by MAX_STEPS, so a hostile file ends in a value that is not known, not in a crash or a long wait.
 """
 import bisect
+import heapq
 import html
 import posixpath
 import re
@@ -101,6 +102,21 @@ def unescape(text):
     return ESCAPE.sub(character, text).encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace")
 
 
+def _innermost(scopes):
+    """(positions, scopes): from each position up to the next one, the scope that starts last of those around it, the first
+    in the list when several do, or None."""
+    starts, found, around = [], [], []  # around: a heap, the innermost on top
+    order = sorted(range(len(scopes)), key=lambda i: scopes[i][0], reverse=True)
+    for pos in sorted({edge for scope in scopes for edge in scope[:2]}):
+        while order and scopes[order[-1]][0] == pos:
+            heapq.heappush(around, (-pos, order.pop()))
+        while around and scopes[around[0][1]][1] <= pos:
+            heapq.heappop(around)
+        starts.append(pos)
+        found.append(scopes[around[0][1]] if around else None)
+    return starts, found
+
+
 class Module:
     """One file. text and line() place a node; the values a node leads to come from Sources."""
 
@@ -112,6 +128,7 @@ class Module:
         self.words = [t.text if t.kind in WORDS else "" for t in self.tokens]  # what word() gives, asked for all the time
         self.names = {}  # name -> [(start of its scope, end, what it holds)]: a token index, a node or None
         self.newlines = None  # where they are, once line() is asked
+        self.scopes = {}  # name -> its _innermost(), once all is declared
         self.exports, self.stars = {}, []  # name -> a token index or a node; the modules of `export * from`
         self.functions = {}  # the first token of each function's block -> its last
         self.assigned = {}  # name -> the places where it is given a value
@@ -247,7 +264,11 @@ class Module:
 
     def _bound(self, name, pos):
         """The innermost scope that binds a name used at pos, or None."""
-        return max((s for s in self.names.get(name, ()) if s[0] <= pos < s[1]), key=lambda s: s[0], default=None)
+        if name not in self.scopes:
+            self.scopes[name] = _innermost(self.names.get(name, ()))
+        starts, scopes = self.scopes[name]
+        i = bisect.bisect_right(starts, pos)
+        return scopes[i - 1] if i else None
 
     def export(self, name):
         return self._node(self.exports.get(name))

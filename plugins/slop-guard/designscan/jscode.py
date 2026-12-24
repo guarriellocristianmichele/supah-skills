@@ -1,9 +1,9 @@
 """JavaScript and TypeScript values for the route readers: literals, calls, imports and exports. Stdlib only.
 
 A reader asks two things. A Module is one file: uses() finds the calls it makes to a function of a package, calls()
-those to a function or a method by its name, and imports() the files it names. Sources is the project: it follows a node
-to the value it stands for, through constants, enums, object literals, functions that only return a value, imports and
-re-exports. Nothing is run and nothing is guessed: what cannot be told from the source stays a node that is no string,
+those to a function or a method by its name, decorated() and of_type() what a decorator or a type is given to, and imports()
+the files it names. Sources is the project: it follows a node to the value it stands for, through constants, enums,
+object literals, functions that only return a value, imports and re-exports. Nothing is run and nothing is guessed: what cannot be told from the source stays a node that is no string,
 no array and no object. No framework is known here.
 
 A file that is not valid JavaScript is read as far as it goes. Reading is bounded: nested expressions by MAX_DEPTH, the
@@ -136,6 +136,32 @@ class Module:
             before = i - 1 - (self.word(i - 1) == "(" and self.word(i - 2) in ("import", "require"))
             if token.kind == "string" and self.word(before) in ("from", "import", "require"):
                 found.append(self._string(token))
+        return found
+
+    def decorated(self, call):
+        """The class that a decorator stands before, `@Component({…}) export class A {}`, or None. call: the decorator's."""
+        i = bisect.bisect_left(self.tokens, call.end, key=lambda token: token.start)
+        while self.word(i) == "@":
+            i = self._chain(i + 1, len(self.tokens))[1]
+        while self.word(i) in ("export", "default", "declare", "abstract"):
+            i += 1
+        return self._node(i) if self.word(i) == "class" else None
+
+    def of_type(self, name):
+        """The values this file declares with the type name or an array of it, or gives it with `as` or `satisfies`."""
+        found = []
+        for i in (i for i in range(len(self.tokens)) if self.word(i) == name):
+            before, after = i - 1, i + 1
+            while self.word(before) in ("<", "Array", "ReadonlyArray", "readonly"):
+                before -= 1
+            while self.word(after) in ("[", "]", ">"):
+                after += 1
+            if self.word(before) == ":" and self.word(after) == "=":
+                found.append(self._node(after + 1))
+            elif self.word(before) in ("as", "satisfies"):
+                before -= 2 * (self.word(before - 1) == "const")
+                if self.word(before - 1) in ("]", "}") and before - 1 in self.pair:
+                    found.append(self._node(self.pair[before - 1]))
         return found
 
     def value(self, name, pos):

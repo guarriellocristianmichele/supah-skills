@@ -23,10 +23,10 @@ Unread = namedtuple("Unread", "route file line reason")
 # routes: [Route] in the order declared. layouts: {file: the names of the routes it is drawn around}.
 # edges: {file: {files}} it reaches with no import. unread: [Unread]. tables: {file: {files}} for a file that holds a route
 # table: all it reaches, in place of its imports. The pages it lists are left out, or a page that imports the router to
-# navigate would reach every other page.
+# navigate would reach every other page. So with a file that lists components for others to use, an Angular module.
 Found = namedtuple("Found", "routes layouts edges unread tables", defaults=((), {}, {}, (), {}))
 
-READERS = ("nextjs", "nuxt", "sveltekit", "astro", "react_router", "vue_router")  # the first that knows the project reads it
+READERS = ("nextjs", "nuxt", "sveltekit", "astro", "react_router", "vue_router", "angular")  # the first that knows the project reads it
 
 
 def reader_for(project):

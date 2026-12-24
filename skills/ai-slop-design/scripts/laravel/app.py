@@ -28,15 +28,10 @@ class App:
         self.root = root
         self._folders, self._sources = {}, {}
         self.constants = {}  # (the class asked, the one that holds it, name) -> the Values it was read as
-        composer = self._composer()
-        self.packages = _object(composer, "require").keys()  # the names of those the project depends on
+        composer = _json(self._read("composer.json"))
+        self._required = _object(composer, "require")
+        self.packages = self._required.keys()  # the names of those the project depends on
         self.psr4 = self._psr4(_object(_object(composer, "autoload"), "psr-4").items())
-
-    def _composer(self):
-        try:
-            return json.loads(self._read("composer.json"))
-        except (ValueError, RecursionError):
-            return {}
 
     def _read(self, path):
         """The text of a file, "" when there is none."""
@@ -48,6 +43,16 @@ class App:
         except OSError:
             pass
         return ""
+
+    def major(self, package):
+        """The major version of a package, as composer.json or else composer.lock has it, or None."""
+        found = set(re.findall(r"(?<![\d.])v?(\d{1,9})(?=[.\s|,*x]|$)", str(self._required.get(package, ""))[:200]))
+        if len(found) != 1:
+            locked = _json(self._read("composer.lock")).get("packages")
+            versions = [str(p.get("version")) for p in locked if isinstance(p, dict) and p.get("name") == package] \
+                if isinstance(locked, list) else []
+            found = {v.lstrip("v").partition(".")[0] for v in versions[:1]} or found
+        return max((int(v) for v in found if v.isdecimal()), default=None)
 
     def _psr4(self, declared):
         """[(namespace, its folders)], the longest namespace first."""
@@ -285,6 +290,15 @@ class Scope:
             return UNKNOWN
         below = values[0] if values else Values(("",), True)
         return Values(tuple("%s/%s/%s" % (ROOT, folder, s.lstrip("/")) for s in below.strings), below.whole)
+
+
+def _json(text):
+    """The object that JSON holds, empty when it holds none."""
+    try:
+        found = json.loads(text)
+    except (ValueError, RecursionError):
+        return {}
+    return found if isinstance(found, dict) else {}
 
 
 def _object(value, key):

@@ -55,9 +55,9 @@ def named(app, body, seen=None):
             yield component(call.arguments, call.scope)
 
 
-def template(name, files):
-    """The template of a view among files, the project's frontend files, or None."""
+def template(name, files, folder=FOLDER):
+    """The template of a view among files, the project's frontend files, or None. folder: where it lies."""
     if "::" in name:  # of a package
         return None
-    path = FOLDER + name.replace(".", "/")
+    path = folder + name.replace(".", "/")
     return next((path + ending for ending in ENDINGS if path + ending in files), None)

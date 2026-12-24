@@ -1,8 +1,9 @@
-"""Laravel: the routes its route files declare, each with the Blade templates or the page of Inertia its handler shows,
+"""Laravel: the routes its route files declare, each with the Blade templates, the page of Inertia or the component of Livewire that it shows,
 and what those lead to. What the source says is read by the laravel package; here it becomes a Found. Stdlib only."""
 from laravel import routing, views
-from laravel.app import App
+from laravel.app import App, Values
 from laravel.inertia import Pages
+from laravel.livewire import Livewire
 from laravel.reach import Reach
 from laravel.returns import COMPONENT, component
 from routes import Found, Route, Unread
@@ -16,11 +17,11 @@ def uses(project):
 
 def read(project):
     app, files = App(project.root), set(project.files)
-    inertia = Pages(app, project)
+    inertia, livewire = Pages(app, project), Livewire(app, files)
     shown, unread = [], []
     named = []  # (Declared, its pages, those beside them, the reasons why some are not read)
     for route in routing.read(app):
-        shows = _templates(app, files, inertia, route)
+        shows = _templates(app, livewire, inertia, route)
         if shows:
             named.append((route, *(shows if route.path is not None else ([], [], ["dynamic path"]))))
     names = routing.names(route for route, *_ in named)
@@ -29,7 +30,7 @@ def read(project):
         if pages:
             shown.append((Route(name, pages, route.file, route.line), beside))
         unread += [Unread(name, route.file, route.line, reason) for reason in reasons]
-    edges = Reach(app, project.files).edges(project.read) if shown else {}
+    edges = Reach(app, project.files, livewire).edges(project.read) if shown else {}
     found = [route._replace(pages=_whole_first(route.pages, edges)) for route, _ in shown]
     for route, (_, beside) in zip(found, shown):
         edges.setdefault(route.pages[0], set()).update(beside)
@@ -56,16 +57,21 @@ def _held(page, edges):
     return seen
 
 
-def _templates(app, files, inertia, route):
-    """(the templates and the pages of Inertia a route shows, the templates that its handler puts into them, the reasons
-    why some are not read), or None for a route that shows no page."""
+def _templates(app, livewire, inertia, route):
+    """(the templates and the pages of Inertia a route shows, the files that its handler puts into them or around them,
+    the reasons why some are not read), or None for a route that shows no page."""
     handler = route.handler
+    if handler and route.verb in ("livewire", "route"):
+        return livewire.pages(handler.scope.values(handler.view))
     if isinstance(handler, routing.Shows):
         shown = views.Shown(component([handler.view], handler.scope) if route.verb == "inertia" else
                             handler.scope.values(handler.view), views.NOTHING)
     else:
         body = handler.body if isinstance(handler, routing.Closure) else handler and routing.find(app, handler)
         if not body:
+            cls = isinstance(handler, routing.Method) and routing.first(app, handler.classes)
+            if cls and handler.name == "__invoke" and livewire.is_component(cls):
+                return livewire.pages(Values((cls.name,), True))
             return [], [], ["handler not found"]
         shown = views.shown(app, body, of_error=route.verb == "fallback")
     if shown is None:
@@ -73,10 +79,10 @@ def _templates(app, files, inertia, route):
     pages, reasons = {}, {} if shown.pages.whole else {"dynamic page": None}  # dicts for their order
     for name in shown.pages.strings:
         file, reason = inertia.page(name[len(COMPONENT):]) if name.startswith(COMPONENT) else \
-            (views.template(name, files), "page not found")
+            (livewire.view(name), "page not found")
         if file:
             pages[file] = None
         else:
             reasons[reason] = None
-    beside = [views.template(name, files) for name in shown.parts.strings]
+    beside = [livewire.view(name) for name in shown.parts.strings]
     return list(pages), [f for f in beside if f and f not in pages], list(reasons)

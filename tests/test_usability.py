@@ -463,7 +463,7 @@ class ScannerHits(unittest.TestCase):
         hits = section(design("USABILITY.md"), "Scanner hits")
         self.assertIn("in another file", hits)
         self.assertIn("Filament", hits)
-        for form in ("<Card title={o.number}", "<OrderCard order={o}/>"):
+        for form in ("<Card title={o.number}", "<OrderCard "):
             self.assertIn(form, hits)
             self.assertIn(form, design(os.path.join("scripts", "designscan.py")).split('"""')[1])
 

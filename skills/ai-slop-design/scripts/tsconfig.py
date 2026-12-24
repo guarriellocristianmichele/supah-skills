@@ -75,7 +75,7 @@ def _references(root, name):
     for reference in references if isinstance(references, list) else []:
         path = reference.get("path") if isinstance(reference, dict) else None
         if isinstance(path, str):
-            path = path if path.startswith((".", "/")) else "./" + path
+            path = path if path.startswith((".", "/", "\\")) else "./" + path
             file = _extended(root, "", path) or _extended(root, "", path + "/tsconfig.json")
             if file:
                 yield file
@@ -86,6 +86,8 @@ def _extended(root, folder, extends):
     if not isinstance(extends, str) or not extends.startswith(("./", "../")):
         return None
     file = posixpath.normpath(posixpath.join(folder, extends.replace("\\", "/")))
+    if file.startswith("/") or ":" in file:  # a host or a drive: refused before the disk is asked, which could call the host
+        return None
     if any(part.startswith(".") or part == "node_modules" for part in file.split("/")[:-1]):  # `..` too: out of the root
         return None
     return next((f for f in (file, file + ".json") if _is_file_in(root, os.path.join(root, f))), None)

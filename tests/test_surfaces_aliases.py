@@ -1,4 +1,5 @@
 """The inventory follows the path aliases of a project's tsconfig or jsconfig. Run: python -m unittest discover -s tests"""
+import json
 import os
 import unittest
 
@@ -113,6 +114,17 @@ class ConfigAliases(SurfacesProject):
         self.assertEqual(self.units({**web, **outside, "web/tsconfig.json": config % ""}, "web"), below(NOT_FOUND))
         own = ', "compilerOptions": {"paths": {"@app/*": ["./src/*"]}}'
         self.assertEqual(self.units({**web, **outside, "web/tsconfig.json": config % own}, "web"), below(FOUND))
+
+    def test_a_config_named_by_a_whole_path_is_not_followed(self):
+        # not even one in the root: a path with a drive or a host is refused before the disk or the network is asked
+        project = self.folder({**NEXT, "app.json": '{"compilerOptions": {"paths": {"@app/*": ["./src/*"]}}}'})
+        whole = os.path.join(project, "app.json")
+        for path in (whole, whole.replace("\\", "/"), "./" + whole, "//localhost/share/app.json", "\\\\localhost\\share\\app.json"):
+            for config in ({"references": [{"path": path}]}, {"extends": path}):
+                with self.subTest(config=config):
+                    with open(os.path.join(project, "tsconfig.json"), "w", encoding="utf-8") as f:
+                        json.dump(config, f)
+                    self.assertEqual(self.units(project), NOT_FOUND)
 
     def test_a_link_out_of_the_root_is_not_followed(self):
         outside = self.folder({"base.json": '{"compilerOptions": {"paths": {"@app/*": ["./src/*"]}}}'})

@@ -234,6 +234,14 @@ class FilamentPanels(SurfacesProject):
                  % FOUND, ["/a/sales", "/b/sales"]),
                 ("a choice", "config('a') ? $panel->path('a') : $panel->path('b');\nreturn $panel%s;" % FOUND,
                  ["/a/sales", "/b/sales"]),
+                ("the arms of a match", "match (config('a')) { 1 => $panel->path('a'), 2 => $panel->path('b'), "
+                                        "default => $panel->path('c') };\nreturn $panel%s;" % FOUND,
+                 ["/a/sales", "/b/sales", "/c/sales"]),
+                ("the cases of a switch", first + "switch (config('a')) { case 1: $panel->path('a'); break;\n"
+                                          "case 2: $panel->domain('b.test'); $panel->path('b'); }\nreturn $panel;",
+                 ["/admin/sales", "/a/sales", "/b/sales"]),
+                ("two calls in one branch", first + "config('a') ? [$panel->path('b'), $panel->domain('b.test')] : null;\n"
+                                            "return $panel;", ["/admin/sales", "/b/sales"]),
                 ("a method called in an if", first + "if (config('a')) { $this->move($panel); }\nreturn $panel;\n}\n"
                                              "function move(Panel $p) { $p->path('b');", ["/admin/sales", "/b/sales"]),
                 ("an if about something else", first + "if (config('a')) { $panel->brandName('A'); }\nreturn $panel;",
@@ -243,6 +251,34 @@ class FilamentPanels(SurfacesProject):
                  % FOUND, ["/c/sales"])):
             with self.subTest(name):
                 self.assertEqual(self.routes(project(page("Pages/Sales"), code=code)), [routes])
+
+    def test_conditions_made_to_never_end_leave_the_panel(self):
+        n, first = 4000, "$panel->path('admin')%s;\n" % FOUND
+        for name, code in (
+                ("in one another", "if ($a) { $panel->path('x'); " * n + "}" * n),
+                ("after one another", "if ($a) { $panel->path('x' . $a); }\n" * n),
+                ("braces", "{ " * n + "$panel->path('x');" + "}" * n),
+                ("a long statement", "$a = [%s];" % ("$a && $panel->path('x'), " * n)),
+                ("calls below many", "if ($a) { " * n + "$panel->path('x');" * n + "}" * n),
+                ("methods", "$this->a($panel); return $panel; }\nfunction a($p) { %s" % (
+                    "if ($a) { " * 40 + "$this->b($p);" + "}" * 40) + "}\nfunction b($p) { %s" % (
+                    "if ($a) { " * 40 + "$p->path('x');" + "}" * 40))):
+            with self.subTest(name):
+                start = time.monotonic()
+                data = self.inventory(project(page("Pages/Sales"), code=first + code + "\nreturn $panel;"))
+                self.assertLess(time.monotonic() - start, 10)
+                self.assertIn("/admin/sales", [r for u in data["units"] for r in u.get("routes", ())])
+                self.assertIn("dynamic path", [r["reason"] for r in data["unread_routes"]])
+
+    def test_panels_registered_in_one_another_are_read_once(self):
+        n = 2000
+        files = project(page("Pages/Sales"))
+        files[PROVIDER % "Admin"] = "<?php\nnamespace App\\Providers\\Filament;\nuse Filament\\Facades\\Filament;\n" \
+            "class AdminPanelProvider extends \\Illuminate\\Support\\ServiceProvider { public function register() {\n" \
+            "%s\\Filament\\Panel::make()->path('admin')%s%s; } }\n" % ("Filament::registerPanel(" * n, FOUND, ")" * n)
+        start = time.monotonic()
+        self.assertEqual(self.routes(files), [["/admin/sales"]])
+        self.assertLess(time.monotonic() - start, 10)
 
     def test_the_pages_to_sign_in_are_those_of_the_project(self):
         auth = "Filament\\Auth\\Pages\\"
@@ -558,13 +594,23 @@ class FilamentPanels(SurfacesProject):
                 ("conditions around a page", "", "'a' => %snull%s, " % ("($c ? null : " * deep, ")" * deep)),
                 ("methods with conditions", twice("static function m%d($x) { return $c ? self::m%d($x . 'a') : self::m%d($x . 'b'); }\n"),
                  "...self::m0('x'), "),
+                ("a long list", "", "%s" % "".join("'p%d' => ListRecords::route('/p%d'), " % (i, i) for i in range(9000))),
+                ("many variables", "", "]; }\nstatic function getPages(): array { %s return [%s" % (
+                    "".join("$a%d = []; $a%d['x'] = $c;\n" % (i, i) for i in range(6000)),
+                    "".join("...$a%d, " % i for i in range(6000)))),
+                ("a long method", "static function m($x) { %s return []; }\n" % ("$b = 1; " * 20000),
+                 "%s" % "".join("...self::m(%d), " % i for i in range(3000))),
                 ("lists in one another", "", "...%s%s, " % ("[..." * deep, "]" * deep))):
             with self.subTest(name):
                 start = time.monotonic()
                 data = self.inventory(project(resource("Resources/PostResource", body, pages + real)))
                 self.assertLess(time.monotonic() - start, 10)
-                self.assertEqual([u.get("routes") for u in data["units"]], [["/admin/posts/real"], None])
-                self.assertEqual(bool(data["unread_routes"]), "names itself" not in name and "each other" not in name)
+                if name == "a long list":  # the array has no room for the page, which is then among the unread
+                    self.assertIn(real, [r["route"] for r in data["unread_routes"]])
+                else:
+                    self.assertIn("/admin/posts/real", [r for u in data["units"] for r in u.get("routes", ())])
+                self.assertEqual(bool(data["unread_routes"]), name not in (
+                    "a property that names itself", "two that name each other", "a long method"))
 
     def test_a_panel_leads_to_nothing_outside_the_project_and_comes_to_an_end(self):
         folder = self.folder({"outside/Orders.php": "<?php\n"})

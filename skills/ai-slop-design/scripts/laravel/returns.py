@@ -5,6 +5,7 @@ A returned call is followed into the class of the project it belongs to when the
 call, the declared type of a property, a parameter or a method, `app(X::class)`.
 """
 from collections import namedtuple
+from functools import lru_cache
 
 from laravel.app import DEEPEST, Values, bare, branches, union
 from laravel.handlers import MOST_FOLLOWED, argument, called, own_method
@@ -327,12 +328,12 @@ def component(given, scope):
     return Values(tuple(COMPONENT + name for name in values.strings), values.whole)
 
 
+@lru_cache(None)
 def returned_exprs(code):
-    """The Exprs that a body returns, those of the functions in it left out."""
-    source, i, end = code.source, code.start, min(code.end, len(code.source.tokens))
+    """[the Exprs that a body returns], those of the functions in it left out."""
+    out, source, i, end = [], code.source, code.start, min(code.end, len(code.source.tokens))
     if source.text(i - 1) == "=>":  # of an arrow function
-        yield code
-        return
+        return [code]
     while i < end:
         word = source.text(i).lower()
         if source.tokens[i].kind != "name":
@@ -344,5 +345,6 @@ def returned_exprs(code):
             i = source.skip(source.find(i, end, "{"))
         else:
             if word == "return" and source.text(i - 1) not in MEMBER_OF:
-                yield source.expression(i + 1, end)
+                out.append(source.expression(i + 1, end))
             i += 1
+    return out

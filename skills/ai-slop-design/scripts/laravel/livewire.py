@@ -267,7 +267,7 @@ class Livewire:
             views_ = views.drawn(self.app, cls, "getView", "view").strings  # which a package's parent shows
             found = self.by_convention(cls) or next(filter(None, map(self.view, views_)), None)
             return ([found], []) if found else ([], ["page not found"])
-        exprs = list(returned_exprs(body.code))
+        exprs = returned_exprs(body.code)
         shown = views.shown(self.app, body, self.view, of_error=True)
         values = shown.pages if shown else union(map(body.scope.values, exprs))
         found = [self.view(name) for name in values.strings]

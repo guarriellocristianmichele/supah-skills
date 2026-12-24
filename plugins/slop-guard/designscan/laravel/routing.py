@@ -63,9 +63,12 @@ def within(app, scope, routes, prefix, domain):
 
 def registered(source):
     """[Expr] of the panels of Filament that the code of a provider registers itself: `Filament::registerPanel(…)`."""
-    return [given for i, token in enumerate(source.tokens)
-            if token.kind == "name" and token.text == "registerPanel" and source.text(i + 1) == "(" and
-            source.text(i - 1) in MEMBER_OF for given in source.arguments(i + 1)[:1]]
+    found = []
+    for i, token in enumerate(source.tokens):
+        if token.kind == "name" and token.text == "registerPanel" and source.text(i + 1) == "(" and \
+                source.text(i - 1) in MEMBER_OF and (not found or i >= found[-1].end):  # none that lies in another
+            found += source.arguments(i + 1)[:1]
+    return found
 
 
 def last_of(routes):
@@ -98,10 +101,9 @@ class _Reader:
             cls = next(iter(source.classes.values()), None)
             panel = cls and self.app.base(cls) == PANEL and cls.methods.get("panel")
             place, at = _Place(Scope(self.app, source, cls=cls), Group(), ()), 0
-            for panels in sorted([(panel.body.start, panel.body.end)] if panel and panel.body else [
-                    (expr.start, expr.end) for expr in registered(source)]):  # which filament.py reads
-                self.walk(place, at, panels[0], whole=True)
-                at = panels[1]
+            for made in [panel.body] if panel and panel.body else registered(source):  # which filament.py reads
+                self.walk(place, at, made.start, whole=True)
+                at = made.end
             self.walk(place, at, len(source.tokens), whole=True)
         files = [f for f in self.app.files("routes", ".php") if not _holds_no_page(f)]
         for file in sorted(files, key=lambda f: (f != "routes/web.php", f)):

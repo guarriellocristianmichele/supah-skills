@@ -14,6 +14,10 @@ Token = namedtuple("Token", "kind text pos pieces", defaults=(None,))
 Expr = namedtuple("Expr", "source start end")
 # name: without its $. default: an Expr, or None. types: as of a Method.
 Param = namedtuple("Param", "name default types")
+# Where a token stands. first: the start of its statement. question, colon, logic: the last `?`, `:` and `&&`, `||` or `??`
+# in it before the token, -1 for none. outer: the `{` around it, or -1. branch: the token before its `case`, or before its
+# arm of a `match`; None outside them.
+Level = namedtuple("Level", "first question colon logic outer branch", defaults=(-1, -1, -1, -1, None))
 # params: its Params. body: its Expr, None for an abstract one. owner: the Class it is written in. types: what it
 # returns, [the full name of a class, or a built-in type in lower case].
 Method = namedtuple("Method", "name params body owner types")
@@ -26,7 +30,7 @@ ESCAPE = re.compile(r"\\([\\'])")
 ESCAPE_DOUBLE = re.compile(r'\\([\\"$])')
 KINDS = ("class", "trait", "interface", "enum")
 MEMBER_OF = ("->", "?->", "::")
-MOST_STEPS = 2000  # tokens and brackets, from one to the start of what it stands in
+MOST_CONDITIONS = 50  # that a token stands under, and blocks around it
 ASSIGNS = ("=", ".=", "??=", "+=", "-=", "*=", "/=", "%=")
 MODIFIERS = ("public", "protected", "private", "readonly", "var", "final", "abstract")
 BUILT_IN = ("void", "never", "null", "bool", "false", "true", "int", "float", "string", "array", "iterable", "callable",
@@ -121,36 +125,59 @@ class Source:
 
     def conditions(self, start, i):
         """The conditions that the token at i stands under in a body that starts at start, the outermost first: [(the
-        place of its branch, True for a branch that is taken when no other is)]. A token too far from the start of its
-        statement counts as one under a condition."""
-        out, steps = [], 0
-        while i >= start:
-            j, marks = i, set()
-            while j > start and self.text(j - 1) not in (";", "{", "}"):
-                steps += 1
-                if steps > MOST_STEPS:
-                    return [(i, False)] + out[::-1]
-                j = self.opener.get(j - 1, j - 1)
-                marks.add(self.text(j).lower())
-            word = self.text(j).lower()
-            if "?" in marks or not marks.isdisjoint(("&&", "||", "??", "match")):
-                out.append((i, "?" in marks and ":" in marks))
-            elif word in ("if", "elseif", "else", "for", "foreach", "while", "switch", "catch"):
-                out.append((j, word == "else" and self.text(j + 1).lower() != "if"))
-            i, steps = self._around.get(j, -1), steps + 1
-        return out[::-1]
+        place of its branch, True for a branch that is taken when no other is)]. None for more than MOST_CONDITIONS."""
+        out = []
+        for _ in range(MOST_CONDITIONS):
+            if i < start:
+                return out[::-1]
+            level = self._levels[i]
+            first = max(level.first, start)
+            word = self.text(first).lower()
+            if level.question >= first:
+                out.append((max(level.question, level.colon), level.colon > level.question))
+            elif level.logic >= first:
+                out.append((level.logic, False))
+            if word in ("if", "elseif", "else", "for", "foreach", "while", "catch"):
+                out.append((first, word == "else" and self.text(first + 1).lower() != "if"))
+            if level.branch is not None and level.outer >= start:
+                out.append((level.branch, self.text(level.branch + 1).lower() == "default"))
+            i = level.outer
+        return None
 
     @cached_property
-    def _around(self):
-        """{the index of a token: that of the bracket it stands in}, for those in one."""
-        found, open_ = {}, []
-        for i in range(len(self.tokens)):
-            if open_ and self.closer[open_[-1]] == i:
-                open_.pop()
-            if open_:
-                found[i] = open_[-1]
+    def _levels(self):
+        """[the Level of each token]."""
+        def head(i):  # the word before the parentheses before a `{`
+            return self.text(self.opener.get(i - 1, 0) - 1).lower()
+
+        found, level, open_ = [], Level(0), [(-1, None)]  # open_: the brackets around, each with the Level outside it
+        for i, token in enumerate(self.tokens):
+            text = token.text.lower() if token.kind in ("op", "name") else ""
+            if i in self.opener:
+                level = open_.pop()[1]
+            direct = level.branch is not None and open_[-1][0] == level.outer  # in no other bracket of a branch
+            if direct and text in ("case", "default"):
+                level = level._replace(branch=i - 1)
+            found.append(level)
             if i in self.closer:
-                open_.append(i)
+                open_.append((i, level))
+                if text == "{":
+                    level = Level(i + 1, outer=i, branch=i if head(i) in ("match", "switch") else None)
+            elif text in (";", "}"):
+                level = Level(i + 1, outer=level.outer, branch=level.branch)
+            elif direct and text == "," and head(level.outer) == "match":
+                level = Level(i + 1, outer=level.outer, branch=i)
+            elif text in ("?", ":", "&&", "||", "??"):
+                level = level._replace(**{{"?": "question", ":": "colon"}.get(text, "logic"): i})
+        return found
+
+    @cached_property
+    def indexed(self):
+        """{the name of a variable: the places where the code goes on with a `[`}."""
+        found = {}
+        for i, token in enumerate(self.tokens):
+            if token.kind == "var" and self.text(i + 1) == "[":
+                found.setdefault(token.text, []).append(i)
         return found
 
     def split(self, start, end, separator=","):

@@ -1,6 +1,8 @@
 """The pages that getPages() of a Filament resource lists: what its array holds, followed through variables, methods of
 the project and the functions that put arrays together. A part that cannot be read is told, never left out. Stdlib only.
 """
+import bisect
+import itertools
 from collections import namedtuple
 
 from laravel.app import DEEPEST, Budget, bare, branches
@@ -16,6 +18,7 @@ RESOURCE = "Filament\\Resources\\Resource"  # its getPages() lists none
 ARR = "Illuminate\\Support\\Arr"
 MERGES = ("array_merge", "array_replace")
 MOST_READ = 5000  # expressions, for one entry of the list
+MOST_LISTED = 500  # entries of one array
 
 # In the methods below an array is {(the key of an entry or None, a Listed): False for one that is there under a condition}.
 
@@ -27,7 +30,7 @@ def pages(app, cls):
     if not body:
         return ([], []) if app.base(cls) == RESOURCE else None
     listing = _Listing(app)
-    found = listing.either(returned_exprs(body.code), body)
+    found = listing.returned(body)
     return list(dict.fromkeys(page for _, page in found)), list(listing.missed)
 
 
@@ -57,8 +60,25 @@ class _Listing:
 
     def either(self, exprs, body):
         """The array that one of several expressions gives."""
-        arrays = [self.read(expr, body) for expr in exprs]
-        return arrays[0] if len(arrays) == 1 else {entry: False for array in arrays for entry in array}
+        return self.any((expr, self.read(expr, body)) for expr in exprs)
+
+    def any(self, arrays):
+        """The array that one of several is, each given with its Expr."""
+        out, (_, only) = {}, next(arrays, (None, {}))
+        for n, (expr, array) in enumerate(arrays):
+            out = self.over(out if n else dict.fromkeys(only, False), dict.fromkeys(array, False), expr)
+        return out or only
+
+    def over(self, array, more, expr, first=False):
+        """An array with the entries of another after its own, which replace those of the same key. first: its own win.
+        expr: gives the other, and is missed when the array has no room for it."""
+        if len(array) + len(more) > MOST_LISTED:
+            self.miss(expr)
+            return array
+        winner, loser = (array, more) if first else (more, array)
+        taken = {key for (key, _), sure in winner.items() if sure and key is not None}
+        kept = {entry: sure for entry, sure in loser.items() if entry[0] not in taken}
+        return {**array, **kept} if first else {**kept, **more}
 
     def read(self, expr, body):
         """The array that an expression in a Body gives."""
@@ -74,7 +94,7 @@ class _Listing:
         if len(sides) > 1:  # the first one with a key wins
             out = {}
             for side in reversed(sides):
-                out = _over(self.read(side, body), out, first=True)
+                out = self.over(self.read(side, body), out, side, first=True)
             return out
         literal = a + (word == "array")
         if text(literal) in ("[", "(") and source.skip(literal) == b:
@@ -88,7 +108,7 @@ class _Listing:
             if word in MERGES:
                 out = {}
                 for each in given:
-                    out = _over(out, self.read(each, body))
+                    out = self.over(out, self.read(each, body), each)
                 return out
             same = word == "array_unique" and given or word == "array_filter" and len(given) == 1
             return self.read(given[0], body) if same else self.unknown(expr, body)
@@ -114,7 +134,7 @@ class _Listing:
             else:
                 key = body.scope.one(part._replace(end=arrow)) if arrow < part.end else None
                 more = self.page(key, part._replace(start=arrow + 1) if arrow < part.end else part, body)
-            out = _over(out, more)
+            out = self.over(out, more, part)
         return out
 
     def page(self, key, expr, body, sure=True):
@@ -126,7 +146,7 @@ class _Listing:
         source, a, b = bare(expr)
         conditional = branches(Expr(source, a, b))
         if conditional:
-            return {entry: False for each in conditional for entry in self.page(key, each, body)}
+            return self.any((each, self.page(key, each, body)) for each in conditional)
         if source.text(a).lower() == "null" and b - a == 1:
             return {}
         given = value_of(source.arguments(a + 3)) if source.text(a + 1) == "::" and source.text(a + 3) == "(" else None
@@ -143,22 +163,21 @@ class _Listing:
         out, values = {}, body.scope.assigned.get(name) or [None]
         for value in values:
             more = self.read(value, body) if value else self.miss(expr)
-            out = _over(out, more if len(values) == 1 else dict.fromkeys(more, False))
+            out = self.over(out, more if len(values) == 1 else dict.fromkeys(more, False), value or expr)
         return self.changed(name, out, body)
 
     def changed(self, name, out, body):
         """The array of a variable after each `$name['key'] = …` and `unset($name['key'])`."""
         source, start, end = body.code.source, body.code.start, min(body.code.end, len(body.code.source.tokens))
-        for i in range(start, end):
-            if source.text(i) != name or source.text(i + 1) != "[" or source.tokens[i].kind != "var":
-                continue
+        places = source.indexed.get(name, ())
+        for i in places[bisect.bisect_left(places, start):bisect.bisect_left(places, end)]:
             after = source.skip(i + 1)
             inner = Expr(source, i + 2, after - 1)
-            key = body.scope.one(inner) if inner.start < inner.end else None
+            key, sure = body.scope.one(inner) if inner.start < inner.end else None, source.conditions(start, i) == []
             if source.text(after) == "=":
-                sure = not source.conditions(start, i)
-                out = _over(out, self.page(key, source.expression(after + 1, end), body, sure))
-            elif source.text(i - 2).lower() == "unset" and not source.conditions(start, i):
+                value = source.expression(after + 1, end)
+                out = self.over(out, self.page(key, value, body, sure), value)
+            elif source.text(i - 2).lower() == "unset" and sure:
                 out = self.first(out, inner) if key is None else {e: sure for e, sure in out.items() if e[0] != key}
         return out
 
@@ -183,9 +202,12 @@ class _Listing:
         inner = called(self.app, cls, method, body.scope, given)
         key = (method.owner, method.name, tuple(sorted(inner.scope.names.items())))
         self.followed += 1
-        out = self.once(key, expr, self.either, list(returned_exprs(inner.code)), inner)
+        out = self.once(key, expr, self.returned, inner)
         self.followed -= 1
         return out
+
+    def returned(self, body):
+        return self.either(returned_exprs(body.code), body)
 
     def chosen(self, name, array, keys, expr):
         """The array that Arr::except or Arr::only leaves."""
@@ -195,8 +217,8 @@ class _Listing:
 
     def unknown(self, expr, body):
         """What is sure of an array that something else makes of the pages in an expression."""
-        given = [(call, value_of(call.arguments)) for call in calls(self.app, Body(body.scope, expr, ()))
-                 if call.name == "route" and call.on]
+        given = itertools.islice(((call, value_of(call.arguments)) for call in calls(
+            self.app, Body(body.scope, expr, ())) if call.name == "route" and call.on), MOST_LISTED)
         listed = {(None, Listed(call.scope.one(at), self.app.find(call.on), at)): False for call, at in given if at}
         return self.first(listed, expr)
 
@@ -208,11 +230,3 @@ class _Listing:
     def miss(self, expr):
         self.missed[expr] = None
         return {}
-
-
-def _over(array, more, first=False):
-    """An array with the entries of another after its own, which replace those of the same key. first: its own win."""
-    winner, loser = (array, more) if first else (more, array)
-    taken = {key for (key, _), sure in winner.items() if sure and key is not None}
-    kept = {entry: sure for entry, sure in loser.items() if entry[0] not in taken}
-    return {**array, **kept} if first else {**kept, **more}

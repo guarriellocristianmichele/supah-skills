@@ -46,7 +46,8 @@ def shown(app, body, find, of_error=False):
 def together(answers):
     """The Answer that several are for one route, each file and reason once."""
     pages, beside, reasons = (list(dict.fromkeys(itertools.chain(*parts))) for parts in zip(Answer(), *answers))
-    return Answer(pages, [file for file in beside if file not in pages], reasons)
+    own = set(pages)
+    return Answer(pages, [file for file in beside if file not in own], reasons)
 
 
 def _of_error(name):

@@ -4,6 +4,7 @@ import os
 import posixpath
 import re
 from collections import namedtuple
+from functools import lru_cache
 
 from inside import below, inside
 from laravel.php import MEMBER_OF, Expr, Source
@@ -422,6 +423,7 @@ def _colon(source, start, end):
     return end
 
 
+@lru_cache(None)
 def _assignments(source, start, end):
     """{variable: the Expr of each value it is given between start and end, None for one that is not read}."""
     out = {}

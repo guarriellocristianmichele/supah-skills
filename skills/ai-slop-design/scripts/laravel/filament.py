@@ -13,7 +13,7 @@ from collections import namedtuple
 from laravel import listing, routing
 from laravel.app import DEEPEST, Budget, Scope, bare
 from laravel.handlers import MOST_FOLLOWED, Body, argument, called, calls, of_method, own_method, value_of
-from laravel.php import MEMBER_OF, Expr, as_written, closure_of
+from laravel.php import MEMBER_OF, MOST_CONDITIONS, Expr, as_written, closure_of
 from laravel.returns import returned_exprs
 from laravel.words import kebab, plural, plural_studly, singular
 
@@ -70,7 +70,7 @@ SIGN_IN = (
 SETTINGS = {"path", "domain", "domains", "tenant", "tenantdomain", "tenantrouteprefix", "profile", "tenantregistration",
             "tenantprofile", "requiresmultifactorauthentication",
             *(name for each in SIGN_IN for name in (each.call, each.slug_call, each.folder_call) if name)}
-MOST_VARIANTS, MOST_PLACES = 20, 1000  # sets of calls that hold together, and conditions they are looked for in
+MOST_VARIANTS, MOST_PLACES = 20, 1000  # sets of calls that hold together, and of conditions they are looked for in
 # the methods that give an address when a class overrides them, the one that wins first
 SLUG_METHODS = {RESOURCE: ("getRoutePrefix", "getSlug", "getDefaultSlug", "resolveDefaultSlug"),
                 PAGE: ("getRoutePath", "getSlug", "getDefaultSlug")}
@@ -109,14 +109,15 @@ def is_linked(app, name):
 
 
 class _Panel:
-    """What the code that sets a panel up registers, the Body of a provider's panel() or what make() reads. calls: [(the
-    conditions it stands under, method in lower case, the Scope of its arguments, them)] of those that set something.
-    given: {method: (Scope, arguments)} of the last such calls that hold together. found: {RESOURCES, PAGES or "widgets": {name: Class}}."""
+    """What the code that sets a panel up registers, the Body of a provider's panel() or what make() reads. calls: {the
+    conditions they stand under: {method in lower case: (its number, the Scope of its arguments, them, its Expr)}} of those in SETTINGS, with each set of
+    conditions the ones it lies in, the outer first. given: {method: (Scope, arguments)} of the last such calls that hold together. found: {RESOURCES, PAGES or "widgets": {name: Class}}."""
 
     def __init__(self, app, body=None):
         self.app, self.version = app, app.version("filament/filament") or 5
-        self.calls, self.given, self.groups, self.out = [], {}, [], []
-        self.under = ()  # the conditions of the code that is being read, as Source.conditions() gives them
+        self.calls, self.given, self.groups, self.out = {(): {}}, {}, [], []
+        self.under = ()  # the conditions of the code that is being read, or None for more than MOST_CONDITIONS
+        self.number, self.made = 0, False  # how many settings were read, and whether a panel was made
         self.found = {RESOURCES: {}, PAGES: {}, "widgets": {}}
         self.loaded, self.discovered = set(), set()  # route files, and what discover() was asked for
         self.budget, self.open = Budget(MOST_FOLLOWED), set()
@@ -128,7 +129,7 @@ class _Panel:
         expr = scope.held(expr)
         code = (closure_of(expr) or (None, expr))[1]
         self.walk(Body(scope, code, ()), set())
-        if not any(name == "make" for _, name, *_ in self.calls):
+        if not self.made:
             self.miss(expr, "dynamic page")
 
     # --- what the code does with the panel
@@ -143,6 +144,7 @@ class _Panel:
             chain, after = (), i + 1
             made = token.kind == "name" and source.text(i + 1) == "::" and source.text(i + 2) == "make" and \
                 source.resolve(token.text) == MADE
+            self.made = self.made or made
             if (token.text in held or made) and source.text(i + 1) in MEMBER_OF:
                 if before == "=":
                     held.add(source.text(i - 2))
@@ -151,7 +153,7 @@ class _Panel:
                 given = source.arguments(i + 1)
                 panels = [place for place, e in enumerate(given) if e.end - e.start == 1 and source.text(e.start) in held]
                 under = self.under
-                self.under += tuple((source.path, *each) for each in source.conditions(body.code.start, i)) if panels else ()
+                self.under = self.beneath(body.code, i) if panels else under
                 if panels:  # parent::panel($panel), or a method of its own
                     on = source.text(i - 2).lower()
                     method = own_method(self.app, scope, "static" if on == "$this" else on, token.text)
@@ -162,11 +164,18 @@ class _Panel:
                     chain, after = source.chain(source.skip(i + 1))
                 self.under = under
             under = self.under
-            self.under += tuple((source.path, *each) for each in source.conditions(body.code.start, i)) if chain else ()
-            for _, name, arguments in chain:
-                self.call(scope, name, arguments, depth)
+            self.under = self.beneath(body.code, i) if chain else under
+            for place, name, arguments in chain:
+                self.call(scope, name, arguments, depth, Expr(source, place, source.skip(place + 1)))
             self.under = under
             i = after if chain else i + 1
+
+    def beneath(self, code, i):
+        """`under` for the token at i of a body."""
+        more = None if self.under is None else code.source.conditions(code.start, i)
+        if more is None or len(self.under) + len(more) > MOST_CONDITIONS:
+            return None
+        return self.under + tuple((code.source.path, *each) for each in more)
 
     def enter(self, body, held, depth, at):
         """Read a Body that the Expr at gives the panel to. One that is being read already does nothing more."""
@@ -180,13 +189,14 @@ class _Panel:
         self.walk(body, held, depth)
         self.open.remove(key)
 
-    def call(self, scope, name, given, depth):
+    def call(self, scope, name, given, depth, call):
         first = value_of(given)
         if name in CONDITIONS:
             sure, under = name == "tap" or name == "when" and as_written(given[0]).lower() == "true" if given else True, self.under
             for at, closure in ((e, closure_of(e)) for e in given):
                 if closure:
-                    self.under += () if sure else ((at.source.path, at.start, at is given[-1] and len(given) > 2),)
+                    if under is not None and not sure:
+                        self.under = *under, (at.source.path, at.start, at is given[-1] and len(given) > 2)
                     self.enter(Body(scope, closure[1], closure[0]), {"$" + p.name for p in closure[0][:1]}, depth + 1, at)
                     self.under = under
         elif name in self.found and first:
@@ -202,8 +212,20 @@ class _Panel:
                 self.plugin(scope, value, depth)
         elif name in GROUPS and first:
             self.groups.append((name, scope, first))
-        else:
-            self.calls.append((self.under, name, scope, given))
+        elif name in SETTINGS:
+            self.setting(scope, name, tuple(given), call)
+
+    def setting(self, scope, name, given, at):
+        """Keep a call that sets something, unless it stands under too many conditions, or under one too many."""
+        under = self.under
+        if under is None or under not in self.calls and len(self.calls) + len(under) > MOST_PLACES:
+            self.miss(value_of(given) or at, "dynamic path", name)
+            return
+        if under not in self.calls:
+            for n in range(1, len(under) + 1):
+                self.calls.setdefault(under[:n], {})
+        self.number += 1
+        self.calls[under][name] = self.number, scope, given, at
 
     def plugin(self, scope, expr, depth):
         """Read what a plugin of the project registers. One of a package adds pages of its own, which are not looked for."""
@@ -262,19 +284,23 @@ class _Panel:
     def variants(self):
         """The dicts that `given` can be: what is always set, and with it what each condition sets. Of two conditions that
         do not lie in one another each counts alone, since nobody can say that they hold together."""
-        places = list(dict.fromkeys([(), *(under[:n] for under, *_ in self.calls for n in range(1, len(under) + 1))]))
-        calls_ = [call for call in self.calls if call[1] in SETTINGS]
-        chosen = {p[:-1] for p in places if p and p[-1][-1]}  # one of the branches there is always taken
+        chosen = {under[:-1] for under in self.calls if under and under[-1][-1]}  # one of the branches is always taken
         found = {}
-        for place in places[:MOST_PLACES]:
-            if place not in chosen:
-                given = {name: (scope, tuple(arguments)) for under, name, scope, arguments in calls_
-                         if under == place[:len(under)]}
-                found.setdefault(tuple(sorted((n, a) for n, (_, a) in given.items())), given)
-        if len(found) > MOST_VARIANTS or len(places) > MOST_PLACES and calls_:
-            _, name, scope, arguments = calls_[-1]
-            self.miss(value_of(arguments) or Expr(scope.source, 0, 1), "dynamic path", name)
-        return list(found.values())[:MOST_VARIANTS]
+        for under in self.calls:
+            if under in chosen:
+                continue
+            holds = [self.calls[under[:n]] for n in range(len(under) + 1)]
+            last = {name: max(each[name] for each in holds if name in each) for name in set().union(*holds)}
+            given = {name: (scope, arguments) for name, (_, scope, arguments, _) in last.items()}
+            key = tuple(sorted((name, arguments) for name, (_, arguments) in given.items()))
+            if key in found:
+                continue
+            if len(found) == MOST_VARIANTS:
+                name, (_, _, arguments, at) = max(last.items(), key=lambda item: item[1][0])
+                self.miss(value_of(arguments) or at, "dynamic path", name)
+                break
+            found[key] = given
+        return list(found.values())
 
     def addresses(self):
         """Add the pages with the addresses that `given` makes."""
@@ -433,7 +459,7 @@ class _Panel:
         for method in methods:
             body = of_method(self.app, cls, method)
             if body:
-                exprs = list(returned_exprs(body.code))
+                exprs = returned_exprs(body.code)
                 strings = {body.scope.one(e) for e in exprs}
                 return Said(strings.pop() if len(strings) == 1 else None, exprs[0] if exprs else None)
         scope, expr = self.app.property(cls, name) or (None, None)

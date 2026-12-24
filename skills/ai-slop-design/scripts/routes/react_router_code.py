@@ -309,33 +309,37 @@ class _Reader:
 
     def place_all(self, tables, bases, layouts, inside):
         """Place the tables at these positions, each below its base. One <Routes> beside another often fills a slot, a title
-        bar or a row of tabs: when at least half of its addresses are another's, what it shows is on the page of the other
-        and is no page. Gives the addresses that the tables answer at."""
+        bar or a row of tabs: when another table has a page at half or more of the addresses it shows something at, what it
+        shows is on those pages and is no page. Gives the addresses that the tables answer at."""
         self.placed.update(tables)
         self.places += len(tables)
-        addresses = {i: {own for _, own in self.addresses(self.found[i].nodes, bases[i], bases[i])} for i in tables}
-        given, slots = set(), []
-        for i in sorted(tables, key=lambda i: (self.found[i].base is None, -len(addresses[i]))):
-            if self.found[i].base is None and 2 * len(given & addresses[i]) >= len(addresses[i]) > 0:
+        addresses = {i: self.addresses(self.found[i].nodes, bases[i], bases[i]) for i in tables}
+        shows = {i: {name for shown, name in addresses[i] if shown.pages or shown.reasons} for i in tables}
+        pages, given, slots = set(), set(), []  # given: the addresses of the tables that are no slot, redirects included
+        for i in sorted(tables, key=lambda i: (self.found[i].base is None, -len(shows[i]))):
+            taken = [name for name in shows[i] if name in pages or name.endswith("/*") and _own(name) in given]
+            if self.found[i].base is None and 2 * len(taken) >= len(shows[i]) > 0:
                 slots.append(i)
             else:
-                given.update(addresses[i])
+                pages |= shows[i]
+                given.update(_own(name) for _, name in addresses[i])
         below = {name for i in tables if i not in slots
                  for name in self.place(self.found[i].nodes, bases[i], bases[i], layouts, (*inside, i))}
         for i in slots:
-            for shown, own in self.addresses(self.found[i].nodes, bases[i], bases[i]):
+            for shown, name in addresses[i]:
+                own = _own(name)
                 names = {r.name for r in self.tables.routes if own in (r.name, "/") or r.name.startswith(own + "/")}
                 for f in [*shown.pages, *shown.around] if names else ():
                     self.tables.layouts.setdefault(f, set()).update(names)
         return below
 
     def addresses(self, nodes, root, base):
-        """(what a route shows, its address without the splat) for each route of a table that has one."""
+        """(what a route shows, its address) for each route of a table that has one."""
         found = []
         for node in nodes:
             name = _name(node, root, base)
             if name and (node.path is not None or node.index):
-                found.append((node.shown, _own(name)))
+                found.append((node.shown, name))
             found += self.addresses(node.children, root, name)
         return found
 

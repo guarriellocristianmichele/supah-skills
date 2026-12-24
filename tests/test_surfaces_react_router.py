@@ -212,18 +212,21 @@ export const Lost = () => (<Routes>
             export const App = () => <BrowserRouter><Title />
               {user ? <Routes>
                 <Route path="/a" element={<A />} /><Route path="/b" element={<B />} />
-                <Route path="/c" element={<C />} /><Route path="*" element={<Navigate to="/a" />} />
+                <Route path="/c" element={<C />} /><Route path="/" element={<Navigate to="/a" />} />
+                <Route path="*" element={<Navigate to="/a" />} />
               </Routes> : <Routes><Route path="/login" element={<Login />} /><Route path="/error" element={<Failed />} />
+                <Route path="/a" element={<Welcome />} /><Route path="/" element={<Start />} />
                 <Route path="*" element={<Navigate to="/login" />} /></Routes>}
               <Routes><Route path="/a" element={<Tabs />} /><Route path="/b" element={<Tabs />} />
                 <Route path="/only-tabs" element={<Tabs />} /><Route path="*" element={null} /></Routes>
-            </BrowserRouter>""", "A", "B", "C", "Login", "Failed", "Tabs", "Sync", **{"src/Title.tsx": """
+            </BrowserRouter>""", "A", "B", "C", "Login", "Failed", "Welcome", "Start", "Tabs", "Sync", **{"src/Title.tsx": """
                 import { Route, Routes } from 'react-router-dom'
                 import { Sync } from './Sync'
                 export const Title = () => <Routes><Route path="/b" element={<Sync />} /><Route path="*" element={load()} /></Routes>"""})
         self.assertEqual(self.inventory(project)["unread_routes"], [])
         self.assertEqual(self.units(project), {
-            "/a": ["src/A.tsx"], "/b": ["src/B.tsx", "src/Sync.tsx"], "/c": ["src/C.tsx"], "/error": ["src/Failed.tsx"],
+            "/": ["src/Start.tsx"], "/a": ["src/A.tsx", "src/Welcome.tsx"], "/b": ["src/B.tsx", "src/Sync.tsx"],
+            "/c": ["src/C.tsx"], "/error": ["src/Failed.tsx"],
             "/login": ["src/Login.tsx"], "shared": ["src/Tabs.tsx", "src/Title.tsx", TABLE]})
 
     def test_a_page_that_imports_the_router_does_not_reach_the_other_pages(self):

@@ -3,9 +3,9 @@
 A reader asks two things. A Module is one file: uses() finds the calls it makes to a function of a package, drawn() the
 JSX elements of a component of one, calls() the calls to a function or a method by its name, decorated() and of_type()
 what a decorator or a type is given to, and imports() the files it names. Sources is the project: it follows a node to
-the value it stands for, through constants, enums, object literals, functions that only return a value, imports and
-re-exports. Nothing is run and nothing is guessed: what cannot be told from the source stays a node that is no string,
-no array and no object. No framework is known here.
+the value it stands for, through constants, enums, object literals, functions that only return a value (its parameters
+are the arguments of the call), imports and re-exports. Nothing is run and nothing is guessed: what cannot be told from
+the source stays a node that is no string, no array and no object. No framework is known here.
 
 A file that is not valid JavaScript is read as far as it goes. Reading is bounded: nested expressions by MAX_DEPTH, the
 whole project by MAX_STEPS, so a hostile file ends in a value that is not known, not in a crash or a long wait.
@@ -18,7 +18,10 @@ from collections import namedtuple
 
 EXTS = {".js", ".jsx", ".ts", ".tsx", ".mjs", ".mts"}
 MAX_DEPTH = 80  # nested expressions, or values that lead to one another; each one is up to seven Python frames
-MAX_STEPS = 500000  # values followed in one project
+# values followed in one project. Past it each part that calls fresh() has LATE_STEPS of its own, up to twice the limit
+MAX_STEPS, LATE_STEPS = 500000, 5000
+MAX_REBUILT = 50  # values of a variable that is made again out of itself
+MAX_FILLED = 60  # nodes inside one another that a call's arguments are put in
 
 # Every node starts with its first and last position in the text of its file.
 String = namedtuple("String", "start end value")
@@ -30,7 +33,10 @@ Spread = namedtuple("Spread", "start end value")
 Name = namedtuple("Name", "start end name")
 Member = namedtuple("Member", "start end object key")  # key: as in Property
 Call = namedtuple("Call", "start end callee args")
-Function = namedtuple("Function", "start end params body")  # params: (name, the key it is taken from or None)
+Function = namedtuple("Function", "start end params body scope")  # params: [Param]. scope: where its body starts
+# key: what a pattern takes it from, `({ key: name })`, or None. place: its argument's, None when that cannot be told.
+# after: the token after its name, where a default may be
+Param = namedtuple("Param", "name key place after")
 Block = namedtuple("Block", "first last")  # the body of a function that is no expression, as its two brace tokens
 Choice = namedtuple("Choice", "start end options")  # one of these at run time: a ? b : c, a || b, a && b
 Imported = namedtuple("Imported", "start end source name")  # name: an export, or "*" for the module, as import() gives
@@ -40,8 +46,17 @@ Element = namedtuple("Element", "start end name props children")
 Missing = namedtuple("Missing", "start end source")  # an import that leads to no file or export of the project
 Other = namedtuple("Other", "start end")  # anything else
 
-# a node and the file it is in. node None: the file as a whole, one that is no script or exports nothing
-At = namedtuple("At", "path node")
+# a node and the file it is in. node None: the file as a whole, one that is no script or exports nothing.
+# call: the At of the call of a project's function that made it, for a value that options() or items() gives
+At = namedtuple("At", "path node call", defaults=(None,))
+
+
+class Given(namedtuple("Given", "start end at")):
+    """A parameter's name in what a call gives back. at: the At of the argument. Calls inside one another nest these, so
+    two are equal only when they are one."""
+    __slots__ = ()
+    __eq__, __ne__, __hash__ = object.__eq__, object.__ne__, object.__hash__
+
 
 Token = namedtuple("Token", "kind text start end")
 
@@ -95,6 +110,9 @@ class Module:
         self.names = {}  # name -> [(start of its scope, end, what it holds)]: a token index, a node or None
         self.exports, self.stars = {}, []  # name -> a token index or a node; the modules of `export * from`
         self.functions = {}  # the first token of each function's block -> its last
+        self.assigned = {}  # name -> the places where it is given a value
+        self.first = {}  # (name, scope) -> the first value of a variable that is given one again
+        self.remade, self.defaults, self.returns = {}, {}, {}  # what rebuilt(), default() and returned() found
         self._declare()
 
     def line(self, pos):
@@ -230,6 +248,11 @@ class Module:
         """The node a function gives back: its only one, a Choice between several, or None."""
         if not isinstance(function.body, Block):
             return function.body
+        if function.body.first not in self.returns:
+            self.returns[function.body.first] = self._returned(function)
+        return self.returns[function.body.first]
+
+    def _returned(self, function):
         found, i = [], function.body.first + 1
         while i < function.body.last:
             if i in self.functions:  # a function inside this one
@@ -365,8 +388,7 @@ class Module:
     # --- declarations ---
 
     def _declare(self):
-        changed = {t.text for i, t in enumerate(self.tokens) if t.kind == "name" and ASSIGNS.fullmatch(self.word(i + 1))
-                   and self.word(i - 1) not in ("const", "let", "var", "type", ".")}
+        changed = {t.text for i, t in enumerate(self.tokens) if t.kind == "name" and self._assigns(i)}
         for i, token in enumerate(self.tokens):
             if token.kind == "punct" and token.text in ("=>", ")"):
                 self._function_scope(i)
@@ -383,6 +405,26 @@ class Module:
                 name = i + 1 + (self.word(i + 1) == "*")
                 if self.kind(name) == "name" and self.word(name) != "extends" and self.word(i + 1) != ":":
                     self._bind(self.word(name), self._scope(i), i)
+
+    def _assigns(self, i):
+        """True when the name at i is given a value there, and not where a variable is declared."""
+        return ASSIGNS.fullmatch(self.word(i + 1)) is not None and self.word(i - 1) not in ("const", "let", "var", "type", ".")
+
+    def _assignments(self, name):
+        """The tokens that are this name where it is given a value."""
+        if name not in self.assigned:
+            self.assigned[name] = [i for i in self._places(name) if self._assigns(i)]
+        return self.assigned[name]
+
+    def kept(self, param):
+        """True for a parameter that nothing in the file gives another value."""
+        places = self._assignments(param.name)
+        return not places or len(places) == 1 and places[0] + 1 == param.after
+
+    def is_parameter(self, node):
+        """True for a name that a function gets when it is called: what it stands for is not in the function."""
+        bound = self._bound(node.name, node.start) if isinstance(node, Name) else None
+        return bound is not None and bound[0] > 0 and bound[2] is None
 
     def _scope(self, i):
         """The (start, end) positions a name declared at token i is known in."""
@@ -405,7 +447,7 @@ class Module:
             if close is not None:
                 params = self._params(self.pair[close])
             elif self.kind(i - 1) == "name":
-                params = [(self.word(i - 1), None)]
+                params = [Param(self.word(i - 1), None, 0, i)]
             else:
                 return
         else:
@@ -428,7 +470,7 @@ class Module:
             last = self._expression(body, len(self.tokens))[1] - 1
         if last < body:
             return
-        for name, _ in params:
+        for name, *_ in params:
             self._bind(name, (self.tokens[body].start, self.tokens[last].end), None)
 
     def _parameters_end(self, arrow):
@@ -445,17 +487,42 @@ class Module:
         return None
 
     def _params(self, first):
-        """(name, key or None) of each parameter in the parentheses at first; the names of a pattern have their key."""
-        found, i, last = [], first + 1, self.pair[first]
+        """The Param of each name in the parentheses at first."""
+        found, i, last, place = [], first + 1, self.pair[first], 0
         while i < last:
+            rest = self.word(i) == "..."
             while self.word(i) == "..." or self.word(i) in MODIFIERS and self.kind(i + 1) == "name":
                 i += 1
             if self.kind(i) == "name":
-                found.append((self.word(i), None))
+                found.append(Param(self.word(i), None, None if rest else place, i + 1))
             elif self.word(i) in ("{", "[") and i in self.pair:
-                found += self._pattern(i)
-            i = self._skip(i, last, (",",)) + 1
+                found += [Param(name, key, None if rest or key is None else place, None) for name, key in self._pattern(i)]
+            i, place = self._skip(i, last, (",",)) + 1, place + 1
         return found
+
+    def default(self, param):
+        """The value a parameter has when its argument is left out, or None."""
+        if param.after is not None and param.after not in self.defaults:
+            i = param.after + (self.word(param.after) == "?")
+            if self.word(i) == ":":
+                i = self._type(i + 1, len(self.tokens))
+            self.defaults[param.after] = self._node(i + 1) if self.word(i) == "=" else None
+        return self.defaults.get(param.after)
+
+    def rebuilt(self, name, pos):
+        """(start of its scope, [its values]) of a variable at pos that is given one again: its first value and those
+        written after, as in `x = x.concat(y)`. None for any other, and for one given more than MAX_REBUILT."""
+        scope = self._bound(name, pos)
+        key = scope and (name, scope[:2])
+        if self.first.get(key) is None:
+            return None
+        if key not in self.remade:
+            places = self._assignments(name)
+            first, last = (bisect.bisect_left(places, edge, key=self._at) for edge in scope[:2])
+            self.remade[key] = None if last - first > MAX_REBUILT else (scope[0], [self._node(i) for i in (
+                self.first[key], *(i + 2 for i in places[first:last] if self.word(i + 1) == "="
+                                   and self._bound(name, self._at(i)) == scope))])
+        return self.remade[key]
 
     def _pattern(self, first, depth=0):
         """(name, key or None) of each name in the pattern at first: `{ a, b: c }`; nested ones have no key."""
@@ -498,6 +565,8 @@ class Module:
         for first, held in self._declarators(i + 1):
             if self.kind(first) == "name":
                 self._bind(self.word(first), scope, None if self.word(first) in changed else held)
+                if self.word(first) in changed:
+                    self.first[self.word(first), scope] = held
                 continue
             whole, start, end = self._node(held), self._at(first), self.tokens[self.pair[first]].end
             for name, key in self._pattern(first):
@@ -752,7 +821,7 @@ class Module:
                             source.value if isinstance(source, String) else None, "*"), close + 1
         if token.kind == "name":
             if self.word(i + 1) == "=>":
-                return self._function(token.start, [(word, None)], i + 2, end)
+                return self._function(token.start, [Param(word, None, 0, i + 1)], i + 2, end)
             return Name(token.start, token.end, word), i + 1
         return self._other(i, end)
 
@@ -769,9 +838,9 @@ class Module:
     def _function(self, start, params, body, end):
         if self.word(body) == "{" and body in self.pair:
             close = self.pair[body]
-            return Function(start, self.tokens[close].end, params, Block(body, close)), close + 1
+            return Function(start, self.tokens[close].end, params, Block(body, close), self._at(body)), close + 1
         node, i = self._expression(body, end)
-        return Function(start, node.end, params, node), i
+        return Function(start, node.end, params, node, self._at(body)), i
 
     def _items(self, first):
         """The nodes between two brackets, a Spread for `...x`."""
@@ -983,7 +1052,7 @@ def bounded(method):
         self.steps += 1
         node = at.node
         asked = method, at.path, node and (type(node), node.start, node.end), rest
-        if node and (self.steps > MAX_STEPS or len(self.asked) >= MAX_DEPTH or asked in self.asked):
+        if node and (self.steps > self.limit or len(self.asked) >= MAX_DEPTH or asked in self.asked):
             return method(self, At(at.path, Other(node.start, node.end)), *rest)
         self.asked.append(asked)
         try:
@@ -993,16 +1062,26 @@ def bounded(method):
     return call
 
 
+def _once(items):
+    """The items without those that are one node: arrays spread into one another twice double at each step."""
+    return list({(at.path, id(at.node), id(at.call and at.call.node)): at for at in items}.values())
+
+
 class Sources:
     """The scripts of a project. read(path) gives a file's text, resolve(source, importer) the path of the file an
     import leads to, or None when it is not one of the project's."""
 
     def __init__(self, read, resolve):
         self.read, self.resolve = read, resolve
-        self.modules, self.steps, self.asked = {}, 0, []
+        self.modules, self.steps, self.limit, self.asked = {}, 0, MAX_STEPS, []
+        self.results = {}  # id of a call -> (the call, what it gives back)
         self.barrels, self.holders = {}, {}  # file -> what _starred() found, (file, export) -> what _holder() found
-        self.pushes = {}  # file -> [(what a push in it adds to, the values it adds)]
+        self.pushes, self.pushers = {}, set()  # the _variable() a push adds to -> the values it adds; the files read for it
         self.crossed = set()  # (file, the file an import of it led to) for each import followed
+
+    def fresh(self):
+        """Before each part of a project that does not depend on the ones before: what those used up is not its cost."""
+        self.limit = min(max(self.limit, self.steps + LATE_STEPS), 2 * MAX_STEPS)
 
     def module(self, path):
         """The Module of a script, or None for a file of another type."""
@@ -1022,7 +1101,7 @@ class Sources:
             node, found = at.node, None
             place = (at.path, type(node), node.start, node.end)
             self.steps += 1
-            if place in seen or self.steps > MAX_STEPS:
+            if place in seen or self.steps > self.limit:
                 return At(at.path, Other(node.start, node.end))
             seen.add(place)
             if not whole and self._renames(at):
@@ -1030,6 +1109,8 @@ class Sources:
             if isinstance(node, Name):
                 value = self.module(at.path).value(node.name, node.start)
                 found = value and At(at.path, value)
+            elif isinstance(node, Given):
+                found = node.at
             elif isinstance(node, Imported) and node.name != "*":
                 found = self._exported(at)
             elif isinstance(node, Member):
@@ -1039,6 +1120,12 @@ class Sources:
             if not found:
                 return at
             at = found
+        return at
+
+    def given(self, at):
+        """The argument a parameter stands for, in the file of the call, and any other node as it is."""
+        while isinstance(at.node, Given):
+            at = at.node.at
         return at
 
     def _renames(self, at):
@@ -1087,7 +1174,9 @@ class Sources:
         return self.barrels[path]
 
     def _result(self, at):
-        """What a call gives back, when the source of the function says so."""
+        """What a call gives back, when the source of the function says so, with its arguments in place of the parameters."""
+        if id(at.node) in self.results:
+            return self.results[id(at.node)][1]
         callee, args = at.node.callee, at.node.args
         if isinstance(callee, Member) and callee.key == "freeze" and isinstance(callee.object, Name) \
                 and callee.object.name == "Object" and args:
@@ -1095,8 +1184,65 @@ class Sources:
         function = self.follow(At(at.path, callee))
         if not isinstance(function.node, Function):
             return None
-        value = self.module(function.path).returned(function.node)
-        return value and At(function.path, value)
+        module, params, given = self.module(function.path), function.node.params, {}
+        value = module.returned(function.node)
+        spread = next((i for i, arg in enumerate(args) if isinstance(arg, Spread)), None)  # what follows has no known place
+        self.steps += len(params)
+        for param in params if value and self.steps <= self.limit else ():
+            if param.place is None or spread is not None and param.place >= spread:
+                continue
+            if param.place < len(args):
+                arg = args[param.place]
+                arg = At(at.path, arg if param.key is None else Member(arg.start, arg.end, arg, param.key))
+            else:
+                arg = At(function.path, module.default(param))
+            if arg.node and module.kept(param):
+                given[param.name] = arg
+        value = value and At(function.path, self._fill(module, value, function.node.scope, given) if given else value)
+        self.results[id(at.node)] = at.node, value
+        return value
+
+    def _fill(self, module, node, scope, given, inside=(), depth=0):
+        """node with a Given for each name in given that is bound in scope, where the body of a function starts, and with
+        the constants of that body written out when they hold one. inside: the constants around it, so that a loop ends;
+        None leaves them as they are."""
+        self.steps += 1
+        if depth > MAX_FILLED or self.steps > self.limit:
+            return node
+        if isinstance(node, Name):
+            bound = module._bound(node.name, node.start)
+            if bound and bound[0] == scope and node.name in given:
+                return Given(node.start, node.end, given[node.name])
+            if inside is None or not bound or bound[0] < scope or bound[2] is None or bound in inside:
+                return node
+            held = module._node(bound[2])
+            filled = self._fill(module, held, scope, given, (*inside, bound), depth + 1)
+            return node if filled is held else filled
+        if isinstance(node, Function) and isinstance(node.body, Block):
+            body = module.returned(node)
+            filled = self._fill(module, body, scope, given, inside, depth + 1) if body else body
+            return node if filled is body else node._replace(body=filled)
+        if not isinstance(node, tuple) or isinstance(node, Given):
+            return node
+        parts = []
+        for part in node:
+            if isinstance(part, list):
+                new = []
+                for item in part:
+                    new.append(self._fill(module, item, scope, given, inside, depth + 1))
+                part = part if all(a is b for a, b in zip(part, new)) else new
+            elif isinstance(part, tuple):
+                part = self._fill(module, part, scope, given, inside, depth + 1)
+            parts.append(part)
+        return node if all(a is b for a, b in zip(node, parts)) else type(node)(*parts)
+
+    def called(self, at):
+        """(the At of a call, the At of the function of the project that it calls) of a value that is one, or None."""
+        if at.call:
+            at = at.call
+        at = self.follow(at, False)
+        function = self.follow(At(at.path, at.node.callee)) if isinstance(at.node, Call) else None
+        return (at, function) if function and isinstance(function.node, Function) else None
 
     @bounded
     def member(self, at, key):
@@ -1124,10 +1270,15 @@ class Sources:
                 name = entry.key if isinstance(entry.key, str) else self.string(At(at.path, entry.key))
                 if name is None:
                     return At(at.path, Spread(*entry[:2], entry.value))
-                found = At(at.path, entry.value) if name == key else None
+                found = self.given(At(at.path, entry.value)) if name == key else None
             if found:
                 return found
         return None
+
+    def known(self, at, key):
+        """The value member() gives, or None when it has none or something spread into the object may set it."""
+        value = self.member(at, key)
+        return None if value and isinstance(value.node, Spread) else value
 
     @bounded
     def entries(self, at):
@@ -1136,7 +1287,7 @@ class Sources:
         at = self.follow(at)
         found = []
         for entry in at.node.members if isinstance(at.node, Object) else ():
-            value = At(at.path, entry.value)
+            value = self.given(At(at.path, entry.value))
             if isinstance(entry, Spread):
                 found += self.entries(value) if isinstance(self.follow(value).node, Object) else [(None, value)]
             else:
@@ -1162,17 +1313,36 @@ class Sources:
     @bounded
     def items(self, at):
         """The values in an array, followed, with those of the arrays spread into it, joined to it, chosen between or
-        pushed to it by a file read so far. A part that cannot be read is in the list as it is written there."""
+        pushed to it by a file read so far, whatever filter() leaves out. A part that cannot be read is in the list as it
+        is written there."""
         written, at = at, self.follow(at)
         node = at.node
         if isinstance(node, Array):
-            return [value for part in [At(at.path, item) for item in node.items] + self._pushed(at) for value in (
-                self.items(At(part.path, part.node.value)) if isinstance(part.node, Spread) else self._item(part))]
+            return _once(value for part in [At(at.path, item) for item in node.items] + self._pushed(at) for value in (
+                self.items(At(part.path, part.node.value)) if isinstance(part.node, Spread) else self._item(part)))
         if isinstance(node, Choice):
             return [item for option in node.options for item in self.items(At(at.path, option))]
         if isinstance(node, Call) and isinstance(node.callee, Member) and node.callee.key == "concat":
-            return [item for part in [node.callee.object, *node.args] for item in self.items(At(at.path, part))]
+            return _once(item for part in [node.callee.object, *node.args] for item in self.items(At(at.path, part)))
+        if isinstance(node, Call) and isinstance(node.callee, Member) and node.callee.key == "filter":
+            return self.items(At(at.path, node.callee.object))
+        rebuilt = self._rebuilt(at) if isinstance(node, Name) else None
+        if rebuilt:
+            return self.items(rebuilt) + [value for part in self._pushed(at) for value in self._item(part)]
         return [written]
+
+    def _rebuilt(self, at):
+        """The last value of a variable made again out of itself, `x = x.concat(y)`, or None when it is made of anything
+        else. Every line that does so counts, one under a condition too."""
+        module = self.module(at.path)
+        scope, values = module.rebuilt(at.node.name, at.node.start) or (None, [None])
+        made = values[0]
+        for value in values[1:]:
+            filled = self._fill(module, value, scope, {at.node.name: At(at.path, made)}, None)
+            made = None if filled is value else filled
+            if not made:
+                break
+        return made and At(at.path, made)
 
     def _item(self, at):
         return [at if isinstance(value.node, (Missing, Name, Member, Other)) else value for value in self.options(at)]
@@ -1180,19 +1350,28 @@ class Sources:
     def _pushed(self, array):
         """What `x.push(…)` and `x.unshift(…)` add to an array, in the files read so far."""
         for path, module in list(self.modules.items()):
-            if path not in self.pushes:
-                calls = module.calls("push") + module.calls("unshift") if module else []
-                self.pushes[path] = [(self.follow(At(path, c.callee.object)), [At(path, arg) for arg in c.args])
-                                     for c in calls if isinstance(c.callee, Member)]
-        return [arg for pushes in self.pushes.values() for to, args in pushes if to == array for arg in args]
+            if path not in self.pushers:
+                self.pushers.add(path)
+                for call in module.calls("push") + module.calls("unshift") if module else ():
+                    if isinstance(call.callee, Member):
+                        to = self._variable(self.follow(At(path, call.callee.object)))
+                        self.pushes.setdefault(to, []).extend(At(path, arg) for arg in call.args)
+        return self.pushes.get(self._variable(array), [])
+
+    def _variable(self, at):
+        """What two uses of one variable have in common when it was not followed to a value, and any other node's place."""
+        node = at.node
+        bound = self.module(at.path)._bound(node.name, node.start) if isinstance(node, Name) else None
+        return (at.path, node.name, bound[:2]) if bound else (at.path, node and node[:2])
 
     @bounded
     def options(self, at):
-        """The values a node may stand for, followed: one, or those a condition chooses between."""
-        at = self.follow(at)
-        if isinstance(at.node, Choice):
-            return [value for option in at.node.options for value in self.options(At(at.path, option))]
-        return [at]
+        """The values a node may stand for, followed: one, or those a condition chooses between. Each has the call that
+        made it, the outer one when a function calls another."""
+        made, at = self.called(at), self.follow(at)
+        values = [value for option in at.node.options for value in self.options(At(at.path, option))] \
+            if isinstance(at.node, Choice) else [at]
+        return [value._replace(call=made[0]) for value in values] if made else values
 
     @bounded
     def loaded(self, at, names=("default",)):
@@ -1232,7 +1411,7 @@ class Sources:
         function = args[0] if args else None
         value = self.module(path).returned(function) if isinstance(function, Function) else None
         value = self._under(value, names)  # (m) => ({ default: m.B })
-        params = dict(function.params) if value else {}
+        params = {param.name: param.key for param in function.params} if value else {}
         if isinstance(value, Member) and isinstance(value.object, Name) and value.object.name in params \
                 and isinstance(value.key, str):
             return value.key,

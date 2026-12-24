@@ -1,20 +1,21 @@
 """JavaScript and TypeScript values for the route readers: literals, calls, imports and exports. Stdlib only.
 
-A reader asks two things. A Module is one file: calls() finds the calls it makes to a function, by name. Sources is the
-project: it follows a node to the value it stands for, through constants, enums, object literals, functions that only
-return a value, imports and re-exports. Nothing is run and nothing is guessed: what cannot be told from the source
-stays a node that is no string, no array and no object. No framework is known here.
+A reader asks two things. A Module is one file: calls() finds the calls it makes to a function, elements() its JSX
+elements, by name. Sources is the project: it follows a node to the value it stands for, through constants, enums,
+object literals, functions that only return a value, imports and re-exports. Nothing is run and nothing is guessed: what
+cannot be told from the source stays a node that is no string, no array and no object. No framework is known here.
 
 A file that is not valid JavaScript is read as far as it goes. Reading is bounded: nested expressions by MAX_DEPTH, the
 whole project by MAX_STEPS, so a hostile file ends in a value that is not known, not in a crash or a long wait.
 """
 import bisect
+import html
 import posixpath
 import re
 from collections import namedtuple
 
 EXTS = {".js", ".jsx", ".ts", ".tsx", ".mjs"}
-MAX_DEPTH = 80  # nested expressions, or values that lead to one another; each one is up to six Python frames
+MAX_DEPTH = 80  # nested expressions, or values that lead to one another; each one is up to seven Python frames
 MAX_STEPS = 500000  # values followed in one project
 
 # Every node starts with its first and last position in the text of its file.
@@ -31,6 +32,9 @@ Function = namedtuple("Function", "start end params body")  # params: (name, the
 Block = namedtuple("Block", "first last")  # the body of a function that is no expression, as its two brace tokens
 Choice = namedtuple("Choice", "start end options")  # one of these at run time: a ? b : c, a || b, a && b
 Imported = namedtuple("Imported", "start end source name")  # name: an export, or "*" for the module, as import() gives
+# <a b={c}>…</a>. name: the node of a component, the String "a" of a tag in lower case, None for a fragment <>…</>.
+# props: an Object, where an attribute alone holds the Name `true`. children: nodes and Spread, without the text.
+Element = namedtuple("Element", "start end name props children")
 Missing = namedtuple("Missing", "start end source")  # an import that leads to no file or export of the project
 Other = namedtuple("Other", "start end")  # anything else
 
@@ -46,12 +50,17 @@ TOKEN = re.compile(
     r"""|(?P<punct>=>|\.\.\.|\?\.(?!\d)|(?:\?\?|&&|\|\|)=?|[=!]==?|<=|\+\+|--|[-+*/%&|^]=|.)""", re.S)
 REGEX = re.compile(r"/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\[\n])+/\w*")
 CHUNK = re.compile(r"(?:[^`\\$]|\\.|\$(?!\{))+", re.S)
+TAG = re.compile(r"<\s*(?:(?=>)|(?P<name>[^\W\d][\w$.:-]*|\$[\w$.]*)"  # and not the type parameters of `<T,>(a: T) => a`
+                 r"(?:<[^<>]*(?:<[^<>]*>[^<>]*)*>)?(?!\s*[,=]|\s+extends\s)(?=[\s/>{]))")
+ATTRIBUTE = re.compile(r"""(?P<attribute>[\w$][\w$:.-]*)|(?P<text>"[^"]*"|'[^']*')|(?P<punct>[={])|(?P<ends>/>|>)""")
+TEXT = re.compile(r"[^<{]+")
+CLOSING = re.compile(r"</\s*([\w$.:-]*)[^<>]*>")
 ESCAPE = re.compile(r"\\(?:u\{([0-9a-fA-F]{1,6})\}|u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2})|(\r\n|.))", re.S)
 ESCAPED = {"n": "\n", "t": "\t", "r": "\r", "b": "\b", "f": "\f", "v": "\v", "0": "\0", "\n": "", "\r\n": ""}
 ASSIGNS = re.compile(r"[^=!<>]*=")
-CLOSES = {"(": ")", "[": "]", "{": "}", "${": "}"}
+CLOSES = {"(": ")", "[": "]", "{": "}", "${": "}", "<": "</"}
 BEFORE_REGEX = {"return", "typeof", "case", "in", "of", "delete", "void", "throw", "new", "else", "do", "await",
-                "yield"}
+                "yield", "default"}
 PREFIXES = {"!", "-", "+", "~", "++", "--", "typeof", "void", "delete"}
 STATEMENTS = {"if", "for", "while", "switch", "catch", "with"}
 OPERATORS = {"*", "/", "%", "-", "<", ">", "<=", "==", "===", "!=", "!==", "&", "|", "^", "=", "in", "instanceof"}
@@ -78,7 +87,7 @@ class Module:
     def __init__(self, text, typed=False):
         self.text, self.typed = text, typed  # typed: `<T>` opens a type here, not an element
         self.tokens, self.pair, self.block = [], {}, []
-        self.depth, self.parsed = 0, {}
+        self.depth, self.parsed, self.elements_read = 0, {}, {}
         self._lex()
         self.newlines = [m.start() for m in re.finditer("\n", text)]
         self.names = {}  # name -> [(start of its scope, end, what it holds)]: a token index, a node or None
@@ -108,6 +117,12 @@ class Module:
                     break
                 node = node.callee if isinstance(node, Call) else node.object
         return found
+
+    def elements(self, *names):
+        """The JSX elements whose tag has one of these names, in order: `<name …>` and `<x.name …>`."""
+        return [self._node(i) for i, token in enumerate(self.tokens)
+                if token.kind == "tag" and i in self.pair and self.kind(i + 1) == "tagname"
+                and self.tokens[i + 1].text.rpartition(".")[2] in names]
 
     def value(self, name, pos):
         """What a name used at pos holds: a node, or None when the file does not say."""
@@ -145,7 +160,9 @@ class Module:
         the brace a token is in, or None at the top. A bracket that never closes has no pair and holds nothing."""
         text, tokens, opened, i = self.text, self.tokens, [], 0
         inside = []  # the bracket each token is in
-        waiting = {")": 0, "]": 0, "}": 0, "`": 0}
+        waiting = {")": 0, "]": 0, "}": 0, "`": 0, "</": 0}
+        filled = set()  # the elements whose opening tag has ended: what follows is their children
+        ends = {m.group(1): m.start() for m in CLOSING.finditer(text)} if not self.typed else {}
 
         def add(kind, start, end):
             tokens.append(Token(kind, text[start:end], start, end))
@@ -180,10 +197,48 @@ class Module:
                 else:  # a backslash at the end of the file
                     i += 1
                 continue
-            m = SPACE.match(text, i)
+            tag = opened[-1] if opened and tokens[opened[-1]].kind == "tag" else None
+            among = tag in filled  # among the children of an element, where all but tags and braces is text
+            m = (TEXT if among else SPACE).match(text, i)
             if m:
                 i = m.end()
                 continue
+            if tag is not None and not (among and text[i] == "{"):
+                m = (CLOSING if among else ATTRIBUTE).match(text, i)
+                if among and m or m and m.group("ends") == "/>":
+                    close("</")
+                    add("tag", i, m.end())
+                elif m and m.group("ends"):
+                    if ends.get(tokens[tag + 1].text if tokens[tag + 1:] else "", -1) < i:
+                        m = None  # nothing closes it: a type parameter
+                    else:
+                        add("tag", i, m.end())
+                        filled.add(tag)
+                elif m:
+                    add(m.lastgroup, i, m.end())
+                    if m.group(0) == "{":
+                        opened.append(len(tokens) - 1)
+                        waiting["}"] += 1
+                if m:
+                    i = m.end()
+                    continue
+                if not among:  # no element after all
+                    opened.pop()
+                    waiting["</"] -= 1
+                    tokens[tag] = tokens[tag]._replace(kind="punct")
+                    if len(tokens) > tag + 1 and tokens[tag + 1].kind == "tagname":
+                        tokens[tag + 1] = tokens[tag + 1]._replace(kind="name")
+                    continue
+            if text[i] == "<" and not self.typed and (among or self._regex_here()):
+                m = TAG.match(text, i)
+                if m:
+                    add("tag", i, i + 1)
+                    opened.append(len(tokens) - 1)
+                    waiting["</"] += 1
+                    if m.group("name"):
+                        add("tagname", *m.span("name"))
+                    i = m.end()
+                    continue
             m = TOKEN.match(text, i)
             kind, sign = m.lastgroup, m.group(0)
             if sign in ("/", "/=") and self._regex_here():
@@ -546,6 +601,8 @@ class Module:
         token, word = self.tokens[i], self.word(i)
         if token.kind == "string":
             return String(token.start, token.end, self._string(token)), i + 1
+        if token.kind == "tag" and i in self.pair:
+            return self._element(i), self.pair[i] + 1
         if token.kind in ("number", "regex"):
             return Other(token.start, token.end), i + 1
         if word in ("(", "[", "{", "`") and i not in self.pair:
@@ -662,6 +719,58 @@ class Module:
             found.append(Property(start, value.end, key, value))
             i = max(self._skip(stop, last, (",",)), i + 1)
         return Object(self.tokens[first].start, self.tokens[last].end, found)
+
+    def _element(self, first):
+        if first in self.elements_read:
+            return self.elements_read[first]
+        last, i = self.pair[first], first + 1
+        start, end = self.tokens[first].start, self.tokens[last].end
+        if self.depth >= MAX_DEPTH:
+            return Other(start, end)
+        name = None
+        if self.kind(i) == "tagname":
+            name = self._tag(self.tokens[i])
+            i += 1
+        props, children = [], []
+        self.depth += 1
+        try:
+            while i < last and self.kind(i) != "tag":  # the end of the opening tag
+                token = self.tokens[i]
+                if self.word(i) == "{":
+                    props += [item for item in self._items(i) if isinstance(item, Spread)]
+                elif token.kind == "attribute":
+                    value = Name(token.start, token.end, "true")
+                    if self.word(i + 1) == "=":
+                        i += 2
+                        value = self._attribute(i)
+                    props.append(Property(token.start, value.end, token.text, value))
+                i = self.pair.get(i, i) + 1
+            i += 1
+            while i < last:
+                if i in self.pair:
+                    children += self._items(i) if self.word(i) == "{" else [self._element(i)]
+                i = max(self.pair.get(i, i), i) + 1
+        finally:
+            self.depth -= 1
+        self.elements_read[first] = Element(start, end, name, Object(start, end, props), children)
+        return self.elements_read[first]
+
+    def _attribute(self, i):
+        token = self.tokens[i]
+        if token.kind == "text":
+            return String(token.start, token.end, html.unescape(token.text[1:-1]))
+        if self.word(i) == "{" and i in self.pair:
+            return next(iter(self._items(i)), Other(token.start, token.end))
+        return Other(token.start, token.end)
+
+    def _tag(self, token):
+        first, *rest = token.text.split(".")
+        if not rest and (first[0].islower() or not first.replace("$", "").isidentifier()):
+            return String(token.start, token.end, first)
+        node = Name(token.start, token.start + len(first), first)
+        for key in rest:
+            node = Member(token.start, token.end, node, key)
+        return node
 
     def _enum(self, i, end):
         body = i + 1
@@ -788,9 +897,10 @@ class Sources:
         return self.modules[path]
 
     @bounded
-    def follow(self, at):
+    def follow(self, at, calls=True):
         """The value a node stands for, in the file that holds it. A node that leads nowhere is given back as it is,
-        an import that leads to no file as a Missing, a module as an Imported with name "*"."""
+        an import that leads to no file as a Missing, a module as an Imported with name "*". calls=False stops at a
+        call: what `wrap(Page)` gives back is written in the file of wrap, not in the one that declares the page."""
         seen = set()
         while at.node is not None:
             node, found = at.node, None
@@ -806,7 +916,7 @@ class Sources:
                 found = self._exported(at)
             elif isinstance(node, Member):
                 found = self.member(At(at.path, node.object), node.key)
-            elif isinstance(node, Call):
+            elif isinstance(node, Call) and calls:
                 found = self._result(at)
             if not found:
                 return at
@@ -922,39 +1032,45 @@ class Sources:
         return [at]
 
     @bounded
-    def loaded(self, at):
-        """What an import() inside a node leads to, as follow() gives it: for `() => import("./a")` the default export,
-        for `import("./a").then((m) => m.B)` the export B. Empty when the node loads nothing."""
+    def loaded(self, at, names=("default",)):
+        """What an import() inside a node leads to, as follow(calls=False) gives it: for `() => import("./a")` the
+        default export, for `import("./a").then((m) => m.B)` the export B. names: the exports, and the keys of an
+        object given back, the first there is wins. Empty when the node loads nothing."""
         at = self.follow(at)
         node = at.node
         if isinstance(node, Imported):
-            return [self.follow(self._exported(At(at.path, node._replace(name="default"))))]
+            found = [self._exported(At(at.path, node._replace(name=name))) for name in names]
+            return [self.follow(next((f for f in found if not isinstance(f.node, Missing)), found[0]), False)]
         if isinstance(node, Choice):
-            return [value for option in node.options for value in self.loaded(At(at.path, option))]
+            return [value for option in node.options for value in self.loaded(At(at.path, option), names)]
         if isinstance(node, Function):
-            value = self.module(at.path).returned(node)
+            value = self._under(self.module(at.path).returned(node), names)
             if not value:
                 return []
             target = At(at.path, value)
-            found = self.loaded(target)
+            found = self.loaded(target, names)
             # `const m = await import("./a"); return m.B` leads to B itself, in another file
-            return found or [t for t in [self.follow(target)] if t.path != at.path]
+            return found or [t for t in [self.follow(target, False)] if t.path != at.path]
         if isinstance(node, Call) and isinstance(node.callee, Member) and node.callee.key == "then":
             module = self.follow(At(at.path, node.callee.object))
             if isinstance(module.node, Imported):
-                name = self._picked(at.path, node.args)
-                return [self.follow(self._exported(At(module.path, module.node._replace(name=name))))]
+                return self.loaded(module, self._picked(at.path, node.args, names))
         return []
 
-    def _picked(self, path, args):
-        """The export the function given to then() takes from the module, or "default"."""
+    def _under(self, value, names):
+        """The value under the first of names in an object literal, any other value as it is."""
+        if not isinstance(value, Object):
+            return value
+        under = {m.key: m.value for m in value.members if isinstance(m, Property) and isinstance(m.key, str)}
+        return next((under[name] for name in names if name in under), None)
+
+    def _picked(self, path, args, names):
+        """The export that the function given to then() takes from the module, or names when it takes none."""
         function = args[0] if args else None
         value = self.module(path).returned(function) if isinstance(function, Function) else None
-        if isinstance(value, Object):  # (m) => ({ default: m.B })
-            value = next((m.value for m in value.members if isinstance(m, Property) and m.key == "default"), None)
+        value = self._under(value, names)  # (m) => ({ default: m.B })
         params = dict(function.params) if value else {}
         if isinstance(value, Member) and isinstance(value.object, Name) and value.object.name in params \
                 and isinstance(value.key, str):
-            return value.key
-        return params.get(value.name) or "default" if isinstance(value, Name) else "default"
-
+            return value.key,
+        return (params[value.name],) if isinstance(value, Name) and params.get(value.name) else names

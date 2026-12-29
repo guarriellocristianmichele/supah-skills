@@ -24,7 +24,7 @@ def read(project, place, edges=None):
 
 
 def _is_under(directory, path):
-    return directory == "" or path.startswith(directory + "/")
+    return directory == "" or path == directory or path.startswith(directory + "/")
 
 
 def route_id(segments):
